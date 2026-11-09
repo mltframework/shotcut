@@ -45,8 +45,9 @@ EncodeJob::EncodeJob(const QString &name,
                      const QString &xml,
                      int frameRateNum,
                      int frameRateDen,
-                     QThread::Priority priority)
-    : MeltJob(name, xml, frameRateNum, frameRateDen, priority)
+                     QThread::Priority priority,
+                     bool useHardwareDecoder)
+    : MeltJob(name, xml, frameRateNum, frameRateDen, priority, useHardwareDecoder)
 {
     if (Settings.isVulkan())
         setAttachPlacebo();
