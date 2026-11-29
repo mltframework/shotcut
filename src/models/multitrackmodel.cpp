@@ -2547,7 +2547,7 @@ int MultitrackModel::addTransition(
 
             // Add transitions
             Mlt::Transition dissolve(MLT.profile(),
-                                     Settings.processingMode() == ShotcutSettings::Linear16GpuCpu
+                                     Settings.processingMode() == ShotcutSettings::LinearVulkan
                                          ? "placebo.luma_mix"
                                      : Settings.playerGPU() ? "movit.luma_mix"
                                                             : "luma");
@@ -3033,7 +3033,7 @@ int MultitrackModel::addTransitionByTrimIn(int trackIndex, int clipIndex, int de
 
             // Add transitions.
             Mlt::Transition dissolve(MLT.profile(),
-                                     Settings.processingMode() == ShotcutSettings::Linear16GpuCpu
+                                     Settings.processingMode() == ShotcutSettings::LinearVulkan
                                          ? "placebo.luma_mix"
                                      : Settings.playerGPU() ? "movit.luma_mix"
                                                             : "luma");
@@ -3126,7 +3126,7 @@ void MultitrackModel::addTransitionByTrimOut(int trackIndex, int clipIndex, int 
 
             // Add transitions.
             Mlt::Transition dissolve(MLT.profile(),
-                                     Settings.processingMode() == ShotcutSettings::Linear16GpuCpu
+                                     Settings.processingMode() == ShotcutSettings::LinearVulkan
                                          ? "placebo.luma_mix"
                                      : Settings.playerGPU() ? "movit.luma_mix"
                                                             : "luma");
@@ -3619,10 +3619,10 @@ void MultitrackModel::adjustServiceFilterDurations(Mlt::Service &service, int du
 bool MultitrackModel::warnIfInvalid(Mlt::Service &service)
 {
     if (!service.is_valid()) {
-        const char *plugin = Settings.processingMode() == ShotcutSettings::Linear16GpuCpu
+        const char *plugin = Settings.processingMode() == ShotcutSettings::LinearVulkan
                                  ? "placebo.blend"
                                  : (Settings.playerGPU() ? "Movit overlay" : "qtblend");
-        const char *plugins = Settings.processingMode() == ShotcutSettings::Linear16GpuCpu
+        const char *plugins = Settings.processingMode() == ShotcutSettings::LinearVulkan
                                   ? "libplacebo"
                               : Settings.playerGPU() ? "Movit"
                                                      : "Qt";
@@ -3757,7 +3757,7 @@ QString MultitrackModel::trackTransitionService()
     }
     // playerGPU() is true for Linear 16-bit too. That mode composites with
     // placebo, not Movit: Movit would sample the Vulkan picture as an OpenGL texture.
-    if (Settings.processingMode() == ShotcutSettings::Linear16GpuCpu)
+    if (Settings.processingMode() == ShotcutSettings::LinearVulkan)
         return QStringLiteral("placebo.blend");
     return Settings.playerGPU() ? QStringLiteral("movit.overlay") : QStringLiteral("qtblend");
 }

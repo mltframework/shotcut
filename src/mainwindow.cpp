@@ -1192,9 +1192,9 @@ void MainWindow::setupSettingsMenu()
         group->addAction(ui->actionLinear10bitCpu);
     if (ui->actionLinear10bitGpuCpu->isVisible())
         group->addAction(ui->actionLinear10bitGpuCpu);
-    if (ui->actionLinear16GpuCpu->isVisible()) {
-        ui->actionLinear16GpuCpu->setData(ShotcutSettings::Linear16GpuCpu);
-        group->addAction(ui->actionLinear16GpuCpu);
+    if (ui->actionLinearVulkan->isVisible()) {
+        ui->actionLinearVulkan->setData(ShotcutSettings::LinearVulkan);
+        group->addAction(ui->actionLinearVulkan);
     }
     for (auto a : group->actions()) {
         const auto mode = (ShotcutSettings::ProcessingMode) a->data().toInt();
@@ -1252,8 +1252,8 @@ void MainWindow::setupSettingsMenu()
             }
             ui->actionLinear10bitGpuCpu->setChecked(true);
 #if defined(Q_OS_WIN)
-        } else if ((oldMode == ShotcutSettings::Linear16GpuCpu)
-                   != (newMode == ShotcutSettings::Linear16GpuCpu)) {
+        } else if ((oldMode == ShotcutSettings::LinearVulkan)
+                   != (newMode == ShotcutSettings::LinearVulkan)) {
             QMessageBox dialog(QMessageBox::Information,
                                qApp->applicationName(),
                                tr("Shotcut must restart to change the preview graphics API "
@@ -2262,8 +2262,8 @@ void MainWindow::setProcessingMode(ShotcutSettings::ProcessingMode mode)
     case ShotcutSettings::Linear10GpuCpu:
         ui->actionLinear10bitGpuCpu->setChecked(true);
         break;
-    case ShotcutSettings::Linear16GpuCpu:
-        ui->actionLinear16GpuCpu->setChecked(true);
+    case ShotcutSettings::LinearVulkan:
+        ui->actionLinearVulkan->setChecked(true);
         break;
     }
     MLT.videoWidget()->setProperty("processing_mode", mode);

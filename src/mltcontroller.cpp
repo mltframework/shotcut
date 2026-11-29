@@ -71,7 +71,7 @@ Controller::Controller()
     }
     m_repo = Mlt::Factory::init();
     m_processingMode = Settings.processingMode();
-    if (m_processingMode == ShotcutSettings::Linear16GpuCpu) {
+    if (m_processingMode == ShotcutSettings::LinearVulkan) {
         // init_gpu() publishes placebo.vulkan only when this is already vulkan.
         // The player is constructed before readPlayerSettings() would set it, and
         // a D3D11 GPU created first cannot be shared with the decoder.
@@ -1083,7 +1083,7 @@ int Controller::realTime() const
 #endif
     threadCount = threadCount > 2 ? qMin(threadCount - 1, 3) : 1;
 
-    if (Settings.processingMode() == ShotcutSettings::Linear16GpuCpu) {
+    if (Settings.processingMode() == ShotcutSettings::LinearVulkan) {
         realtime = Settings.playerRealtime() ? qMin(threadCount, 2) : -qMin(threadCount, 3);
     } else if (!Settings.playerRealtime()) {
         if (Settings.playerGPU()) {

@@ -532,7 +532,7 @@ int VideoWidget::reconfigure(bool isMulti)
                             : hdrPreview  ? "yuv420p10"
                                           : "rgba64");
             break;
-        case ShotcutSettings::Linear16GpuCpu:
+        case ShotcutSettings::LinearVulkan:
             if (vulkanPreview())
                 m_consumer->set("mlt_image_format", "vulkan");
             else
@@ -577,7 +577,7 @@ int VideoWidget::reconfigure(bool isMulti)
         HdrTransfer hdrTransfer = hdrTransferFromTrc(QLatin1String(activeTrc));
         emit hdrTransferChanged(hdrTransfer);
         if (processingMode == ShotcutSettings::Linear10Cpu
-            || processingMode == ShotcutSettings::Linear16GpuCpu
+            || processingMode == ShotcutSettings::LinearVulkan
             || (processingMode == ShotcutSettings::Linear10GpuCpu && !MLT.isHDR())) {
             m_consumer->set("mlt_color_trc", "linear");
         } else {

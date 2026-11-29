@@ -263,7 +263,7 @@ QByteArray VulkanPreview::graphicsBackend()
     QByteArray backend = qEnvironmentVariableIsSet("QSG_RHI_BACKEND") ? qgetenv("QSG_RHI_BACKEND")
                                                                       : QByteArrayLiteral("d3d11");
 #if defined(Q_OS_WIN)
-    if (Settings.processingMode() == ShotcutSettings::Linear16GpuCpu
+    if (Settings.processingMode() == ShotcutSettings::LinearVulkan
         && backend.toLower() != QByteArrayLiteral("opengl"))
         backend = QByteArrayLiteral("vulkan");
 #endif
@@ -273,7 +273,7 @@ QByteArray VulkanPreview::graphicsBackend()
 void VulkanPreview::applyGraphicsApi()
 {
 #if defined(Q_OS_WIN)
-    if (Settings.processingMode() == ShotcutSettings::Linear16GpuCpu) {
+    if (Settings.processingMode() == ShotcutSettings::LinearVulkan) {
         const QByteArray backend = graphicsBackend();
         ::qputenv("QSG_RHI_BACKEND", backend);
         QQuickWindow::setGraphicsApi(backend.toLower() == QByteArrayLiteral("opengl")
@@ -296,13 +296,13 @@ void VulkanPreview::applyGraphicsApi()
 
 bool VulkanPreview::usesSceneGraph()
 {
-    return Settings.processingMode() == ShotcutSettings::Linear16GpuCpu
+    return Settings.processingMode() == ShotcutSettings::LinearVulkan
            && QQuickWindow::graphicsApi() == QSGRendererInterface::Vulkan;
 }
 
 void VulkanPreview::publishAdapter()
 {
-    if (Settings.processingMode() != ShotcutSettings::Linear16GpuCpu)
+    if (Settings.processingMode() != ShotcutSettings::LinearVulkan)
         return;
     const uint vendor = Settings.gpuAdapterVendorId();
     if (vendor == 0)

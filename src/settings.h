@@ -94,7 +94,7 @@ public:
         Native10Cpu,
         Linear10Cpu,
         Linear10GpuCpu,
-        Linear16GpuCpu
+        LinearVulkan
     };
 
     static ShotcutSettings &singleton();
