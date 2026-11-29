@@ -522,7 +522,7 @@ void SlideshowGeneratorWidget::on_parameterChanged()
     }
 
     m_preview->stop();
-    m_preview->showText(Settings.isMovit() ? tr("Preview is not available with GPU Effects")
+    m_preview->showText(Settings.isMovit() ? tr("Preview is not available with GPU processing")
                                            : tr("Generating Preview..."));
     m_mutex.lock();
     m_refreshPreview = true;
