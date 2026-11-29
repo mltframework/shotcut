@@ -18,7 +18,7 @@
 #ifndef VULKANPREVIEW_H
 #define VULKANPREVIEW_H
 
-#include <framework/mlt_vulkan_export.h>
+#include <framework/mlt_types.h>
 
 #include <QByteArray>
 #include <QtGui/qtguiglobal.h>
@@ -29,8 +29,10 @@ class VulkanVideoItem;
 
 // Windows and Linux can sample MLT's exported Vulkan images. macOS stays on
 // VideoOutput. The preview is active only for Linear 16-bit GPU when the
-// scene graph is already Vulkan.
-#if (defined(Q_OS_WIN) || (defined(Q_OS_UNIX) && !defined(Q_OS_MAC))) && QT_CONFIG(vulkan)
+// scene graph is already Vulkan. CMake defines SHOTCUT_MLT_VULKAN_EXPORT when
+// framework/mlt_vulkan_export.h and mlt_image_vulkan are both present.
+#if defined(SHOTCUT_MLT_VULKAN_EXPORT) \
+    && (defined(Q_OS_WIN) || (defined(Q_OS_UNIX) && !defined(Q_OS_MAC))) && QT_CONFIG(vulkan)
 #define SHOTCUT_VULKAN_PREVIEW 1
 #endif
 
@@ -39,11 +41,6 @@ class VulkanVideoItem;
 class VulkanPreview
 {
 public:
-    // MLT's export sides: the embedded player and the HDR window each import
-    // the image on their own device.
-    static constexpr int sideIndex(bool hdr) { return hdr ? 1 : 0; }
-    static_assert(MLT_VULKAN_EXPORT_SIDES >= 2, "the player and HDR window need a side each");
-
     static bool active();
     // QSG_RHI_BACKEND for this process. On Windows, Linear 16-bit GPU is
     // Vulkan unless the inherited backend is OpenGL, which is a safe-mode restart.
@@ -70,7 +67,10 @@ public:
     static void syncHdrSettings();
     // The HDR window's real peak, used when the display peak setting is auto.
     static void setActualDisplayNits(int nits);
-    static bool exportFrame(mlt_vulkan_image *image, bool hdrContent);
+    // A displayed consumer frame. No-op unless this build can import a Vulkan
+    // image and the preview is active. The format check stays here so callers
+    // do not depend on mlt_image_vulkan.
+    static void exportShownFrame(mlt_frame frame, const char *colorTrc);
     static void notifyItems();
 
     static void registerItem(VulkanVideoItem *item);
@@ -84,13 +84,6 @@ public:
     // renderer created after a QML reload must not wait on it again.
     static int seen(bool hdr, int slot);
     static void frameSize(int *width, int *height);
-
-    struct Slot
-    {
-        bool valid;
-        mlt_vulkan_export_desc desc;
-    };
-    static void copySlots(Slot out[MLT_VULKAN_EXPORT_SLOTS]);
 
 private:
     VulkanPreview() = delete;

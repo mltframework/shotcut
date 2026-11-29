@@ -20,6 +20,7 @@
 #include "Logger.h"
 #include "qmltypes/qmlutilities.h"
 #include "vulkanpreview.h"
+#include "vulkanpreview_p.h"
 #include "vulkanvideoitem.h"
 
 #include <QFile>
@@ -256,7 +257,7 @@ public:
 
     static bool sideArmed(bool hdr, const mlt_vulkan_export_desc &desc)
     {
-        return desc.side[VulkanPreview::sideIndex(hdr)].armed != 0;
+        return desc.side[VulkanPreviewInternal::sideIndex(hdr)].armed != 0;
     }
 
     void synchronize(QQuickRhiItem *item) override
@@ -270,7 +271,7 @@ public:
         const bool show = video->isVisible() && VulkanPreview::hostVisible(video->window());
         VulkanPreview::setAttached(m_hdr, show);
         m_show = show;
-        VulkanPreview::copySlots(m_pending);
+        VulkanPreviewInternal::copySlots(m_pending);
     }
 
     void render(QRhiCommandBuffer *cb) override
@@ -522,7 +523,7 @@ private:
             if (!importImage(desc, slot))
                 return false;
         }
-        const mlt_vulkan_export_side &side = desc.side[VulkanPreview::sideIndex(m_hdr)];
+        const mlt_vulkan_export_side &side = desc.side[VulkanPreviewInternal::sideIndex(m_hdr)];
         void *readyKey = side.ready;
         void *doneKey = side.done;
         if (!readyKey || !doneKey)
@@ -799,7 +800,7 @@ private:
     QColor m_clearColor = Qt::black;
     QRhiTexture *m_blankTexture = nullptr;
     QSize m_blankSize;
-    VulkanPreview::Slot m_pending[MLT_VULKAN_EXPORT_SLOTS];
+    VulkanPreviewInternal::Slot m_pending[MLT_VULKAN_EXPORT_SLOTS];
     Imported m_imported[MLT_VULKAN_EXPORT_SLOTS];
     int m_seenPendingSlot = -1;
     int m_seenPendingGeneration = 0;

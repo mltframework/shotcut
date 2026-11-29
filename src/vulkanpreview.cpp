@@ -19,6 +19,7 @@
 
 #include "Logger.h"
 #include "settings.h"
+#include "vulkanpreview_p.h"
 #include "vulkanvideoitem.h"
 
 #include <QCoreApplication>
@@ -49,6 +50,7 @@
 
 namespace {
 
+#ifdef SHOTCUT_VULKAN_PREVIEW
 std::atomic<int> s_displayNits{0};
 std::atomic<int> s_contentNits{0};
 std::atomic<int> s_actualNits{0};
@@ -59,15 +61,16 @@ std::atomic<int> s_hdrAttached{0};
 // Which windows asked to attach. MLT's table may not exist yet when they do, so
 // these are replayed when it first does.
 std::atomic<int> s_attached[MLT_VULKAN_EXPORT_SIDES];
-
-QMutex s_mutex;
-VulkanPreview::Slot s_slots[MLT_VULKAN_EXPORT_SLOTS];
-int s_frameWidth = 0;
-int s_frameHeight = 0;
+VulkanPreviewInternal::Slot s_slots[MLT_VULKAN_EXPORT_SLOTS];
 int s_bestGeneration = 0;
-QList<VulkanVideoItem *> s_items;
 bool s_loggedMissingExport = false;
 bool s_loggedExportFail = false;
+#endif
+
+QMutex s_mutex;
+int s_frameWidth = 0;
+int s_frameHeight = 0;
+QList<VulkanVideoItem *> s_items;
 
 #ifdef SHOTCUT_VULKAN_PREVIEW
 QVulkanInstance *s_instance = nullptr;
@@ -123,6 +126,49 @@ const mlt_vulkan_export_api *exportApi()
         }
     }
     return cached;
+}
+
+// A test card or a CPU frame is not an mlt_vulkan_image. Casting it and walking
+// the planes crashes as soon as the picture is not the steady Vulkan path.
+bool exportFrame(mlt_vulkan_image *image, bool hdrContent)
+{
+    const mlt_vulkan_export_api *api = exportApi();
+    if (!image || !api)
+        return false;
+    mlt_vulkan_export_params request{};
+    request.size = sizeof(request);
+    // With the HDR window closed, clip inside libplacebo so the SDR shader
+    // still has the highlights. With it open, follow the preview setting.
+    request.tone_mapping = (s_hdrAttached.load() && s_toneMapping.load()) ? 1 : 0;
+    // The exported image is linear and carries no mastering metadata, so
+    // libplacebo assumes an SDR peak and never tone maps. Declare the same
+    // 1000 nit default the QVideoFrame path uses for HLG and PQ content.
+    const int contentNits = s_contentNits.load();
+    request.max_content_nits = contentNits > 0 ? contentNits : (hdrContent ? 1000 : 0);
+    const int displayNits = s_displayNits.load();
+    request.max_display_nits = displayNits > 0 ? displayNits : s_actualNits.load();
+
+    mlt_vulkan_export_desc desc{};
+    desc.size = sizeof(desc);
+    if (api->render(image, &request, &desc) != 0) {
+        if (!s_loggedExportFail) {
+            s_loggedExportFail = true;
+            LOG_WARNING() << "Vulkan preview export failed; keeping the last picture";
+        }
+        return false;
+    }
+    s_loggedExportFail = false;
+    if (desc.generation <= 0 || desc.slot < 0 || desc.slot >= MLT_VULKAN_EXPORT_SLOTS)
+        return true;
+    QMutexLocker lock(&s_mutex);
+    s_slots[desc.slot].valid = true;
+    s_slots[desc.slot].desc = desc;
+    if (desc.generation >= s_bestGeneration) {
+        s_bestGeneration = desc.generation;
+        s_frameWidth = desc.width;
+        s_frameHeight = desc.height;
+    }
+    return true;
 }
 
 const char *externalMemoryExtensions[] = {
@@ -406,60 +452,39 @@ void VulkanPreview::prepareCompositor(QWindow *window)
 
 void VulkanPreview::syncHdrSettings()
 {
+#ifdef SHOTCUT_VULKAN_PREVIEW
     s_displayNits.store(Settings.playerHdrDisplayPeakNits());
     s_contentNits.store(Settings.playerHdrContentPeakNits());
     s_toneMapping.store(Settings.playerHdrToneMapping() ? 1 : 0);
+#endif
 }
 
 void VulkanPreview::setActualDisplayNits(int nits)
 {
+#ifdef SHOTCUT_VULKAN_PREVIEW
     s_actualNits.store(nits);
+#else
+    Q_UNUSED(nits);
+#endif
 }
 
-bool VulkanPreview::exportFrame(mlt_vulkan_image *image, bool hdrContent)
+void VulkanPreview::exportShownFrame(mlt_frame frame, const char *colorTrc)
 {
 #ifdef SHOTCUT_VULKAN_PREVIEW
-    const mlt_vulkan_export_api *api = exportApi();
-    if (!image || !api)
-        return false;
-    mlt_vulkan_export_params request{};
-    request.size = sizeof(request);
-    // With the HDR window closed, clip inside libplacebo so the SDR shader
-    // still has the highlights. With it open, follow the preview setting.
-    request.tone_mapping = (s_hdrAttached.load() && s_toneMapping.load()) ? 1 : 0;
-    // The exported image is linear and carries no mastering metadata, so
-    // libplacebo assumes an SDR peak and never tone maps. Declare the same
-    // 1000 nit default the QVideoFrame path uses for HLG and PQ content.
-    const int contentNits = s_contentNits.load();
-    request.max_content_nits = contentNits > 0 ? contentNits : (hdrContent ? 1000 : 0);
-    const int displayNits = s_displayNits.load();
-    request.max_display_nits = displayNits > 0 ? displayNits : s_actualNits.load();
-
-    mlt_vulkan_export_desc desc{};
-    desc.size = sizeof(desc);
-    if (api->render(image, &request, &desc) != 0) {
-        if (!s_loggedExportFail) {
-            s_loggedExportFail = true;
-            LOG_WARNING() << "Vulkan preview export failed; keeping the last picture";
-        }
-        return false;
-    }
-    s_loggedExportFail = false;
-    if (desc.generation <= 0 || desc.slot < 0 || desc.slot >= MLT_VULKAN_EXPORT_SLOTS)
-        return true;
-    QMutexLocker lock(&s_mutex);
-    s_slots[desc.slot].valid = true;
-    s_slots[desc.slot].desc = desc;
-    if (desc.generation >= s_bestGeneration) {
-        s_bestGeneration = desc.generation;
-        s_frameWidth = desc.width;
-        s_frameHeight = desc.height;
-    }
-    return true;
+    if (!active() || !frame)
+        return;
+    mlt_properties properties = MLT_FRAME_PROPERTIES(frame);
+    // A test card or a CPU frame is not an mlt_vulkan_image.
+    if (mlt_image_format(mlt_properties_get_int(properties, "format")) != mlt_image_vulkan)
+        return;
+    const bool hdrContent = colorTrc
+                            && (!qstrcmp(colorTrc, "arib-std-b67")
+                                || !qstrcmp(colorTrc, "smpte2084"));
+    if (void *image = mlt_properties_get_data(properties, "image", nullptr))
+        exportFrame(static_cast<mlt_vulkan_image *>(image), hdrContent);
 #else
-    Q_UNUSED(image);
-    Q_UNUSED(hdrContent);
-    return false;
+    Q_UNUSED(frame);
+    Q_UNUSED(colorTrc);
 #endif
 }
 
@@ -490,16 +515,19 @@ void VulkanPreview::unregisterItem(VulkanVideoItem *item)
 
 void VulkanPreview::setAttached(bool hdr, bool attached)
 {
-    s_attached[sideIndex(hdr)].store(attached ? 1 : 0);
+#ifdef SHOTCUT_VULKAN_PREVIEW
+    s_attached[VulkanPreviewInternal::sideIndex(hdr)].store(attached ? 1 : 0);
     if (hdr)
         s_hdrAttached.store(attached ? 1 : 0);
-#ifdef SHOTCUT_VULKAN_PREVIEW
     if (const mlt_vulkan_export_api *api = exportApi()) {
         if (attached)
-            api->attach(sideIndex(hdr));
+            api->attach(VulkanPreviewInternal::sideIndex(hdr));
         else
-            api->detach(sideIndex(hdr));
+            api->detach(VulkanPreviewInternal::sideIndex(hdr));
     }
+#else
+    Q_UNUSED(hdr);
+    Q_UNUSED(attached);
 #endif
 }
 
@@ -507,7 +535,7 @@ void VulkanPreview::setSeen(bool hdr, int slot, int generation)
 {
 #ifdef SHOTCUT_VULKAN_PREVIEW
     if (const mlt_vulkan_export_api *api = exportApi())
-        api->submitted(sideIndex(hdr), slot, generation);
+        api->submitted(VulkanPreviewInternal::sideIndex(hdr), slot, generation);
 #else
     Q_UNUSED(hdr);
     Q_UNUSED(slot);
@@ -519,7 +547,7 @@ int VulkanPreview::seen(bool hdr, int slot)
 {
 #ifdef SHOTCUT_VULKAN_PREVIEW
     if (const mlt_vulkan_export_api *api = exportApi())
-        return api->seen(sideIndex(hdr), slot);
+        return api->seen(VulkanPreviewInternal::sideIndex(hdr), slot);
 #else
     Q_UNUSED(hdr);
     Q_UNUSED(slot);
@@ -536,9 +564,11 @@ void VulkanPreview::frameSize(int *width, int *height)
         *height = s_frameHeight;
 }
 
-void VulkanPreview::copySlots(Slot out[MLT_VULKAN_EXPORT_SLOTS])
+#ifdef SHOTCUT_VULKAN_PREVIEW
+void VulkanPreviewInternal::copySlots(Slot out[MLT_VULKAN_EXPORT_SLOTS])
 {
     QMutexLocker lock(&s_mutex);
     for (int i = 0; i < MLT_VULKAN_EXPORT_SLOTS; i++)
         out[i] = s_slots[i];
 }
+#endif

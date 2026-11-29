@@ -53,7 +53,6 @@
 #include <cmath>
 #include <unistd.h>
 
-#define USE_VULKAN 1
 namespace Mlt {
 
 static constexpr int kThumbnailOutSeekFactor = 5;
@@ -1937,7 +1936,7 @@ void Controller::configureHardwareDecoder(bool enable)
         if (!qEnvironmentVariableIsSet(var)) {
 #if defined(Q_OS_MAC)
             qputenv(var, "videotoolbox");
-#elif defined(USE_VULKAN)
+#elif defined(USE_VULKAN_DECODE)
             qputenv(var, "vulkan");
 #elif defined(Q_OS_WIN)
             qputenv(var, "d3d11va");

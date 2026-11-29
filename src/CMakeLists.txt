@@ -173,7 +173,7 @@ add_executable(shotcut WIN32 MACOSX_BUNDLE
   spatialmedia/spatialmedia.cpp spatialmedia/spatialmedia.h
   transportcontrol.h
   util.cpp util.h
-  vulkanpreview.cpp vulkanpreview.h
+  vulkanpreview.cpp vulkanpreview.h vulkanpreview_p.h
   vulkanpreviewrenderer.cpp vulkanpreviewrenderer.h
   vulkanvideoitem.cpp vulkanvideoitem.h
   videowidget.cpp videowidget.h
@@ -372,8 +372,11 @@ target_compile_definitions(shotcut PRIVATE SHOTCUT_VERSION="${SHOTCUT_VERSION}")
 if(EXTERNAL_LAUNCHERS)
   target_compile_definitions(shotcut PRIVATE EXTERNAL_LAUNCHERS)
 endif()
-if(USE_VULKAN)
-  target_compile_definitions(shotcut PRIVATE USE_VULKAN)
+if(USE_VULKAN_DECODE)
+  target_compile_definitions(shotcut PRIVATE USE_VULKAN_DECODE)
+endif()
+if(SHOTCUT_MLT_VULKAN_EXPORT)
+  target_compile_definitions(shotcut PRIVATE SHOTCUT_MLT_VULKAN_EXPORT)
 endif()
 if(BUILD_MINIMAL_MEDIA_BACKEND)
   target_compile_definitions(shotcut PRIVATE BUILD_MINIMAL_MEDIA_BACKEND)

@@ -1168,20 +1168,7 @@ void VideoWidget::on_frame_show(mlt_consumer, VideoWidget *widget, mlt_event_dat
     // get_image_error is the checkerboard substituted for a failed fetch.
     // Keep the picture already on screen.
     if (frame.is_valid() && frame.get_int("rendered") && !frame.get_int("get_image_error")) {
-        if (widget->vulkanPreview()) {
-            // A test card or a CPU frame is not an mlt_vulkan_image. Casting it
-            // and walking the planes crashes as soon as the picture is not the
-            // steady Vulkan path.
-            mlt_image_format format = mlt_image_format(frame.get_int("format"));
-            if (format == mlt_image_vulkan) {
-                const char *trc = widget->consumer()->get("color_trc");
-                const bool hdrContent = trc
-                                        && (!qstrcmp(trc, "arib-std-b67")
-                                            || !qstrcmp(trc, "smpte2084"));
-                if (void *image = frame.get_data("image"))
-                    VulkanPreview::exportFrame(static_cast<mlt_vulkan_image *>(image), hdrContent);
-            }
-        }
+        VulkanPreview::exportShownFrame(frame.get_frame(), widget->consumer()->get("color_trc"));
         int timeout = (widget->consumer()->get_int("real_time") > 0) ? 0 : 1000;
         if (widget->m_frameRenderer) {
             // Old path: dispatch to FrameRenderer thread
