@@ -179,6 +179,7 @@ Rectangle {
                             trackName: model.name
                             delegateIndex: index
                             isCurve: model.isCurve
+                            isLoop: model.isLoop
                             width: headerWidth
                             height: Logic.trackHeight(isCurve)
                             current: index === currentTrack
@@ -492,10 +493,18 @@ Rectangle {
 
                 visible: producer.position > -1 && metadata !== null
                 color: application.playheadColor
-                width: 1
+                width: root.snapToDevicePixel(1)
                 height: root.height - horizontalScrollBar.height
                 x: root.snapToDevicePixel(producer.position * timeScale - tracksFlickable.contentX)
                 y: 0
+
+                Rectangle {
+                    width: root.snapToDevicePixel(0.5)
+                    height: parent.height
+                    color: "black"
+                    x: parent.width
+                    opacity: 0.5
+                }
             }
 
             Shotcut.TimelinePlayhead {
@@ -591,9 +600,14 @@ Rectangle {
         model: parameters
 
         KeyframeParameter {
+            id: parameterItem
+
             rootIndex: parameterDelegateModel.modelIndex(index)
             width: producer.duration * timeScale
+            viewportStart: parameterItem.mapFromItem(tracksFlickable.contentItem, tracksFlickable.contentX, 0).x
+            viewportEnd: parameterItem.mapFromItem(tracksFlickable.contentItem, tracksFlickable.contentX + tracksFlickable.width, 0).x
             isCurve: model.isCurve
+            isLoop: model.isLoop
             minimum: model.minimum
             maximum: model.maximum
             height: Logic.trackHeight(model.isCurve)

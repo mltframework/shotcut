@@ -202,8 +202,8 @@ public:
     void setPlayerRealtime(bool);
     bool playerScrubAudio() const;
     void setPlayerScrubAudio(bool);
-    int playerVolume() const;
-    void setPlayerVolume(int);
+    double playerVolume() const;
+    void setPlayerVolume(double);
     float playerZoom() const;
     void setPlayerZoom(float);
     int playerPreviewScale() const;
@@ -432,6 +432,20 @@ public:
     // Notes
     void setNotesZoom(int zoom);
     int notesZoom() const;
+
+    // Coproducer
+    QString coproducerProvider() const;
+    void setCoproducerProvider(const QString &provider);
+    QString coproducerBaseUrl() const;
+    void setCoproducerBaseUrl(const QString &url);
+    QString coproducerModel() const;
+    void setCoproducerModel(const QString &model);
+    QString coproducerModelPath() const;
+    void setCoproducerModelPath(const QString &path);
+    QString coproducerApiKey() const;
+    void setCoproducerApiKey(const QString &key);
+    QString coproducerMode() const;
+    void setCoproducerMode(const QString &mode);
 
     // Files
     QString filesViewMode() const;

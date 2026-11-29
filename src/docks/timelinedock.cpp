@@ -55,6 +55,7 @@
 #include <QDialogButtonBox>
 #include <QGuiApplication>
 #include <QMenu>
+#include <QMessageBox>
 #include <QProgressBar>
 #include <QQmlContext>
 #include <QQuickItem>
@@ -1017,11 +1018,6 @@ void TimelineDock::setupActions()
 
     action = new QAction(tr("Lift"), this);
     action->setShortcut(QKeySequence(Qt::Key_Z));
-    QList<QKeySequence> liftShortcuts;
-    liftShortcuts << QKeySequence(Qt::Key_Z);
-    liftShortcuts << QKeySequence(Qt::Key_Backspace);
-    liftShortcuts << QKeySequence(Qt::Key_Delete);
-    action->setShortcuts(liftShortcuts);
     icon = QIcon::fromTheme("lift", QIcon(":/icons/oxygen/32x32/actions/lift.png"));
     action->setIcon(icon);
     connect(action, &QAction::triggered, this, [&]() {
@@ -1032,6 +1028,14 @@ void TimelineDock::setupActions()
         liftSelection();
     });
     Actions.add("timelineLiftAction", action);
+    action = new QAction(action->text(), this);
+    QList<QKeySequence> liftShortcuts;
+    liftShortcuts << QKeySequence(Qt::Key_Backspace);
+    liftShortcuts << QKeySequence(Qt::Key_Delete);
+    action->setShortcuts(liftShortcuts);
+    action->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+    addAction(action);
+    connect(action, &QAction::triggered, Actions["timelineLiftAction"], &QAction::trigger);
 
     action = new QAction(tr("Overwrite"), this);
     action->setShortcut(QKeySequence(Qt::Key_B));
@@ -1708,8 +1712,13 @@ void TimelineDock::setupActions()
 
     action = new QAction(tr("Audio Mixing Assistant..."), this);
     connect(action, &QAction::triggered, this, [&]() {
-        if (m_model.trackList().size() > 1)
+        if (m_model.trackList().size() > 0)
             showAudioMixingAssistantDialog();
+        else
+            QMessageBox::information(this,
+                                     tr("Audio Mixing Assistant"),
+                                     tr("Add a track to the timeline to use the Audio Mixing "
+                                        "Assistant."));
     });
     Actions.add("timelineAudioMixingAssistantAction", action);
 
@@ -5168,6 +5177,13 @@ void TimelineDock::addAdjustmentClip()
         return;
     producer.set("mlt_image_format", "rgba");
     producer.set("meta.fx_cut", 1);
+    // Give the dummy clip the profile's media size: filters applied to an
+    // adjustment clip (e.g. Size, Position & Rotate / affine) read
+    // meta.media.width/height from the frame to compute their geometry.
+    // Without them the affine transition gets 0x0 and paints a black mask
+    // over the clips below.
+    producer.set("meta.media.width", profile.width());
+    producer.set("meta.media.height", profile.height());
     producer.set(kShotcutProducerProperty, "adjustment");
     producer.set(kShotcutCaptionProperty, tr("Adjustment Clip").toUtf8().constData());
     MLT.setDurationFromDefault(&producer);
