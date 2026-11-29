@@ -115,6 +115,10 @@ LLAMACPP_REVISION="b11240"
 ENABLE_RNNOISE=1
 RNNOISE_HEAD=1
 RNNOISE_REVISION=
+# libplacebo is built for the MLT placebo module on Linux only.
+ENABLE_LIBPLACEBO=1
+LIBPLACEBO_HEAD=0
+LIBPLACEBO_REVISION="v7.360.1"
 NV_CODEC_REVISION="sdk/12.0"
 MFX_DISPATCH_REVISION="1.25"
 
@@ -297,6 +301,9 @@ function to_key {
     llama.cpp)
       echo 32
     ;;
+    libplacebo)
+      echo 33
+    ;;
     *)
       echo UNKNOWN
     ;;
@@ -470,6 +477,13 @@ function set_globals {
   fi
   debug "CREATE_STARTUP_SCRIPT=$CREATE_STARTUP_SCRIPT"
 
+  # Linux-only. MLT's placebo module needs the Vulkan loader linked in
+  # (PL_HAVE_VK_PROC_ADDR); other platforms keep MOD_PLACEBO off.
+  BUILD_LIBPLACEBO=0
+  if test "$ENABLE_LIBPLACEBO" = 1 && test "$TARGET_OS" = "Linux" && test "$LIBPLACEBO_HEAD" = 1 -o "$LIBPLACEBO_REVISION" != ""; then
+    BUILD_LIBPLACEBO=1
+  fi
+
   # Subdirs list, for number of common operations
   # Note, the function to_key depends on this
   if [ -z "$SUBDIRS" ]; then
@@ -553,6 +567,10 @@ function set_globals {
     if test "$ENABLE_LLAMACPP" = 1  && test "$LLAMACPP_HEAD" = 1 -o "$LLAMACPP_REVISION" != ""; then
         SUBDIRS="llama.cpp $SUBDIRS"
     fi
+    # Before MLT. Prepended so it is configured and installed first.
+    if test "$BUILD_LIBPLACEBO" = 1 ; then
+        SUBDIRS="libplacebo $SUBDIRS"
+    fi
   fi
 
   if [ "$DEBUG_BUILD" = "1" ]; then
@@ -609,6 +627,7 @@ function set_globals {
   REPOLOCS[30]="https://github.com/ggerganov/whisper.cpp.git"
   REPOLOCS[31]="https://github.com/xiph/rnnoise.git"
   REPOLOCS[32]="https://github.com/ggml-org/llama.cpp.git"
+  REPOLOCS[33]="https://code.videolan.org/videolan/libplacebo.git"
 
   # REPOTYPE Array holds the repo types. (Yes, this might be redundant, but easy for me)
   REPOTYPES[0]="git"
@@ -642,6 +661,7 @@ function set_globals {
   REPOTYPES[30]="git"
   REPOTYPES[31]="git"
   REPOTYPES[32]="git"
+  REPOTYPES[33]="git"
 
   # And, set up the revisions
   REVISIONS[0]=""
@@ -753,6 +773,10 @@ function set_globals {
   REVISIONS[32]=""
   if test 0 = "$LLAMACPP_HEAD" -a "$LLAMACPP_REVISION" ; then
     REVISIONS[32]="$LLAMACPP_REVISION"
+  fi
+  REVISIONS[33]=""
+  if test 0 = "$LIBPLACEBO_HEAD" -a "$LIBPLACEBO_REVISION" ; then
+    REVISIONS[33]="$LIBPLACEBO_REVISION"
   fi
 
   # Figure out the number of cores in the system. Used both by make and startup script
@@ -872,7 +896,12 @@ function set_globals {
 
   #####
   # mlt
-  CONFIG[1]="cmake -GNinja -B build -DCMAKE_INSTALL_PREFIX=$FINAL_INSTALL_DIR -DCMAKE_PREFIX_PATH=$QTDIR -DMOD_GDK=OFF -DMOD_GLAXNIMATE_QT6=ON -DMOD_PLACEBO=OFF -DMOD_SPATIALAUDIO=ON"
+  if [ "$BUILD_LIBPLACEBO" = "1" ]; then
+    MLT_MOD_PLACEBO=ON
+  else
+    MLT_MOD_PLACEBO=OFF
+  fi
+  CONFIG[1]="cmake -GNinja -B build -DCMAKE_INSTALL_PREFIX=$FINAL_INSTALL_DIR -DCMAKE_PREFIX_PATH=$QTDIR -DMOD_GDK=OFF -DMOD_GLAXNIMATE_QT6=ON -DMOD_PLACEBO=$MLT_MOD_PLACEBO -DMOD_SPATIALAUDIO=ON"
   # Remember, if adding more of these, to update the post-configure check.
   [ "$ENABLE_OPENCV" = "1" ] && CONFIG[1]="${CONFIG[1]} -DMOD_OPENCV=ON"
   [ "$MLT_DISABLE_SOX" = "1" ] && CONFIG[1]="${CONFIG[1]} -DMOD_SOX=OFF"
@@ -1219,6 +1248,22 @@ function set_globals {
   fi
   BUILD[32]="ninja -C build -j $MAKEJ llama-server"
   INSTALL[32]="install_llamacpp"
+
+  #####
+  # libplacebo (Linux only; see BUILD_LIBPLACEBO)
+  # Vulkan headers and the Jinja preprocessor come from git submodules.
+  # shaderc or glslang must be installed; libplacebo uses whichever it finds.
+  # vk-proc-addr is required so MLT gets PL_HAVE_VK_PROC_ADDR.
+  CONFIG[33]="meson setup builddir --prefix=$FINAL_INSTALL_DIR --libdir=$FINAL_INSTALL_DIR/lib -Ddefault_library=shared -Dvulkan=enabled -Dvk-proc-addr=enabled -Dopengl=disabled -Dd3d11=disabled -Ddemos=false"
+  if [ "$DEBUG_BUILD" = "1" ]; then
+    CONFIG[33]="${CONFIG[33]} --buildtype=debug"
+  else
+    CONFIG[33]="${CONFIG[33]} --buildtype=release"
+  fi
+  CFLAGS_[33]=$CFLAGS
+  LDFLAGS_[33]=$LDFLAGS
+  BUILD[33]="ninja -C builddir -j $MAKEJ"
+  INSTALL[33]="meson install -C builddir"
 }
 
 function build_ffmpeg_darwin {
@@ -1502,6 +1547,10 @@ function get_subproject {
           cmd git --no-pager clone --quiet --recurse-submodules $REPOLOC || die "Unable to git clone source for $1 from $REPOLOC"
           cmd cd $1 || die "Unable to change to directory $1"
           cmd git checkout --recurse-submodules $REVISION || die "Unable to git checkout $REVISION"
+      fi
+      # libplacebo's Vulkan headers and shader preprocessor live in submodules.
+      if [ "$1" = "libplacebo" ]; then
+        cmd git submodule update --init --recursive || die "Unable to update git submodules for $1"
       fi
   elif test "svn" = "$REPOTYPE" ; then
       # Create subdir if not exist
