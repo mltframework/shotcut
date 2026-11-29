@@ -172,7 +172,6 @@
      <addaction name="actionNative10bitCpu"/>
      <addaction name="actionLinear10bitCpu"/>
      <addaction name="actionLinear10bitGpuCpu"/>
-     <addaction name="actionLinearVulkan"/>
     </widget>
     <widget class="QMenu" name="menuLanguage">
      <property name="title">
@@ -644,7 +643,7 @@
     <bool>true</bool>
    </property>
    <property name="text">
-    <string>Linear 16-bit GPU/CPU (Experimental)</string>
+    <string>Vulkan (New)</string>
    </property>
   </action>
   <action name="actionChannels1">

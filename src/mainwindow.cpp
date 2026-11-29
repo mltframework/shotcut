@@ -69,6 +69,7 @@
 #include "shotcut_mlt_properties.h"
 #include "util.h"
 #include "videowidget.h"
+#include "vulkanpreview.h"
 #include "widgets/alsawidget.h"
 #include "widgets/avformatproducerwidget.h"
 #include "widgets/avfoundationproducerwidget.h"
@@ -1184,6 +1185,20 @@ void MainWindow::setupSettingsMenu()
     if (ui->actionLinear10bitCpu->isVisible())
         ui->actionLinear10bitCpu->setData(ShotcutSettings::Linear10Cpu);
     ui->actionLinear10bitGpuCpu->setData(ShotcutSettings::Linear10GpuCpu);
+#if defined(SHOTCUT_MLT_VULKAN_EXPORT) || defined(SHOTCUT_VULKAN_PREVIEW)
+    {
+        auto *linearGpuMenu = new QMenu(tr("Linear 10-bit GPU/CPU (Experimental)"), this);
+        ui->menuProcessingMode->insertMenu(ui->actionLinear10bitGpuCpu, linearGpuMenu);
+        ui->menuProcessingMode->removeAction(ui->actionLinear10bitGpuCpu);
+        ui->actionLinearVulkan->setText(tr("Vulkan (New)"));
+        ui->actionLinearVulkan->setData(ShotcutSettings::LinearVulkan);
+        ui->actionLinear10bitGpuCpu->setText(tr("OpenGL (Deprecated)"));
+        linearGpuMenu->addAction(ui->actionLinearVulkan);
+        linearGpuMenu->addAction(ui->actionLinear10bitGpuCpu);
+    }
+#else
+    ui->actionLinearVulkan->setVisible(false);
+#endif
     if (ui->actionNative8bitCpu->isVisible())
         group->addAction(ui->actionNative8bitCpu);
     if (ui->actionNative10bitCpu->isVisible())
@@ -1192,10 +1207,8 @@ void MainWindow::setupSettingsMenu()
         group->addAction(ui->actionLinear10bitCpu);
     if (ui->actionLinear10bitGpuCpu->isVisible())
         group->addAction(ui->actionLinear10bitGpuCpu);
-    if (ui->actionLinearVulkan->isVisible()) {
-        ui->actionLinearVulkan->setData(ShotcutSettings::LinearVulkan);
+    if (ui->actionLinearVulkan->isVisible())
         group->addAction(ui->actionLinearVulkan);
-    }
     for (auto a : group->actions()) {
         const auto mode = (ShotcutSettings::ProcessingMode) a->data().toInt();
         if (Settings.processingMode() == mode) {
@@ -1235,10 +1248,13 @@ void MainWindow::setupSettingsMenu()
                 }
             }
         } else if (oldMode == ShotcutSettings::Linear10GpuCpu) {
+            const bool toVulkan = newMode == ShotcutSettings::LinearVulkan;
             QMessageBox dialog(QMessageBox::Information,
                                qApp->applicationName(),
-                               tr("Shotcut must restart to disable GPU processing.\n"
-                                  "Disable GPU processing and restart?"),
+                               toVulkan ? tr("Shotcut must restart to change GPU processing.\n"
+                                             "Change the processing mode and restart?")
+                                        : tr("Shotcut must restart to disable GPU processing.\n"
+                                             "Disable GPU processing and restart?"),
                                QMessageBox::No | QMessageBox::Yes,
                                this);
             dialog.setDefaultButton(QMessageBox::Yes);
@@ -1257,7 +1273,7 @@ void MainWindow::setupSettingsMenu()
             QMessageBox dialog(QMessageBox::Information,
                                qApp->applicationName(),
                                tr("Shotcut must restart to change the preview graphics API "
-                                  "for 16-bit GPU processing.\n"
+                                  "for Vulkan GPU processing.\n"
                                   "Change the processing mode and restart?"),
                                QMessageBox::No | QMessageBox::Yes,
                                this);
