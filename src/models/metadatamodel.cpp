@@ -33,7 +33,7 @@ MetadataModel::MetadataModel(QObject *parent)
     , m_isClipProducer(true)
     , m_filterMask(HiddenMaskBit)
 {
-    if (Settings.playerGPU()) {
+    if (Settings.isMovit()) {
         m_filterMask |= gpuIncompatibleMaskBit;
     } else {
         m_filterMask |= needsGPUMaskBit;
@@ -212,8 +212,7 @@ bool MetadataModel::filterAcceptsRow(int sourceRow, const QModelIndex &sourcePar
     if (meta->filterMask & m_filterMask) {
         return false;
     }
-    if (Settings.playerGPU() && meta->needsGPU()
-        && MAIN.filterController()->isOutputTrackSelected()) {
+    if (Settings.isMovit() && meta->needsGPU() && MAIN.filterController()->isOutputTrackSelected()) {
         return false;
     }
     if (m_search.isEmpty()) {

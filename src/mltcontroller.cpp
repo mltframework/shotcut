@@ -157,7 +157,7 @@ int Controller::open(const QString &url, const QString &urlToSave, bool skipConv
         // MLT xml producer does URL decoding; so if the URL contains % it must be encoded.
         myUrl = QUrl::toPercentEncoding(url).constData();
     }
-    if (Settings.playerGPU() && !profile().is_explicit())
+    if (Settings.isMovit() && !profile().is_explicit())
         // Prevent loading normalizing filters, which might be Movit ones that
         // may not have a proper OpenGL context when requesting a sample frame.
         newProducer = new Mlt::Producer(profile(), "abnormal", myUrl.toUtf8().constData());
@@ -185,7 +185,7 @@ int Controller::open(const QString &url, const QString &urlToSave, bool skipConv
             }
         }
         if (Util::isFpsDifferent(profile().fps(), fps)
-            || (Settings.playerGPU() && !profile().is_explicit())) {
+            || (Settings.isMovit() && !profile().is_explicit())) {
             // Reload with correct FPS or with Movit normalizing filters attached.
             delete newProducer;
             newProducer = new Mlt::Producer(profile(), myUrl.toUtf8().constData());
@@ -1086,7 +1086,7 @@ int Controller::realTime() const
     if (Settings.processingMode() == ShotcutSettings::LinearVulkan) {
         realtime = Settings.playerRealtime() ? qMin(threadCount, 2) : -qMin(threadCount, 3);
     } else if (!Settings.playerRealtime()) {
-        if (Settings.playerGPU()) {
+        if (Settings.isMovit()) {
             return -1;
         }
         realtime = -threadCount;

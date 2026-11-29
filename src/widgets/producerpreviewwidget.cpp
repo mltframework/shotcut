@@ -82,7 +82,7 @@ ProducerPreviewWidget::~ProducerPreviewWidget()
 
 void ProducerPreviewWidget::start(const Mlt::Producer &producer)
 {
-    if (Settings.playerGPU())
+    if (Settings.isMovit())
         return;
 
     m_producer = producer;

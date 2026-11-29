@@ -82,7 +82,7 @@ public:
                 m_tempProducer = new Mlt::Producer(m_profile,
                                                    service.toUtf8().constData(),
                                                    "loader-nogl");
-            } else if (!Settings.playerGPU() || (service != "xml-nogl" && service != "consumer")) {
+            } else if (!Settings.isMovit() || (service != "xml-nogl" && service != "consumer")) {
                 const char *rawResource = m_producer.get("resource");
                 const QString resource = service == "avformat"
                                              ? Util::softwareDecodeResource(
@@ -733,7 +733,7 @@ void PlaylistModel::load()
     MLT.profile().set_explicit(true);
     if (m_playlist->property_exists(kShotcutColorTransfer))
         MLT.setColorTrc(QString::fromLatin1(m_playlist->get(kShotcutColorTransfer)));
-    if (Settings.playerGPU() && Settings.playlistThumbnails() != "hidden")
+    if (Settings.isMovit() && Settings.playlistThumbnails() != "hidden")
         refreshThumbnails();
     emit loaded();
 }
@@ -924,7 +924,7 @@ void PlaylistModel::setPlaylist(Mlt::Playlist &playlist)
         // do not let opening a clip change the profile!
         MLT.profile().set_explicit(true);
         m_playlist->set(kShotcutColorTransfer, MLT.colorTrc().toLatin1().constData());
-        if (Settings.playerGPU() && Settings.playlistThumbnails() != "hidden")
+        if (Settings.isMovit() && Settings.playlistThumbnails() != "hidden")
             refreshThumbnails();
         emit loaded();
     }

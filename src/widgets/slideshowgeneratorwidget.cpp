@@ -272,8 +272,8 @@ Mlt::Playlist *SlideshowGeneratorWidget::getSlideshow()
             Mlt::Transition luma(MLT.profile(),
                                  Settings.processingMode() == ShotcutSettings::LinearVulkan
                                      ? "placebo.luma_mix"
-                                 : Settings.playerGPU() ? "movit.luma_mix"
-                                                        : "luma");
+                                 : Settings.isMovit() ? "movit.luma_mix"
+                                                      : "luma");
             applyLumaTransitionProperties(&luma, config);
             slideshow->mix_add(i + 1, &luma);
 
@@ -397,8 +397,8 @@ void SlideshowGeneratorWidget::attachAffineFilter(SlideshowConfig &config,
         beginRect.h = beginRect.h + (beginScale * beginRect.h);
     }
 
-    Mlt::Filter filter(MLT.profile(), Settings.playerGPU() ? "movit.rect" : "affine");
-    if (Settings.playerGPU()) {
+    Mlt::Filter filter(MLT.profile(), Settings.isMovit() ? "movit.rect" : "affine");
+    if (Settings.isMovit()) {
         filter.anim_set("rect", beginRect, 0);
         filter.anim_set("rect", endRect, endPosition);
         filter.set("fill", 1);
@@ -496,7 +496,7 @@ void SlideshowGeneratorWidget::applyLumaTransitionProperties(Mlt::Transition *lu
         luma->set("softness", config.transitionSoftness / 100.0);
     }
     luma->set("progressive", 1);
-    if (!Settings.playerGPU()) {
+    if (!Settings.isMovit()) {
         luma->set("alpha_over", 1);
         luma->set("fix_background_alpha", 1);
     }
@@ -522,8 +522,8 @@ void SlideshowGeneratorWidget::on_parameterChanged()
     }
 
     m_preview->stop();
-    m_preview->showText(Settings.playerGPU() ? tr("Preview is not available with GPU Effects")
-                                             : tr("Generating Preview..."));
+    m_preview->showText(Settings.isMovit() ? tr("Preview is not available with GPU Effects")
+                                           : tr("Generating Preview..."));
     m_mutex.lock();
     m_refreshPreview = true;
     m_config.imageDuration = m_imageDurationSpinner->value();

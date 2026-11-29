@@ -503,7 +503,7 @@ void MainWindow::setupAndConnectDocks()
     connect(m_playlistDock->model(), SIGNAL(modified()), this, SLOT(onPlaylistModified()));
     connect(m_playlistDock->model(), SIGNAL(loaded()), this, SLOT(onPlaylistLoaded()));
     connect(this, SIGNAL(producerOpened()), m_playlistDock, SLOT(onProducerOpened()));
-    if (!Settings.playerGPU())
+    if (!Settings.isMovit())
         connect(m_playlistDock->model(), SIGNAL(loaded()), this, SLOT(updateThumbnails()));
     connect(m_player, &Player::inChanged, m_playlistDock, &PlaylistDock::onInChanged);
     connect(m_player, &Player::outChanged, m_playlistDock, &PlaylistDock::onOutChanged);
@@ -1959,7 +1959,7 @@ bool MainWindow::isCompatibleWithProcessingMode(MltXmlChecker &checker,
 {
     bool result = true;
     converted = false;
-    if (checker.needsGPU() && !Settings.playerGPU()) {
+    if (checker.needsGPU() && !Settings.isMovit()) {
         LOG_INFO() << "file uses GPU but GPU not enabled";
         QMessageBox dialog(
             QMessageBox::Question,
@@ -1977,7 +1977,7 @@ bool MainWindow::isCompatibleWithProcessingMode(MltXmlChecker &checker,
             converted = result = saveConvertedXmlFile(checker, fileName);
         else
             result = false;
-    } else if (checker.needsCPU() && Settings.playerGPU()) {
+    } else if (checker.needsCPU() && Settings.isMovit()) {
         LOG_INFO() << "file uses GPU incompatible filters but GPU processing is enabled";
         QMessageBox dialog(QMessageBox::Question,
                            qApp->applicationName(),
@@ -2001,8 +2001,8 @@ bool MainWindow::isCompatibleWithProcessingMode(MltXmlChecker &checker,
 bool MainWindow::saveConvertedXmlFile(MltXmlChecker &checker, QString &fileName)
 {
     QFileInfo fi(fileName);
-    const auto convertedStr = Settings.playerGPU() ? tr("Converted for GPU")
-                                                   : tr("Converted for CPU");
+    const auto convertedStr = Settings.isMovit() ? tr("Converted for GPU")
+                                                 : tr("Converted for CPU");
     auto filename = QStringLiteral("%1/%2 - %3.%4")
                         .arg(fi.path(), fi.completeBaseName(), convertedStr, fi.suffix());
     auto caption = tr("Save Converted XML");
@@ -4693,7 +4693,7 @@ void MainWindow::showUpgradePrompt()
 void MainWindow::on_actionRealtime_triggered(bool checked)
 {
     Settings.setPlayerRealtime(checked);
-    if (Settings.playerGPU())
+    if (Settings.isMovit())
         MLT.pause();
     if (MLT.consumer()) {
         MLT.consumerChanged();
@@ -4703,7 +4703,7 @@ void MainWindow::on_actionRealtime_triggered(bool checked)
 void MainWindow::on_actionProgressive_triggered(bool checked)
 {
     MLT.videoWidget()->setProperty("progressive", checked);
-    if (Settings.playerGPU())
+    if (Settings.isMovit())
         MLT.pause();
     if (MLT.consumer()) {
         MLT.profile().set_progressive(checked);
@@ -4828,7 +4828,7 @@ void MainWindow::processMultipleFiles()
         }
         m_multipleFilesLoading = false;
     }
-    if (m_isPlaylistLoaded && Settings.playerGPU()) {
+    if (m_isPlaylistLoaded && Settings.isMovit()) {
         updateThumbnails();
         m_isPlaylistLoaded = false;
     }
@@ -5032,7 +5032,7 @@ void MainWindow::onHdrPreviewToggled(bool checked)
         }
     }
     Settings.setPlayerHdrPreview(checked);
-    if (checked && Settings.playerGPU() && MLT.producer()) {
+    if (checked && Settings.isMovit() && MLT.producer()) {
         if (confirmRestartExternalMonitor()) {
             m_exitCode = EXIT_RESTART;
             QApplication::closeAllWindows();
@@ -5055,7 +5055,7 @@ void MainWindow::onExternalTriggered(QAction *action)
     }
     bool isExternal = !action->data().toString().isEmpty();
     QString profile = Settings.playerProfile();
-    if (Settings.playerGPU() && MLT.producer() && Settings.playerExternal() != action->data()) {
+    if (Settings.isMovit() && MLT.producer() && Settings.playerExternal() != action->data()) {
         if (confirmRestartExternalMonitor()) {
             Settings.setPlayerExternal(action->data().toString());
             if (isExternal && profile.isEmpty()) {
@@ -5194,7 +5194,7 @@ void MainWindow::onDecklinkHdrMetadataTriggered()
     const int maxLuminance = maxLumSpin->value();
     const double minLuminance = minLumSpin->value();
 
-    if (Settings.playerGPU() && MLT.producer()) {
+    if (Settings.isMovit() && MLT.producer()) {
         if (!confirmRestartExternalMonitor())
             return;
         Settings.setPlayerDecklinkHdrMaxCll(maxCll);
@@ -5224,7 +5224,7 @@ void MainWindow::onKeyerTriggered(QAction *action)
 {
     LOG_DEBUG() << action->data().toString();
     MLT.videoWidget()->setProperty("keyer", action->data());
-    if (Settings.playerGPU() && MLT.producer()) {
+    if (Settings.isMovit() && MLT.producer()) {
         if (confirmRestartExternalMonitor()) {
             Settings.setPlayerKeyerMode(action->data().toInt());
             m_exitCode = EXIT_RESTART;
@@ -5863,7 +5863,7 @@ void MainWindow::onVideoWidgetImageReady()
     auto *videoWidget = qobject_cast<Mlt::VideoWidget *>(MLT.videoWidget());
     QImage image = videoWidget->image();
     disconnect(videoWidget, SIGNAL(imageReady()), this, nullptr);
-    if (Settings.playerGPU() || Settings.playerPreviewScale()) {
+    if (Settings.isMovit() || Settings.playerPreviewScale()) {
         MLT.setPreviewScale(Settings.playerPreviewScale());
     }
     if (!image.isNull()
@@ -6392,7 +6392,7 @@ void MainWindow::onOpenOtherFinished(int result)
 
     if (QDialog::Rejected == result || !m_producerWidget)
         return;
-    if (AbstractProducerWidget::isDevice(m_producerWidget.get()) && !Settings.playerGPU())
+    if (AbstractProducerWidget::isDevice(m_producerWidget.get()) && !Settings.isMovit())
         closeProducer();
 
     const auto name = m_producerWidget->objectName();
@@ -6509,7 +6509,7 @@ void MainWindow::on_actionClearRecentOnExit_toggled(bool arg1)
 
 void MainWindow::onSceneGraphInitialized()
 {
-    if (Settings.playerGPU() && Settings.playerWarnGPU()) {
+    if (Settings.isMovit() && Settings.playerWarnGPU()) {
         QMessageBox
             dialog(QMessageBox::Warning,
                    qApp->applicationName(),

@@ -117,7 +117,7 @@ VideoWidget::VideoWidget(QObject *parent)
     m_refreshTimer.setInterval(10);
     m_refreshTimer.setSingleShot(true);
 
-    if (Settings.playerGPU())
+    if (Settings.isMovit())
         m_glslManager.reset(new Filter(profile(), "glsl.manager"));
     if ((m_glslManager && !m_glslManager->is_valid())) {
         m_glslManager.reset();

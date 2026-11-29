@@ -69,7 +69,7 @@ QImage ThumbnailProvider::requestImage(const QString &id, QSize *size, const QSi
             Mlt::Producer producer;
             if (service == "count") {
                 producer = Mlt::Producer(m_profile, service.toUtf8().constData(), "loader-nogl");
-            } else if (!Settings.playerGPU() || (service != "xml-nogl" && service != "consumer")) {
+            } else if (!Settings.isMovit() || (service != "xml-nogl" && service != "consumer")) {
                 const QString decodeResource = (service == "avformat")
                                                    ? Util::softwareDecodeResource(resource)
                                                    : resource;

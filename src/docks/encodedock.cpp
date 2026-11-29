@@ -101,7 +101,7 @@ EncodeDock::EncodeDock(QWidget *parent)
     Util::setColorsToHighlight(ui->resampleWarningLabel);
     hideResampleWarning(true);
     // TODO: Reframe does not work--even affine filter
-    if (Settings.playerGPU()) {
+    if (Settings.isMovit()) {
         ui->reframeLabel->hide();
         ui->reframeButton->hide();
         delete ui->horizontalLayout_22;
@@ -1478,7 +1478,7 @@ MeltJob *EncodeDock::convertReframe(Mlt::Producer *service,
             Mlt::Filter affine;
             auto rectPropertyName("rect");
             // TODO: GPU filters on the tractor do not work yet
-            if (Settings.playerGPU()) {
+            if (Settings.isMovit()) {
                 affine = Mlt::Filter(reframeProfile, "movit.rect");
                 affine.set("valign", "middle");
                 filter.set("halign", "center");
@@ -2152,7 +2152,7 @@ void EncodeDock::on_encodeButton_clicked()
         else
             threadCount = 1;
         enqueueAnalysis();
-        enqueueMelt(m_outputFilenames, Settings.playerGPU() ? -1 : -threadCount);
+        enqueueMelt(m_outputFilenames, Settings.isMovit() ? -1 : -threadCount);
     } else if (MLT.producer()->get_int(kBackgroundCaptureProperty)) {
         // Capture in background
         ui->dualPassCheckbox->setChecked(false);

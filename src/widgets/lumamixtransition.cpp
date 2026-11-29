@@ -102,7 +102,7 @@ LumaMixTransition::LumaMixTransition(Mlt::Producer &producer, QWidget *parent)
     ui->previewCheckBox->setChecked(Settings.timelinePreviewTransition());
     m_preview = new ProducerPreviewWidget(MLT.profile().dar(), 180);
     m_preview->setLooping(false);
-    if (Settings.playerGPU())
+    if (Settings.isMovit())
         m_preview->showText(tr("Preview Not Available"));
     ui->horizontalLayout->addWidget(m_preview, 0, Qt::AlignCenter);
     connect(this, SIGNAL(modified()), this, SLOT(startPreview()), Qt::QueuedConnection);

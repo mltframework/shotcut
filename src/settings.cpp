@@ -154,7 +154,7 @@ void ShotcutSettings::log()
     LOG_INFO() << "language" << language();
     LOG_INFO() << "deinterlacer" << playerDeinterlacer();
     LOG_INFO() << "external monitor" << playerExternal();
-    LOG_INFO() << "GPU processing" << playerGPU();
+    LOG_INFO() << "GPU processing" << isMovit();
     LOG_INFO() << "interpolation" << playerInterpolation();
     LOG_INFO() << "video mode" << playerProfile();
     LOG_INFO() << "realtime" << playerRealtime();
@@ -734,11 +734,11 @@ void ShotcutSettings::setPlayerInterpolation(const QString &s)
 }
 
 /*!
-    \qmlproperty bool Settings::playerGPU
-    \brief Whether GPU processing (GLSL) is enabled for the video player.
+    \qmlproperty bool Settings::isMovit
+    \brief Whether Movit GPU processing is enabled for the video player.
 */
 
-bool ShotcutSettings::playerGPU() const
+bool ShotcutSettings::isMovit() const
 {
     // This is the legacy function for the old GPU mode.
     if (settings.contains("processingMode")) {

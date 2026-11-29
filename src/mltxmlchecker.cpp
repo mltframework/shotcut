@@ -656,7 +656,7 @@ void MltXmlChecker::replaceMovitServices(QString &mlt_service, QVector<MltProper
 {
     auto new_mlt_service = mlt_service;
     QString newFilterName;
-    if (Settings.playerGPU()) {
+    if (Settings.isMovit()) {
         // Only convert the transitions (including track blenders).
         // CPU filters still work in GPU mode, and the user can chooose to replace them.
         if (mlt_service == "luma") {

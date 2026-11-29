@@ -1014,7 +1014,7 @@ Mlt::Producer Util::openMltVirtualClip(const QString &path)
 {
     Mlt::Producer xmlProducer(nullptr, "xml-clip", path.toUtf8().constData());
     QScopedPointer<Mlt::Profile> testProfile(xmlProducer.profile());
-    if (Settings.playerGPU() && MLT.profile().is_explicit()) {
+    if (Settings.isMovit() && MLT.profile().is_explicit()) {
         if (testProfile->width() != MLT.profile().width()
             || testProfile->height() != MLT.profile().height()
             || Util::isFpsDifferent(MLT.profile().fps(), testProfile->fps())) {
