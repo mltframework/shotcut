@@ -64,9 +64,30 @@ constexpr const auto kStartupReadyMarker = "[Info   ] Shotcut window shown";
 #if defined(Q_OS_UNIX) && !defined(Q_OS_MAC)
 static QString s_qpaPlatformNote;
 
+// ShotcutSettings is not available yet: this runs before QCoreApplication.
+static bool vulkanFromSettings(QSettings &settings, QString *detail)
+{
+    const bool oldVideoOutput
+        = settings.value(QStringLiteral("player/oldVideoOutput"), false).toBool();
+    const int processingMode
+        = settings.value(QStringLiteral("processingMode"), int(ShotcutSettings::Native8Cpu)).toInt();
+    const int drawMethod = settings.value(QStringLiteral("opengl"), Qt::AA_UseDesktopOpenGL).toInt();
+    if (VulkanPreview::sceneGraphIsVulkan(oldVideoOutput, processingMode, drawMethod)) {
+        if (VulkanPreview::forcesVulkanSceneGraph(oldVideoOutput, processingMode))
+            *detail = QStringLiteral("processingMode=LinearVulkan from %1").arg(settings.fileName());
+        else
+            *detail = QStringLiteral("opengl=%1 from %2").arg(drawMethod).arg(settings.fileName());
+        return true;
+    }
+    *detail = QStringLiteral("opengl=%1 from %2").arg(drawMethod).arg(settings.fileName());
+    // Old video output forces OpenGL, but a saved Vulkan display method
+    // still selects the XWayland platform.
+    return oldVideoOutput && drawMethod == QSGRendererInterface::Vulkan;
+}
+
 // Read the stored drawing method before QApplication exists (the QPA platform
-// plugin must be chosen before that). This duplicates the settings file lookup
-// done by ShotcutSettings because that singleton requires QCoreApplication.
+// plugin must be chosen before that). LinearVulkan without the old video output
+// also selects Vulkan.
 static bool isVulkanDrawMethod(int argc, char **argv, QString *detail)
 {
     if (::qgetenv("QSG_RHI_BACKEND").toLower() == QByteArrayLiteral("vulkan")) {
@@ -90,17 +111,11 @@ static bool isVulkanDrawMethod(int argc, char **argv, QString *detail)
                            QStringLiteral("Meltytech"),
                            QStringLiteral("Shotcut"));
         appDataDir = settings.value(QStringLiteral("appdatadir")).toString();
-        if (appDataDir.isEmpty() || !QFile::exists(appDataDir + QStringLiteral("/shotcut.ini"))) {
-            const int value
-                = settings.value(QStringLiteral("opengl"), Qt::AA_UseDesktopOpenGL).toInt();
-            *detail = QStringLiteral("opengl=%1 from %2").arg(value).arg(settings.fileName());
-            return value == QSGRendererInterface::Vulkan;
-        }
+        if (appDataDir.isEmpty() || !QFile::exists(appDataDir + QStringLiteral("/shotcut.ini")))
+            return vulkanFromSettings(settings, detail);
     }
     QSettings settings(appDataDir + QStringLiteral("/shotcut.ini"), QSettings::IniFormat);
-    const int value = settings.value(QStringLiteral("opengl"), Qt::AA_UseDesktopOpenGL).toInt();
-    *detail = QStringLiteral("opengl=%1 from %2").arg(value).arg(settings.fileName());
-    return value == QSGRendererInterface::Vulkan;
+    return vulkanFromSettings(settings, detail);
 }
 #endif
 
@@ -560,9 +575,11 @@ int main(int argc, char **argv)
             QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
             QCoreApplication::setAttribute(Qt::AA_UseDesktopOpenGL);
             QCoreApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings);
-        } else if (Settings.drawMethod() == QSGRendererInterface::Vulkan) {
+        } else if (VulkanPreview::sceneGraphIsVulkan(Settings.playerOldVideoOutput(),
+                                                     Settings.processingMode(),
+                                                     Settings.drawMethod())) {
             QQuickWindow::setGraphicsApi(QSGRendererInterface::Vulkan);
-        } else if (::qgetenv("QSG_RHI_BACKEND").toLower() != QByteArrayLiteral("vulkan")) {
+        } else {
             QCoreApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings);
         }
         LOG_INFO() << "Linux version" << QSysInfo::productVersion();

@@ -1267,9 +1267,12 @@ void MainWindow::setupSettingsMenu()
                 QApplication::closeAllWindows();
             }
             ui->actionLinear10bitGpuCpu->setChecked(true);
-#if defined(Q_OS_WIN)
-        } else if ((oldMode == ShotcutSettings::LinearVulkan)
-                   != (newMode == ShotcutSettings::LinearVulkan)) {
+        } else if (VulkanPreview::sceneGraphIsVulkan(Settings.playerOldVideoOutput(),
+                                                     oldMode,
+                                                     Settings.drawMethod())
+                   != VulkanPreview::sceneGraphIsVulkan(Settings.playerOldVideoOutput(),
+                                                        newMode,
+                                                        Settings.drawMethod())) {
             QMessageBox dialog(QMessageBox::Information,
                                qApp->applicationName(),
                                tr("Shotcut must restart to change the preview graphics API "
@@ -1292,7 +1295,6 @@ void MainWindow::setupSettingsMenu()
                     break;
                 }
             }
-#endif
         } else {
             setProcessingMode((ShotcutSettings::ProcessingMode) action->data().toInt());
         }
@@ -1730,8 +1732,9 @@ void MainWindow::setupSettingsMenu()
     }
 #endif
 #if defined(Q_OS_UNIX) && !defined(Q_OS_MAC)
-    if (Settings.playerOldVideoOutput()) {
-        // Old video output requires OpenGL; hide the display method menu.
+    if (Settings.playerOldVideoOutput() || VulkanPreview::forcesVulkanSceneGraph()) {
+        // Old video output requires OpenGL. forcesVulkanSceneGraph() requires Vulkan.
+        // The display method is fixed in both cases.
         delete ui->menuDrawingMethod;
         ui->menuDrawingMethod = nullptr;
     } else {

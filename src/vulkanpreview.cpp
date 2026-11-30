@@ -258,13 +258,56 @@ bool ensurePhysicalDevice()
 
 } // namespace
 
+bool VulkanPreview::forcesVulkanSceneGraph(bool oldVideoOutput, int processingMode)
+{
+#if defined(Q_OS_WIN)
+    Q_UNUSED(oldVideoOutput)
+    const QByteArray backend = qEnvironmentVariableIsSet("QSG_RHI_BACKEND")
+                                   ? qgetenv("QSG_RHI_BACKEND")
+                                   : QByteArray();
+    return processingMode == ShotcutSettings::LinearVulkan
+           && backend.toLower() != QByteArrayLiteral("opengl");
+#elif defined(Q_OS_UNIX) && !defined(Q_OS_MAC)
+    return !oldVideoOutput && processingMode == ShotcutSettings::LinearVulkan;
+#else
+    Q_UNUSED(oldVideoOutput)
+    Q_UNUSED(processingMode)
+    return false;
+#endif
+}
+
+bool VulkanPreview::forcesVulkanSceneGraph()
+{
+    return forcesVulkanSceneGraph(Settings.playerOldVideoOutput(), Settings.processingMode());
+}
+
+bool VulkanPreview::sceneGraphIsVulkan(bool oldVideoOutput, int processingMode, int drawMethod)
+{
+#if defined(Q_OS_WIN)
+    // The Windows "opengl" value is Qt::AA_UseDesktopOpenGL / AA_UseOpenGLES
+    // (15 / 16), not QSGRendererInterface::Vulkan (5). Ignore it either way.
+    Q_UNUSED(drawMethod)
+    return forcesVulkanSceneGraph(oldVideoOutput, processingMode);
+#elif defined(Q_OS_UNIX) && !defined(Q_OS_MAC)
+    if (oldVideoOutput)
+        return false;
+    return forcesVulkanSceneGraph(oldVideoOutput, processingMode)
+           || drawMethod == QSGRendererInterface::Vulkan
+           || ::qgetenv("QSG_RHI_BACKEND").toLower() == QByteArrayLiteral("vulkan");
+#else
+    Q_UNUSED(oldVideoOutput)
+    Q_UNUSED(processingMode)
+    Q_UNUSED(drawMethod)
+    return false;
+#endif
+}
+
 QByteArray VulkanPreview::graphicsBackend()
 {
     QByteArray backend = qEnvironmentVariableIsSet("QSG_RHI_BACKEND") ? qgetenv("QSG_RHI_BACKEND")
                                                                       : QByteArrayLiteral("d3d11");
 #if defined(Q_OS_WIN)
-    if (Settings.processingMode() == ShotcutSettings::LinearVulkan
-        && backend.toLower() != QByteArrayLiteral("opengl"))
+    if (forcesVulkanSceneGraph())
         backend = QByteArrayLiteral("vulkan");
 #endif
     return backend;

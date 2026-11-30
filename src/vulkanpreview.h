@@ -42,8 +42,25 @@ class VulkanPreview
 {
 public:
     static bool active();
-    // QSG_RHI_BACKEND for this process. On Windows, Linear 16-bit GPU is
-    // Vulkan unless the inherited backend is OpenGL, which is a safe-mode restart.
+    // True when this processing mode requires a Vulkan Qt scene graph.
+    // processingMode is ShotcutSettings::ProcessingMode.
+    // Windows: LinearVulkan, unless QSG_RHI_BACKEND is OpenGL (safe-mode restart).
+    // Linux: LinearVulkan unless the old video output is on. Other platforms: false.
+    // The no-argument form reads the current settings. It needs QCoreApplication.
+    static bool forcesVulkanSceneGraph(bool oldVideoOutput, int processingMode);
+    static bool forcesVulkanSceneGraph();
+    // The Qt scene graph this configuration will actually create.
+    // Linux: OpenGL when the old video output is on. Otherwise Vulkan when
+    // forcesVulkanSceneGraph() is true, the saved display method is Vulkan,
+    // or QSG_RHI_BACKEND is vulkan. drawMethod is QSGRendererInterface::GraphicsApi
+    // or the Linux display-method value stored in settings.
+    // Windows ignores drawMethod. The "opengl" setting there is a
+    // Qt::ApplicationAttribute, not a display method, so it must not cancel a
+    // LinearVulkan restart. The OpenGL safe-mode exception stays in
+    // forcesVulkanSceneGraph().
+    static bool sceneGraphIsVulkan(bool oldVideoOutput, int processingMode, int drawMethod);
+    // QSG_RHI_BACKEND for this process. On Windows, LinearVulkan uses
+    // forcesVulkanSceneGraph() so a safe-mode OpenGL backend is kept.
     // The watchdog parent and the child both use this so they cannot disagree.
     static QByteArray graphicsBackend();
     // Apply graphicsBackend() before any window exists. If the Vulkan instance
