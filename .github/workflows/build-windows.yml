@@ -102,6 +102,8 @@ jobs:
           echo SHOTCUT_VERSION=\"$VERSION\" >> build-shotcut.conf
           echo SHOTCUT_HEAD=0 >> build-shotcut.conf
           echo SHOTCUT_REVISION=origin/${{ github.head_ref || github.ref_name }} >> build-shotcut.conf
+          echo MLT_HEAD=0 >> build-shotcut.conf
+          echo MLT_REVISION=placebo-vulkan-hwaccel >> build-shotcut.conf
           bash scripts/build-shotcut-msys2.sh
 
       - name: Package the portable zip
