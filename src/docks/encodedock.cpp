@@ -76,7 +76,7 @@ static bool isHardwareEncoder(const QString &vcodec)
 {
     return vcodec.endsWith("_amf") || vcodec.endsWith("_mf") || vcodec.endsWith("_nvenc")
            || vcodec.endsWith("_qsv") || vcodec.endsWith("_vaapi")
-           || vcodec.endsWith("_videotoolbox");
+           || vcodec.endsWith("_videotoolbox") || vcodec.endsWith("_vulkan");
 }
 
 // Separate from isHardwareEncoder(). Those codecs still take a CPU frame.
@@ -1978,6 +1978,9 @@ void EncodeDock::onVideoCodecComboChanged(int index, bool ignorePreset, bool res
     } else if (vcodec.endsWith("_vaapi") || vcodec.endsWith("_mf")) {
         if (resetBframes)
             ui->bFramesSpinner->setValue(0);
+        ui->dualPassCheckbox->setChecked(false);
+        ui->dualPassCheckbox->setEnabled(false);
+    } else if (isVulkanEncoder(vcodec)) {
         ui->dualPassCheckbox->setChecked(false);
         ui->dualPassCheckbox->setEnabled(false);
     } else {
