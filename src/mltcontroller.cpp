@@ -75,9 +75,11 @@ Controller::Controller()
         // init_gpu() publishes placebo.vulkan only when this is already vulkan.
         // The player is constructed before readPlayerSettings() would set it, and
         // a D3D11 GPU created first cannot be shared with the decoder.
+#if defined(USE_VULKAN_DECODE)
         if (Settings.playerPreviewHardwareDecoder()
             && !qEnvironmentVariableIsSet("MLT_AVFORMAT_HWACCEL"))
             ::qputenv("MLT_AVFORMAT_HWACCEL", "vulkan");
+#endif
         // Allocate GPU and publish it
         Filter(m_profile, "placebo.render");
     }
@@ -1936,10 +1938,13 @@ void Controller::configureHardwareDecoder(bool enable)
         if (!qEnvironmentVariableIsSet(var)) {
 #if defined(Q_OS_MAC)
             qputenv(var, "videotoolbox");
-#elif defined(USE_VULKAN_DECODE)
-            qputenv(var, "vulkan");
 #elif defined(Q_OS_WIN)
-            qputenv(var, "d3d11va");
+#if defined(USE_VULKAN_DECODE)
+            if (Settings.processingMode() == ShotcutSettings::LinearVulkan)
+                qputenv(var, "vulkan");
+            else
+#endif
+                qputenv(var, "d3d11va");
 #elif defined(Q_OS_LINUX)
             qputenv(var, "vaapi");
 #endif
