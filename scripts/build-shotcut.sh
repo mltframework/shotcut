@@ -115,7 +115,7 @@ LLAMACPP_REVISION="b11240"
 ENABLE_RNNOISE=1
 RNNOISE_HEAD=1
 RNNOISE_REVISION=
-# libplacebo is built for the MLT placebo module on Linux only.
+# libplacebo is built for FFmpeg and the MLT placebo module on Linux only.
 ENABLE_LIBPLACEBO=1
 LIBPLACEBO_HEAD=0
 LIBPLACEBO_REVISION="v7.360.1"
@@ -879,6 +879,9 @@ function set_globals {
   if test 1 = "$FFMPEG_SUPPORT_VULKAN" && test "$TARGET_OS" != "Darwin" ; then
     CONFIG[0]="${CONFIG[0]} --enable-vulkan"
   fi
+  if test 1 = "$BUILD_LIBPLACEBO" ; then
+    CONFIG[0]="${CONFIG[0]} --enable-libplacebo"
+  fi
   # Add optional parameters
   CONFIG[0]="${CONFIG[0]} $FFMPEG_ADDITIONAL_OPTIONS"
   CFLAGS_[0]="-I$FINAL_INSTALL_DIR/include -Wno-incompatible-pointer-types $CFLAGS"
@@ -1547,10 +1550,6 @@ function get_subproject {
           cmd git --no-pager clone --quiet --recurse-submodules $REPOLOC || die "Unable to git clone source for $1 from $REPOLOC"
           cmd cd $1 || die "Unable to change to directory $1"
           cmd git checkout --recurse-submodules $REVISION || die "Unable to git checkout $REVISION"
-      fi
-      # libplacebo's Vulkan headers and shader preprocessor live in submodules.
-      if [ "$1" = "libplacebo" ]; then
-        cmd git submodule update --init --recursive || die "Unable to update git submodules for $1"
       fi
   elif test "svn" = "$REPOTYPE" ; then
       # Create subdir if not exist
