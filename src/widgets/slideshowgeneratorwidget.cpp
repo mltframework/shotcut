@@ -270,8 +270,7 @@ Mlt::Playlist *SlideshowGeneratorWidget::getSlideshow()
 
             // Add luma transition
             Mlt::Transition luma(MLT.profile(),
-                                 Settings.processingMode() == ShotcutSettings::LinearVulkan
-                                     ? "placebo.luma_mix"
+                                 Settings.isVulkan()  ? "placebo.luma_mix"
                                  : Settings.isMovit() ? "movit.luma_mix"
                                                       : "luma");
             applyLumaTransitionProperties(&luma, config);

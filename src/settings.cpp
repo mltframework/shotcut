@@ -751,6 +751,18 @@ bool ShotcutSettings::isMovit() const
     return false;
 }
 
+/*!
+    \qmlproperty bool Settings::isVulkan
+    \brief Whether Vulkan GPU processing is enabled for the video player.
+*/
+
+bool ShotcutSettings::isVulkan() const
+{
+    if (!settings.contains("processingMode"))
+        return false;
+    return (ProcessingMode) settings.value("processingMode").toInt() == LinearVulkan;
+}
+
 bool ShotcutSettings::playerWarnGPU() const
 {
     return false; //settings.value("player/warnGPU", false).toBool();

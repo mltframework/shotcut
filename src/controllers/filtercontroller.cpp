@@ -49,6 +49,12 @@ static QString addOnServiceFromObjectName(const QString &objectName)
     return objectName.mid(kPrefix.size());
 }
 
+static bool isVulkanAddOnService(const QString &service)
+{
+    return service.startsWith(QLatin1String("placebo."))
+           || service.endsWith(QLatin1String("_vulkan"));
+}
+
 static QString addOnKeywords(const AddOnFilterDescriptor &descriptor)
 {
     QStringList keywords;
@@ -72,6 +78,8 @@ static QString addOnKeywords(const AddOnFilterDescriptor &descriptor)
         keywords << QStringLiteral("#yuv");
     if (supportsTenBit)
         keywords << QStringLiteral("#10bit");
+    if (isVulkanAddOnService(descriptor.service))
+        keywords << QStringLiteral("#gpu");
 
     return keywords.join(QLatin1Char(' '));
 }
@@ -246,6 +254,10 @@ void FilterController::loadAddOnFilterMetadata(Mlt::Properties *mltFilters)
         meta->setProperty("keywords", addOnKeywords(descriptor));
         meta->loadSettings();
         meta->setIsAudio(descriptor.isAudio);
+        if (isVulkanAddOnService(service)) {
+            meta->setNeedsGPU(true);
+            meta->setIsVulkan(true);
+        }
 
         QStringList keyframeableProperties;
         QStringList simpleProperties;

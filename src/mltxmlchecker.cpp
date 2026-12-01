@@ -501,7 +501,7 @@ void MltXmlChecker::checkGpuEffects(const QString &mlt_service)
     // Check for GPU effects.
     if (!MLT.isAudioFilter(mlt_service))
         m_hasEffects = true;
-    if (mlt_service.startsWith("movit.") || mlt_service.startsWith("glsl."))
+    if (MLT.isGpuFilter(mlt_service))
         m_needsGPU = true;
 }
 

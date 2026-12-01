@@ -48,7 +48,7 @@ EncodeJob::EncodeJob(const QString &name,
                      QThread::Priority priority)
     : MeltJob(name, xml, frameRateNum, frameRateDen, priority)
 {
-    if (Settings.processingMode() == ShotcutSettings::LinearVulkan)
+    if (Settings.isVulkan())
         setAttachPlacebo();
 
     QAction *action = new QAction(tr("Open"), this);

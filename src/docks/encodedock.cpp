@@ -230,8 +230,7 @@ void EncodeDock::loadPresetFromProperties(Mlt::Properties &preset, bool isDefaul
                                                        vcodec,
                                                        Settings.gpuAdapterVendorId(),
                                                        is10bit,
-                                                       Settings.processingMode()
-                                                           == ShotcutSettings::LinearVulkan);
+                                                       Settings.isVulkan());
         if (!chosen.isEmpty())
             vcodec = chosen;
     }
@@ -1354,7 +1353,7 @@ void EncodeDock::collectProperties(QDomElement &node, int realtime)
                 node.setAttribute("mlt_image_format", "rgba64");
             }
         }
-        if (processingMode == ShotcutSettings::LinearVulkan) {
+        if (Settings.isVulkan()) {
             // A software encoder cannot take a Vulkan frame. rgba64 is the linear download.
             const QString vcodec = QString::fromLatin1(p->get("vcodec"));
             node.setAttribute("mlt_image_format", isVulkanEncoder(vcodec) ? "vulkan" : "rgba64");
@@ -2140,8 +2139,7 @@ void EncodeDock::on_encodeButton_clicked()
         // Batch encode
         int threadCount = QThread::idealThreadCount();
         if (threadCount > 2 && ui->parallelCheckbox->isChecked())
-            threadCount = qMin(threadCount - 1,
-                               (Settings.processingMode() == ShotcutSettings::LinearVulkan) ? 3 : 4);
+            threadCount = qMin(threadCount - 1, Settings.isVulkan() ? 3 : 4);
         else
             threadCount = 1;
         enqueueAnalysis();

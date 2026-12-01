@@ -316,7 +316,7 @@ QByteArray VulkanPreview::graphicsBackend()
 void VulkanPreview::applyGraphicsApi()
 {
 #if defined(Q_OS_WIN)
-    if (Settings.processingMode() == ShotcutSettings::LinearVulkan) {
+    if (Settings.isVulkan()) {
         const QByteArray backend = graphicsBackend();
         ::qputenv("QSG_RHI_BACKEND", backend);
         QQuickWindow::setGraphicsApi(backend.toLower() == QByteArrayLiteral("opengl")
@@ -339,13 +339,12 @@ void VulkanPreview::applyGraphicsApi()
 
 bool VulkanPreview::usesSceneGraph()
 {
-    return Settings.processingMode() == ShotcutSettings::LinearVulkan
-           && QQuickWindow::graphicsApi() == QSGRendererInterface::Vulkan;
+    return Settings.isVulkan() && QQuickWindow::graphicsApi() == QSGRendererInterface::Vulkan;
 }
 
 void VulkanPreview::publishAdapter()
 {
-    if (Settings.processingMode() != ShotcutSettings::LinearVulkan)
+    if (!Settings.isVulkan())
         return;
     const uint vendor = Settings.gpuAdapterVendorId();
     if (vendor == 0)

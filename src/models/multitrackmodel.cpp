@@ -2547,8 +2547,7 @@ int MultitrackModel::addTransition(
 
             // Add transitions
             Mlt::Transition dissolve(MLT.profile(),
-                                     Settings.processingMode() == ShotcutSettings::LinearVulkan
-                                         ? "placebo.luma_mix"
+                                     Settings.isVulkan()  ? "placebo.luma_mix"
                                      : Settings.isMovit() ? "movit.luma_mix"
                                                           : "luma");
             Mlt::Transition crossFade(MLT.profile(), "mix:-2");
@@ -3033,8 +3032,7 @@ int MultitrackModel::addTransitionByTrimIn(int trackIndex, int clipIndex, int de
 
             // Add transitions.
             Mlt::Transition dissolve(MLT.profile(),
-                                     Settings.processingMode() == ShotcutSettings::LinearVulkan
-                                         ? "placebo.luma_mix"
+                                     Settings.isVulkan()  ? "placebo.luma_mix"
                                      : Settings.isMovit() ? "movit.luma_mix"
                                                           : "luma");
             Mlt::Transition crossFade(MLT.profile(), "mix:-2");
@@ -3126,8 +3124,7 @@ void MultitrackModel::addTransitionByTrimOut(int trackIndex, int clipIndex, int 
 
             // Add transitions.
             Mlt::Transition dissolve(MLT.profile(),
-                                     Settings.processingMode() == ShotcutSettings::LinearVulkan
-                                         ? "placebo.luma_mix"
+                                     Settings.isVulkan()  ? "placebo.luma_mix"
                                      : Settings.isMovit() ? "movit.luma_mix"
                                                           : "luma");
             Mlt::Transition crossFade(MLT.profile(), "mix:-2");
@@ -3619,11 +3616,10 @@ void MultitrackModel::adjustServiceFilterDurations(Mlt::Service &service, int du
 bool MultitrackModel::warnIfInvalid(Mlt::Service &service)
 {
     if (!service.is_valid()) {
-        const char *plugin = Settings.processingMode() == ShotcutSettings::LinearVulkan
+        const char *plugin = Settings.isVulkan()
                                  ? "placebo.blend"
                                  : (Settings.isMovit() ? "Movit overlay" : "qtblend");
-        const char *plugins = Settings.processingMode() == ShotcutSettings::LinearVulkan
-                                  ? "libplacebo"
+        const char *plugins = Settings.isVulkan()  ? "libplacebo"
                               : Settings.isMovit() ? "Movit"
                                                    : "Qt";
         LongUiTask::cancel();
@@ -3757,7 +3753,7 @@ QString MultitrackModel::trackTransitionService()
     }
     // isMovit() is true for Linear 16-bit too. That mode composites with
     // placebo, not Movit: Movit would sample the Vulkan picture as an OpenGL texture.
-    if (Settings.processingMode() == ShotcutSettings::LinearVulkan)
+    if (Settings.isVulkan())
         return QStringLiteral("placebo.blend");
     return Settings.isMovit() ? QStringLiteral("movit.overlay") : QStringLiteral("qtblend");
 }

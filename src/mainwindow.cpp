@@ -1978,7 +1978,7 @@ bool MainWindow::isCompatibleWithProcessingMode(MltXmlChecker &checker,
 {
     bool result = true;
     converted = false;
-    if (checker.needsGPU() && !Settings.isMovit()) {
+    if (checker.needsGPU() && !Settings.isMovit() && !Settings.isVulkan()) {
         LOG_INFO() << "file uses GPU but GPU not enabled";
         QMessageBox dialog(
             QMessageBox::Question,
@@ -1996,7 +1996,7 @@ bool MainWindow::isCompatibleWithProcessingMode(MltXmlChecker &checker,
             converted = result = saveConvertedXmlFile(checker, fileName);
         else
             result = false;
-    } else if (checker.needsCPU() && Settings.isMovit()) {
+    } else if (checker.needsCPU() && (Settings.isMovit() || Settings.isVulkan())) {
         LOG_INFO() << "file uses GPU incompatible filters but GPU processing is enabled";
         QMessageBox dialog(QMessageBox::Question,
                            qApp->applicationName(),

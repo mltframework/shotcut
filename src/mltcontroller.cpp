@@ -71,7 +71,7 @@ Controller::Controller()
     }
     m_repo = Mlt::Factory::init();
     m_processingMode = Settings.processingMode();
-    if (m_processingMode == ShotcutSettings::LinearVulkan) {
+    if (Settings.isVulkan()) {
         // init_gpu() publishes placebo.vulkan only when this is already vulkan.
         // The player is constructed before readPlayerSettings() would set it, and
         // a D3D11 GPU created first cannot be shared with the decoder.
@@ -1085,7 +1085,7 @@ int Controller::realTime() const
 #endif
     threadCount = threadCount > 2 ? qMin(threadCount - 1, 3) : 1;
 
-    if (Settings.processingMode() == ShotcutSettings::LinearVulkan) {
+    if (Settings.isVulkan()) {
         realtime = Settings.playerRealtime() ? qMin(threadCount, 2) : -qMin(threadCount, 3);
     } else if (!Settings.playerRealtime()) {
         if (Settings.isMovit()) {
@@ -1194,12 +1194,18 @@ QUuid Controller::ensureHasUuid(Mlt::Properties &properties) const
     return newUid;
 }
 
+bool Controller::isGpuFilter(const QString &service)
+{
+    return service.startsWith("movit.") || service.startsWith("placebo.")
+           || service.endsWith("_vulkan");
+}
+
 static int indexOfFirstNonGpu(Producer &toProducer)
 {
     for (int i = 0; i < toProducer.filter_count(); i++) {
         QScopedPointer<Mlt::Filter> filter(toProducer.filter(i));
         if (Util::isUserFilter(filter.data()) && filter->get("mlt_service")) {
-            if (!QString::fromLatin1(filter->get("mlt_service")).startsWith("movit."))
+            if (!Controller::isGpuFilter(QString::fromLatin1(filter->get("mlt_service"))))
                 return i;
         }
     }
@@ -1207,7 +1213,7 @@ static int indexOfFirstNonGpu(Producer &toProducer)
     for (int i = 0; i < toChain.link_count(); i++) {
         QScopedPointer<Mlt::Link> link(toChain.link(i));
         if (Util::isUserLink(link.data()) && link->get("mlt_service")) {
-            if (!QString::fromLatin1(link->get("mlt_service")).startsWith("movit."))
+            if (!Controller::isGpuFilter(QString::fromLatin1(link->get("mlt_service"))))
                 return i;
         }
     }
@@ -1940,7 +1946,7 @@ void Controller::configureHardwareDecoder(bool enable)
             qputenv(var, "videotoolbox");
 #elif defined(Q_OS_WIN)
 #if defined(USE_VULKAN_DECODE)
-            if (Settings.processingMode() == ShotcutSettings::LinearVulkan)
+            if (Settings.isVulkan())
                 qputenv(var, "vulkan");
             else
 #endif
