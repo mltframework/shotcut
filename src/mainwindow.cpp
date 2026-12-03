@@ -1286,6 +1286,7 @@ void MainWindow::setupSettingsMenu()
             dialog.adjustSize();
             if (dialog.exec() == QMessageBox::Yes) {
                 Settings.setProcessingMode(newMode);
+                Settings.setPlayerPreviewHardwareDecoder(true);
                 m_exitCode = EXIT_RESTART;
                 QApplication::closeAllWindows();
             }
