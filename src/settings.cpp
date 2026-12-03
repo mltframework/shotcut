@@ -979,6 +979,15 @@ void ShotcutSettings::setPlayerPauseAfterSeek(bool b)
 
 bool ShotcutSettings::playerOldVideoOutput() const
 {
+    // The old widget is OpenGL, Direct3D, or Metal. LinearVulkan always uses
+    // the new output. The saved choice comes back when that mode is left.
+    if (isVulkan())
+        return false;
+    return playerOldVideoOutputSaved();
+}
+
+bool ShotcutSettings::playerOldVideoOutputSaved() const
+{
     return settings.value("player/oldVideoOutput", false).toBool();
 }
 

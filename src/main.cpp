@@ -73,7 +73,7 @@ static bool vulkanFromSettings(QSettings &settings, QString *detail)
         = settings.value(QStringLiteral("processingMode"), int(ShotcutSettings::Native8Cpu)).toInt();
     const int drawMethod = settings.value(QStringLiteral("opengl"), Qt::AA_UseDesktopOpenGL).toInt();
     if (VulkanPreview::sceneGraphIsVulkan(oldVideoOutput, processingMode, drawMethod)) {
-        if (VulkanPreview::forcesVulkanSceneGraph(oldVideoOutput, processingMode))
+        if (VulkanPreview::forcesVulkanSceneGraph(processingMode))
             *detail = QStringLiteral("processingMode=LinearVulkan from %1").arg(settings.fileName());
         else
             *detail = QStringLiteral("opengl=%1 from %2").arg(drawMethod).arg(settings.fileName());
@@ -86,8 +86,8 @@ static bool vulkanFromSettings(QSettings &settings, QString *detail)
 }
 
 // Read the stored drawing method before QApplication exists (the QPA platform
-// plugin must be chosen before that). LinearVulkan without the old video output
-// also selects Vulkan.
+// plugin must be chosen before that). LinearVulkan selects Vulkan even when
+// the saved old video output is on. That option is forced off in this mode.
 static bool isVulkanDrawMethod(int argc, char **argv, QString *detail)
 {
     if (::qgetenv("QSG_RHI_BACKEND").toLower() == QByteArrayLiteral("vulkan")) {

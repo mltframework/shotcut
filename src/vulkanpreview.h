@@ -45,14 +45,16 @@ public:
     // True when this processing mode requires a Vulkan Qt scene graph.
     // processingMode is ShotcutSettings::ProcessingMode.
     // Windows: LinearVulkan, unless QSG_RHI_BACKEND is OpenGL (safe-mode restart).
-    // Linux: LinearVulkan unless the old video output is on. Other platforms: false.
+    // Linux: LinearVulkan. The saved old-video-output flag is not an input.
+    // Other platforms: false.
     // The no-argument form reads the current settings. It needs QCoreApplication.
-    static bool forcesVulkanSceneGraph(bool oldVideoOutput, int processingMode);
+    static bool forcesVulkanSceneGraph(int processingMode);
     static bool forcesVulkanSceneGraph();
     // The Qt scene graph this configuration will actually create.
-    // Linux: OpenGL when the old video output is on. Otherwise Vulkan when
-    // forcesVulkanSceneGraph() is true, the saved display method is Vulkan,
-    // or QSG_RHI_BACKEND is vulkan. drawMethod is QSGRendererInterface::GraphicsApi
+    // Linux: Vulkan when forcesVulkanSceneGraph() is true. Otherwise OpenGL
+    // when the old video output is on. Otherwise Vulkan when the saved
+    // display method is Vulkan or QSG_RHI_BACKEND is vulkan.
+    // drawMethod is QSGRendererInterface::GraphicsApi
     // or the Linux display-method value stored in settings.
     // Windows ignores drawMethod. The "opengl" setting there is a
     // Qt::ApplicationAttribute, not a display method, so it must not cancel a

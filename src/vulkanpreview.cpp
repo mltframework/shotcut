@@ -258,19 +258,17 @@ bool ensurePhysicalDevice()
 
 } // namespace
 
-bool VulkanPreview::forcesVulkanSceneGraph(bool oldVideoOutput, int processingMode)
+bool VulkanPreview::forcesVulkanSceneGraph(int processingMode)
 {
 #if defined(Q_OS_WIN)
-    Q_UNUSED(oldVideoOutput)
     const QByteArray backend = qEnvironmentVariableIsSet("QSG_RHI_BACKEND")
                                    ? qgetenv("QSG_RHI_BACKEND")
                                    : QByteArray();
     return processingMode == ShotcutSettings::LinearVulkan
            && backend.toLower() != QByteArrayLiteral("opengl");
 #elif defined(Q_OS_UNIX) && !defined(Q_OS_MAC)
-    return !oldVideoOutput && processingMode == ShotcutSettings::LinearVulkan;
+    return processingMode == ShotcutSettings::LinearVulkan;
 #else
-    Q_UNUSED(oldVideoOutput)
     Q_UNUSED(processingMode)
     return false;
 #endif
@@ -278,7 +276,7 @@ bool VulkanPreview::forcesVulkanSceneGraph(bool oldVideoOutput, int processingMo
 
 bool VulkanPreview::forcesVulkanSceneGraph()
 {
-    return forcesVulkanSceneGraph(Settings.playerOldVideoOutput(), Settings.processingMode());
+    return forcesVulkanSceneGraph(Settings.processingMode());
 }
 
 bool VulkanPreview::sceneGraphIsVulkan(bool oldVideoOutput, int processingMode, int drawMethod)
@@ -287,12 +285,13 @@ bool VulkanPreview::sceneGraphIsVulkan(bool oldVideoOutput, int processingMode, 
     // The Windows "opengl" value is Qt::AA_UseDesktopOpenGL / AA_UseOpenGLES
     // (15 / 16), not QSGRendererInterface::Vulkan (5). Ignore it either way.
     Q_UNUSED(drawMethod)
-    return forcesVulkanSceneGraph(oldVideoOutput, processingMode);
+    return forcesVulkanSceneGraph(processingMode);
 #elif defined(Q_OS_UNIX) && !defined(Q_OS_MAC)
+    if (forcesVulkanSceneGraph(processingMode))
+        return true;
     if (oldVideoOutput)
         return false;
-    return forcesVulkanSceneGraph(oldVideoOutput, processingMode)
-           || drawMethod == QSGRendererInterface::Vulkan
+    return drawMethod == QSGRendererInterface::Vulkan
            || ::qgetenv("QSG_RHI_BACKEND").toLower() == QByteArrayLiteral("vulkan");
 #else
     Q_UNUSED(oldVideoOutput)

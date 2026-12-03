@@ -1267,10 +1267,10 @@ void MainWindow::setupSettingsMenu()
                 QApplication::closeAllWindows();
             }
             ui->actionLinear10bitGpuCpu->setChecked(true);
-        } else if (VulkanPreview::sceneGraphIsVulkan(Settings.playerOldVideoOutput(),
+        } else if (VulkanPreview::sceneGraphIsVulkan(Settings.playerOldVideoOutputSaved(),
                                                      oldMode,
                                                      Settings.drawMethod())
-                   != VulkanPreview::sceneGraphIsVulkan(Settings.playerOldVideoOutput(),
+                   != VulkanPreview::sceneGraphIsVulkan(Settings.playerOldVideoOutputSaved(),
                                                         newMode,
                                                         Settings.drawMethod())) {
             QMessageBox dialog(QMessageBox::Information,
@@ -1514,14 +1514,15 @@ void MainWindow::setupSettingsMenu()
     connect(m_profileGroup, SIGNAL(triggered(QAction *)), this, SLOT(onProfileTriggered(QAction *)));
     updateDecklinkActions();
 
-    // Use Old Video Output
+    // Use Old Video Output. Visibility is decided with Display Method below.
+    // LinearVulkan forces the new output. The saved choice is kept.
     auto *oldVideoOutputAction = new QAction(tr("Use Old Video Output"), this);
     oldVideoOutputAction->setCheckable(true);
-    oldVideoOutputAction->setChecked(Settings.playerOldVideoOutput());
+    oldVideoOutputAction->setChecked(Settings.playerOldVideoOutputSaved());
     ui->menuPlayerSettings->insertAction(ui->menuDeinterlacer->menuAction(), oldVideoOutputAction);
     connect(oldVideoOutputAction, &QAction::triggered, this, [this, oldVideoOutputAction]() {
         const bool checked = oldVideoOutputAction->isChecked();
-        if (checked == Settings.playerOldVideoOutput())
+        if (checked == Settings.playerOldVideoOutputSaved())
             return;
         Settings.setPlayerOldVideoOutput(checked);
         QMessageBox dialog(QMessageBox::Information,
@@ -1766,6 +1767,9 @@ void MainWindow::setupSettingsMenu()
     delete ui->menuDrawingMethod;
     ui->menuDrawingMethod = 0;
 #endif
+    // Same menu-setup pass as Display Method. LinearVulkan hides this item.
+    // Other modes show it. The menu is rebuilt on restart, so this is not live.
+    oldVideoOutputAction->setVisible(Settings.processingMode() != ShotcutSettings::LinearVulkan);
 
     // Setup the Graphics Adapter (GPU) selection menu. This is currently only
     // populated where index-based GPU selection is supported (Windows D3D RHI);

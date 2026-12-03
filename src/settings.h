@@ -221,7 +221,12 @@ public:
     void setPlayerAudioDriver(const QString &s);
     bool playerPauseAfterSeek() const;
     void setPlayerPauseAfterSeek(bool);
+    // Effective value. LinearVulkan forces this off; the saved choice is kept.
     bool playerOldVideoOutput() const;
+    // The stored player/oldVideoOutput value, including while LinearVulkan
+    // forces the new output. Restart decisions need this to see whether
+    // leaving LinearVulkan returns to the old widget.
+    bool playerOldVideoOutputSaved() const;
     void setPlayerOldVideoOutput(bool);
     bool playerHdrPreview() const;
     void setPlayerHdrPreview(bool);
