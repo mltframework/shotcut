@@ -66,6 +66,7 @@ public slots:
     void onProducerOpened();
     void onProfileChanged();
     void onReframeChanged();
+    void updateHardwareDecoder();
     void on_hwencodeButton_clicked();
     bool detectHardwareEncoders();
 

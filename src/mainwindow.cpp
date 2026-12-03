@@ -160,6 +160,7 @@ static QNetworkRequest versionCheckRequest()
 MainWindow::MainWindow()
     : QMainWindow(0)
     , ui(new Ui::MainWindow)
+    , m_encodeDock(nullptr)
     , m_isKKeyPressed(false)
     , m_keyerGroup(0)
     , m_previewScaleGroup(0)
@@ -1286,7 +1287,6 @@ void MainWindow::setupSettingsMenu()
             dialog.adjustSize();
             if (dialog.exec() == QMessageBox::Yes) {
                 Settings.setProcessingMode(newMode);
-                Settings.setPlayerPreviewHardwareDecoder(true);
                 m_exitCode = EXIT_RESTART;
                 QApplication::closeAllWindows();
             }
@@ -2271,6 +2271,14 @@ void MainWindow::setProcessingMode(ShotcutSettings::ProcessingMode mode)
     LOG_DEBUG() << mode;
     if (mode != Settings.processingMode()) {
         Settings.setProcessingMode(mode);
+        // A restart calls Settings.setProcessingMode() and exits. Only this
+        // in-process path updates the running controls and decoder.
+#if LIBMLT_VERSION_INT > ((7 << 16) + (34 << 8))
+        ui->actionPreviewHardwareDecoder->setChecked(Settings.playerPreviewHardwareDecoder());
+        MLT.configureHardwareDecoder(Settings.playerPreviewHardwareDecoder());
+#endif
+        if (m_encodeDock)
+            m_encodeDock->updateHardwareDecoder();
     }
     switch (mode) {
     case ShotcutSettings::Native8Cpu:

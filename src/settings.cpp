@@ -41,6 +41,10 @@ static QString appDataForSession;
 static const int kMaximumTrackHeight = 125;
 static const QString kRecentKey("recent");
 static const QString kProjectsKey("projects");
+static const char kPreviewHardwareDecoderKey[] = "player/previewHardwareDecoder";
+static const char kPreviewHardwareDecoderVulkanKey[] = "player/vulkanPreviewHardwareDecoder";
+static const char kEncodeHardwareDecoderKey[] = "encode/hardwareDecoder";
+static const char kEncodeHardwareDecoderVulkanKey[] = "encode/vulkanHardwareDecoder";
 
 namespace {
 struct ModeMap
@@ -567,12 +571,17 @@ void ShotcutSettings::setEncodeHardware(const QStringList &ls)
 
 bool ShotcutSettings::encodeHardwareDecoder() const
 {
-    return settings.value("encode/hardwareDecoder", false).toBool();
+    if (isVulkan() && settings.contains(kEncodeHardwareDecoderVulkanKey))
+        return settings.value(kEncodeHardwareDecoderVulkanKey).toBool();
+    return settings.value(kEncodeHardwareDecoderKey, false).toBool();
 }
 
 void ShotcutSettings::setEncodeHardwareDecoder(bool b)
 {
-    settings.setValue("encode/hardwareDecoder", b);
+    if (isVulkan())
+        settings.setValue(kEncodeHardwareDecoderVulkanKey, b);
+    else
+        settings.setValue(kEncodeHardwareDecoderKey, b);
 }
 
 bool ShotcutSettings::encodeAdvanced() const
@@ -616,6 +625,15 @@ ShotcutSettings::ProcessingMode ShotcutSettings::processingMode()
 
 void ShotcutSettings::setProcessingMode(ProcessingMode mode)
 {
+    const auto oldMode = processingMode();
+    // A missing LinearVulkan value is turned on only when entering that mode.
+    // The other modes' keys are left as they are.
+    if (mode == LinearVulkan && oldMode != LinearVulkan) {
+        if (!settings.contains(kPreviewHardwareDecoderVulkanKey))
+            settings.setValue(kPreviewHardwareDecoderVulkanKey, true);
+        if (!settings.contains(kEncodeHardwareDecoderVulkanKey))
+            settings.setValue(kEncodeHardwareDecoderVulkanKey, true);
+    }
     settings.setValue("processingMode", mode);
     emit playerGpuChanged();
 }
@@ -915,17 +933,24 @@ void ShotcutSettings::setPlayerPreviewScale(int i)
 
 bool ShotcutSettings::playerPreviewHardwareDecoder() const
 {
-    return settings.value("player/previewHardwareDecoder", true).toBool();
+    if (isVulkan() && settings.contains(kPreviewHardwareDecoderVulkanKey))
+        return settings.value(kPreviewHardwareDecoderVulkanKey).toBool();
+    return settings.value(kPreviewHardwareDecoderKey, true).toBool();
 }
 
 bool ShotcutSettings::playerPreviewHardwareDecoderIsSet() const
 {
-    return settings.contains("player/previewHardwareDecoder");
+    if (isVulkan() && settings.contains(kPreviewHardwareDecoderVulkanKey))
+        return true;
+    return settings.contains(kPreviewHardwareDecoderKey);
 }
 
 void ShotcutSettings::setPlayerPreviewHardwareDecoder(bool b)
 {
-    settings.setValue("player/previewHardwareDecoder", b);
+    if (isVulkan())
+        settings.setValue(kPreviewHardwareDecoderVulkanKey, b);
+    else
+        settings.setValue(kPreviewHardwareDecoderKey, b);
 }
 
 int ShotcutSettings::playerVideoDelayMs() const
