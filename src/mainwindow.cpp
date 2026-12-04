@@ -1186,8 +1186,14 @@ void MainWindow::setupSettingsMenu()
     if (ui->actionLinear10bitCpu->isVisible())
         ui->actionLinear10bitCpu->setData(ShotcutSettings::Linear10Cpu);
     ui->actionLinear10bitGpuCpu->setData(ShotcutSettings::Linear10GpuCpu);
-#if defined(SHOTCUT_MLT_VULKAN_EXPORT) || defined(SHOTCUT_VULKAN_PREVIEW)
+    bool offerLinearVulkan = false;
+#ifdef SHOTCUT_VULKAN_PREVIEW
     {
+        std::unique_ptr<Mlt::Properties> placeboFilters(MLT.repository()->filters());
+        offerLinearVulkan = placeboFilters && placeboFilters->get_data("placebo.render");
+    }
+#endif
+    if (offerLinearVulkan) {
         auto *linearGpuMenu = new QMenu(tr("Linear 10-bit GPU/CPU (Experimental)"), this);
         ui->menuProcessingMode->insertMenu(ui->actionLinear10bitGpuCpu, linearGpuMenu);
         ui->menuProcessingMode->removeAction(ui->actionLinear10bitGpuCpu);
@@ -1196,10 +1202,13 @@ void MainWindow::setupSettingsMenu()
         ui->actionLinear10bitGpuCpu->setText(tr("OpenGL (Deprecated)"));
         linearGpuMenu->addAction(ui->actionLinearVulkan);
         linearGpuMenu->addAction(ui->actionLinear10bitGpuCpu);
+    } else {
+        ui->actionLinearVulkan->setVisible(false);
+        if (Settings.processingMode() == ShotcutSettings::LinearVulkan) {
+            LOG_WARNING() << "placebo.render is not available; leaving LinearVulkan";
+            Settings.setProcessingMode(ShotcutSettings::Native8Cpu);
+        }
     }
-#else
-    ui->actionLinearVulkan->setVisible(false);
-#endif
     if (ui->actionNative8bitCpu->isVisible())
         group->addAction(ui->actionNative8bitCpu);
     if (ui->actionNative10bitCpu->isVisible())
