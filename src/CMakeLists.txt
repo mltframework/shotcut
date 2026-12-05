@@ -173,6 +173,7 @@ add_executable(shotcut WIN32 MACOSX_BUNDLE
   spatialmedia/spatialmedia.cpp spatialmedia/spatialmedia.h
   transportcontrol.h
   util.cpp util.h
+  util_resource.cpp
   vulkanpreview.cpp vulkanpreview.h vulkanpreview_p.h
   vulkanpreviewrenderer.cpp vulkanpreviewrenderer.h
   vulkanvideoitem.cpp vulkanvideoitem.h
