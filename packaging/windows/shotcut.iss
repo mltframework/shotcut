@@ -64,14 +64,14 @@ en.StartShotcut=Start Shotcut
 Name: startMenu; Description: "{cm:StartMenu}"
 Name: associateExtension; Description: "{cm:AssociateMltXml}"; Check: IsAdminInstallMode
 Name: desktopIcon; Description: "{cm:DesktopIcon}"; Flags: unchecked
-Name: removeOldProgramFiles; Description: "{cm:RemoveOldProgramFiles}"; Check: IsUpgradeInstall and InstallDirIsSafeToRemove
+Name: removeOldProgramFiles; Description: "{cm:RemoveOldProgramFiles}"; Check: CanRemoveOldProgramFiles
 Name: removeSettings; Description: "{cm:ClearShotcutSettings}"; Flags: unchecked
 
 ; Only when upgrading an existing Shotcut installation in a "Shotcut"
 ; directory, including files left by an installer this uninstaller no
 ; longer tracks. Remove that directory before the new tree is copied.
 [InstallDelete]
-Type: filesandordirs; Name: "{app}"; Tasks: removeOldProgramFiles; Check: IsUpgradeInstall and InstallDirIsSafeToRemove
+Type: filesandordirs; Name: "{app}"; Tasks: removeOldProgramFiles; Check: CanRemoveOldProgramFiles
 
 [Files]
 Source: "Shotcut\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs uninsremovereadonly
@@ -104,38 +104,35 @@ begin
   Result := FileExists(AddBackslash(Dir) + 'shotcut.exe');
 end;
 
-function IsUpgradeInstall(): Boolean;
+function HasShotcutDirName(const Dir: String): Boolean;
 begin
-  Result := IsShotcutInstallDir(ExpandConstant('{app}'));
+  Result := CompareText(ExtractFileName(RemoveBackslashUnlessRoot(Dir)), 'Shotcut') = 0;
 end;
 
-function InstallDirIsSafeToRemove(): Boolean;
+function IsSameDir(const Dir, ConstantName: String): Boolean;
+begin
+  Result :=
+    CompareText(
+      RemoveBackslashUnlessRoot(Dir),
+      RemoveBackslashUnlessRoot(ExpandConstant(ConstantName))) = 0;
+end;
+
+function CanRemoveOldProgramFiles(): Boolean;
 var
   Dir: String;
 begin
+  Result := False;
   Dir := RemoveBackslashUnlessRoot(ExpandConstant('{app}'));
-  { Require an existing Shotcut installation inside a "Shotcut" directory, and
-    refuse drive roots or system/user directories. }
+  if not IsShotcutInstallDir(Dir) then
+    Exit;
+  { Require an existing Shotcut installation inside a "Shotcut" directory,
+    and refuse redirected user folders even if named "Shotcut". }
   Result :=
-    (Length(Dir) > 3) and
-    IsShotcutInstallDir(Dir) and
-    (CompareText(ExtractFileName(Dir), 'Shotcut') = 0) and
-    (CompareText(Dir, RemoveBackslashUnlessRoot(ExpandConstant('{win}'))) <> 0) and
-    (CompareText(Dir, RemoveBackslashUnlessRoot(ExpandConstant('{sys}'))) <> 0) and
-    (CompareText(Dir, RemoveBackslashUnlessRoot(ExpandConstant('{autopf}'))) <> 0) and
-    (CompareText(Dir, RemoveBackslashUnlessRoot(ExpandConstant('{autopf32}'))) <> 0) and
-    (CompareText(Dir, RemoveBackslashUnlessRoot(ExpandConstant('{autopf64}'))) <> 0) and
-    (CompareText(Dir, RemoveBackslashUnlessRoot(ExpandConstant('{commonpf}'))) <> 0) and
-    (CompareText(Dir, RemoveBackslashUnlessRoot(ExpandConstant('{commonpf32}'))) <> 0) and
-    (CompareText(Dir, RemoveBackslashUnlessRoot(ExpandConstant('{commonpf64}'))) <> 0) and
-    (CompareText(Dir, RemoveBackslashUnlessRoot(ExpandConstant('{localappdata}'))) <> 0) and
-    (CompareText(Dir, RemoveBackslashUnlessRoot(ExpandConstant('{localappdata}\Programs'))) <> 0) and
-    (CompareText(Dir, RemoveBackslashUnlessRoot(ExpandConstant('{userappdata}'))) <> 0) and
-    (CompareText(Dir, RemoveBackslashUnlessRoot(ExpandConstant('{commonappdata}'))) <> 0) and
-    (CompareText(Dir, RemoveBackslashUnlessRoot(ExpandConstant('{userdocs}'))) <> 0) and
-    (CompareText(Dir, RemoveBackslashUnlessRoot(ExpandConstant('{commondocs}'))) <> 0) and
-    (CompareText(Dir, RemoveBackslashUnlessRoot(ExpandConstant('{userdesktop}'))) <> 0) and
-    (CompareText(Dir, RemoveBackslashUnlessRoot(ExpandConstant('{commondesktop}'))) <> 0);
+    HasShotcutDirName(Dir) and
+    (not IsSameDir(Dir, '{userdocs}')) and
+    (not IsSameDir(Dir, '{commondocs}')) and
+    (not IsSameDir(Dir, '{userdesktop}')) and
+    (not IsSameDir(Dir, '{commondesktop}'));
   if not Result then
     Log('Not removing "' + Dir + '" because it is not a Shotcut application directory');
 end;
@@ -148,7 +145,7 @@ begin
   if CurPageID = wpSelectDir then
   begin
     Dir := RemoveBackslashUnlessRoot(WizardDirValue);
-    if (not IsShotcutInstallDir(Dir)) and (CompareText(ExtractFileName(Dir), 'Shotcut') <> 0) then
+    if (not IsShotcutInstallDir(Dir)) and (not HasShotcutDirName(Dir)) then
     begin
       Dir := AddBackslash(Dir) + 'Shotcut';
       WizardForm.DirEdit.Text := Dir;
