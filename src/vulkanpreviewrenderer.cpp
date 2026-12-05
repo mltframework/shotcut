@@ -160,63 +160,14 @@ public:
         flushSeen();
         if (m_roleValid)
             VulkanPreview::setAttached(m_hdr, false);
-        // retire() submits m_cmd. Wait for that submit before releasing the
-        // semaphores it waits and signals.
-        if (m_device && m_devFn && m_retireFence
-            && m_devFn->vkWaitForFences(m_device, 1, &m_retireFence, VK_TRUE, 1000000000ull)
-                   == VK_SUCCESS) {
-            // The last frame's submit still reads the imported image and uses
-            // its semaphores. An empty submit's fence signals after every
-            // earlier submit on this queue. The wait is bounded because the UI
-            // thread must never block on a semaphore MLT has not signaled.
-            m_devFn->vkResetFences(m_device, 1, &m_retireFence);
-            VkSubmitInfo empty{};
-            empty.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-            if (m_devFn->vkQueueSubmit(m_queue, 1, &empty, m_retireFence) == VK_SUCCESS)
-                m_devFn->vkWaitForFences(m_device, 1, &m_retireFence, VK_TRUE, 1000000000ull);
-        }
-        releaseImported();
-        delete m_pipeline;
-        delete m_srb;
-        delete m_sampler;
-        delete m_vbuf;
-        delete m_ubuf;
-        if (m_device && m_devFn) {
-            if (m_cmd)
-                m_devFn->vkFreeCommandBuffers(m_device, m_pool, 1, &m_cmd);
-            if (m_retireFence)
-                m_devFn->vkDestroyFence(m_device, m_retireFence, nullptr);
-            if (m_pool)
-                m_devFn->vkDestroyCommandPool(m_device, m_pool, nullptr);
-        }
+        releaseDeviceResources(true);
     }
 
     void initialize(QRhiCommandBuffer *cb) override
     {
         if (m_rhi != rhi()) {
-            releaseImported();
-            delete m_pipeline;
-            delete m_srb;
-            delete m_sampler;
-            delete m_vbuf;
-            delete m_ubuf;
-            m_pipeline = nullptr;
-            m_srb = nullptr;
-            m_sampler = nullptr;
-            m_vbuf = nullptr;
-            m_ubuf = nullptr;
-            m_boundTexture = nullptr;
-            m_renderPass = nullptr;
+            releaseDeviceResources(true);
             m_rhi = rhi();
-            m_deviceReady = false;
-            if (m_device && m_devFn && m_pool) {
-                if (m_cmd)
-                    m_devFn->vkFreeCommandBuffers(m_device, m_pool, 1, &m_cmd);
-                m_devFn->vkDestroyCommandPool(m_device, m_pool, nullptr);
-            }
-            m_pool = VK_NULL_HANDLE;
-            m_cmd = VK_NULL_HANDLE;
-            m_device = VK_NULL_HANDLE;
         }
         if (!m_rhi || m_rhi->backend() != QRhi::Vulkan)
             return;
@@ -331,7 +282,7 @@ public:
             return;
         }
         imported.texture->setNativeLayout(int(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL));
-        if (!ensurePipeline(imported.texture)) {
+        if (!ensurePipeline(imported)) {
             clearBlank(cb);
             return;
         }
@@ -350,7 +301,7 @@ public:
         cb->beginPass(renderTarget(), Qt::black, {1.f, 0}, batch);
         cb->setGraphicsPipeline(m_pipeline);
         cb->setViewport(QRhiViewport(0, 0, float(size.width()), float(size.height())));
-        cb->setShaderResources();
+        cb->setShaderResources(imported.srb);
         const QRhiCommandBuffer::VertexInput binding(m_vbuf, 0);
         cb->setVertexInput(0, 1, &binding);
         cb->draw(4);
@@ -390,7 +341,57 @@ private:
         void *doneKey = nullptr;
         int submittedGeneration = 0;
         QRhiTexture *texture = nullptr;
+        QRhiShaderResourceBindings *srb = nullptr;
     };
+
+    void releaseDeviceResources(bool waitForGpu)
+    {
+        // retire() submits m_cmd. Wait for that submit before releasing the
+        // semaphores it waits and signals.
+        if (waitForGpu && m_device && m_devFn && m_queue && m_retireFence
+            && m_devFn->vkWaitForFences(m_device, 1, &m_retireFence, VK_TRUE, 1000000000ull)
+                   == VK_SUCCESS) {
+            // The last frame's submit still reads the imported image and uses
+            // its semaphores. An empty submit's fence signals after every
+            // earlier submit on this queue. The wait is bounded because the UI
+            // thread must never block on a semaphore MLT has not signaled.
+            m_devFn->vkResetFences(m_device, 1, &m_retireFence);
+            VkSubmitInfo empty{};
+            empty.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+            if (m_devFn->vkQueueSubmit(m_queue, 1, &empty, m_retireFence) == VK_SUCCESS)
+                m_devFn->vkWaitForFences(m_device, 1, &m_retireFence, VK_TRUE, 1000000000ull);
+        }
+        releaseImported();
+        delete m_pipeline;
+        delete m_sampler;
+        delete m_vbuf;
+        delete m_ubuf;
+        m_pipeline = nullptr;
+        m_sampler = nullptr;
+        m_vbuf = nullptr;
+        m_ubuf = nullptr;
+        m_renderPass = nullptr;
+        m_blankTexture = nullptr;
+        m_blankSize = QSize();
+        if (m_device && m_devFn) {
+            if (m_cmd && m_pool)
+                m_devFn->vkFreeCommandBuffers(m_device, m_pool, 1, &m_cmd);
+            if (m_retireFence)
+                m_devFn->vkDestroyFence(m_device, m_retireFence, nullptr);
+            if (m_pool)
+                m_devFn->vkDestroyCommandPool(m_device, m_pool, nullptr);
+        }
+        m_cmd = VK_NULL_HANDLE;
+        m_retireFence = VK_NULL_HANDLE;
+        m_pool = VK_NULL_HANDLE;
+        m_device = VK_NULL_HANDLE;
+        m_physDevice = VK_NULL_HANDLE;
+        m_queue = VK_NULL_HANDLE;
+        m_devFn = nullptr;
+        m_instFn = nullptr;
+        m_importSemaphore = nullptr;
+        m_deviceReady = false;
+    }
 
     bool setupDevice()
     {
@@ -420,20 +421,26 @@ private:
         poolInfo.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
         poolInfo.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
         poolInfo.queueFamilyIndex = m_family;
-        if (m_devFn->vkCreateCommandPool(m_device, &poolInfo, nullptr, &m_pool) != VK_SUCCESS)
+        if (m_devFn->vkCreateCommandPool(m_device, &poolInfo, nullptr, &m_pool) != VK_SUCCESS) {
+            releaseDeviceResources(false);
             return false;
+        }
         VkCommandBufferAllocateInfo allocate{};
         allocate.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
         allocate.commandPool = m_pool;
         allocate.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
         allocate.commandBufferCount = 1;
-        if (m_devFn->vkAllocateCommandBuffers(m_device, &allocate, &m_cmd) != VK_SUCCESS)
+        if (m_devFn->vkAllocateCommandBuffers(m_device, &allocate, &m_cmd) != VK_SUCCESS) {
+            releaseDeviceResources(false);
             return false;
+        }
         VkFenceCreateInfo fenceInfo{};
         fenceInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
         fenceInfo.flags = VK_FENCE_CREATE_SIGNALED_BIT;
-        if (m_devFn->vkCreateFence(m_device, &fenceInfo, nullptr, &m_retireFence) != VK_SUCCESS)
+        if (m_devFn->vkCreateFence(m_device, &fenceInfo, nullptr, &m_retireFence) != VK_SUCCESS) {
+            releaseDeviceResources(false);
             return false;
+        }
         m_physDevice = handles->physDev;
         m_deviceReady = true;
         return true;
@@ -445,8 +452,20 @@ private:
             destroySlot(slot);
     }
 
+    void destroySlotSrb(Imported &slot)
+    {
+        if (m_pipeline && slot.srb && m_pipeline->shaderResourceBindings() == slot.srb) {
+            delete m_pipeline;
+            m_pipeline = nullptr;
+            m_renderPass = nullptr;
+        }
+        delete slot.srb;
+        slot.srb = nullptr;
+    }
+
     void destroySlot(Imported &slot)
     {
+        destroySlotSrb(slot);
         delete slot.texture;
         slot.texture = nullptr;
         if (m_device && m_devFn) {
@@ -511,6 +530,7 @@ private:
         const bool sameImage = slot.image && slot.memoryKey == desc.memory && slot.texture
                                && slot.texture->pixelSize() == QSize(desc.width, desc.height);
         if (!sameImage) {
+            destroySlotSrb(slot);
             delete slot.texture;
             slot.texture = nullptr;
             if (slot.image)
@@ -725,31 +745,41 @@ private:
             commandBuffer, srcStage, dstStage, 0, 0, nullptr, 0, nullptr, 1, &barrierInfo);
     }
 
-    bool ensurePipeline(QRhiTexture *texture)
+    bool ensureSlotSrb(Imported &slot)
     {
-        QRhiRenderPassDescriptor *pass = renderTarget() ? renderTarget()->renderPassDescriptor()
-                                                        : nullptr;
-        if (!texture || !pass)
-            return false;
-        if (m_pipeline && m_boundTexture == texture && m_renderPass == pass)
+        if (slot.srb)
             return true;
-        delete m_pipeline;
-        delete m_srb;
-        m_pipeline = nullptr;
-        m_srb = nullptr;
-        m_srb = m_rhi->newShaderResourceBindings();
-        m_srb->setBindings({
+        if (!slot.texture || !m_ubuf || !m_sampler)
+            return false;
+        slot.srb = m_rhi->newShaderResourceBindings();
+        slot.srb->setBindings({
             QRhiShaderResourceBinding::uniformBuffer(0,
                                                      QRhiShaderResourceBinding::VertexStage
                                                          | QRhiShaderResourceBinding::FragmentStage,
                                                      m_ubuf),
             QRhiShaderResourceBinding::sampledTexture(1,
                                                       QRhiShaderResourceBinding::FragmentStage,
-                                                      texture,
+                                                      slot.texture,
                                                       m_sampler),
         });
-        if (!m_srb->create())
+        if (!slot.srb->create()) {
+            delete slot.srb;
+            slot.srb = nullptr;
             return false;
+        }
+        return true;
+    }
+
+    bool ensurePipeline(Imported &slot)
+    {
+        QRhiRenderPassDescriptor *pass = renderTarget() ? renderTarget()->renderPassDescriptor()
+                                                        : nullptr;
+        if (!pass || !ensureSlotSrb(slot))
+            return false;
+        if (m_pipeline && m_renderPass == pass)
+            return true;
+        delete m_pipeline;
+        m_pipeline = nullptr;
         m_pipeline = m_rhi->newGraphicsPipeline();
         m_pipeline->setTopology(QRhiGraphicsPipeline::TriangleStrip);
         m_pipeline->setShaderStages(
@@ -759,15 +789,17 @@ private:
         layout.setAttributes({{0, 0, QRhiVertexInputAttribute::Float2, 0},
                               {0, 1, QRhiVertexInputAttribute::Float2, 2 * sizeof(float)}});
         m_pipeline->setVertexInputLayout(layout);
-        m_pipeline->setShaderResourceBindings(m_srb);
+        m_pipeline->setShaderResourceBindings(slot.srb);
         m_pipeline->setRenderPassDescriptor(pass);
         QRhiGraphicsPipeline::TargetBlend blend;
         blend.enable = false;
         m_pipeline->setTargetBlends({blend});
         m_pipeline->setCullMode(QRhiGraphicsPipeline::None);
-        if (!m_pipeline->create())
+        if (!m_pipeline->create()) {
+            delete m_pipeline;
+            m_pipeline = nullptr;
             return false;
-        m_boundTexture = texture;
+        }
         m_renderPass = pass;
         return true;
     }
@@ -827,9 +859,7 @@ private:
     QRhiBuffer *m_vbuf = nullptr;
     QRhiBuffer *m_ubuf = nullptr;
     QRhiSampler *m_sampler = nullptr;
-    QRhiShaderResourceBindings *m_srb = nullptr;
     QRhiGraphicsPipeline *m_pipeline = nullptr;
-    QRhiTexture *m_boundTexture = nullptr;
     QRhiRenderPassDescriptor *m_renderPass = nullptr;
 };
 

@@ -525,21 +525,18 @@ int VideoWidget::reconfigure(bool isMulti)
         case ShotcutSettings::Linear10Cpu:
             m_consumer->set("mlt_image_format", "rgba64");
             break;
+        case ShotcutSettings::LinearVulkan:
+            if (vulkanPreview()) {
+                m_consumer->set("mlt_image_format", "vulkan");
+                break;
+            }
+            Q_FALLTHROUGH();
         case ShotcutSettings::Native10Cpu:
         case ShotcutSettings::Linear10GpuCpu:
             m_consumer->set("mlt_image_format",
                             isDeckLinkHdr ? "yuv444p10"
                             : hdrPreview  ? "yuv420p10"
                                           : "rgba64");
-            break;
-        case ShotcutSettings::LinearVulkan:
-            if (vulkanPreview())
-                m_consumer->set("mlt_image_format", "vulkan");
-            else
-                m_consumer->set("mlt_image_format",
-                                isDeckLinkHdr ? "yuv444p10"
-                                : hdrPreview  ? "yuv420p10"
-                                              : "rgba64");
             break;
         default: // Native8Cpu
             m_consumer->set("mlt_image_format",
@@ -723,9 +720,7 @@ bool VideoWidget::imageIsProxy() const
 
 bool VideoWidget::oldVideoOutput() const
 {
-    // Linear 16-bit GPU on the Vulkan scene graph uses this Quick player.
-    // The old D3D/OpenGL widget is not the current output in that mode.
-    return m_oldVideoOutput && !VulkanPreview::usesSceneGraph();
+    return m_oldVideoOutput;
 }
 
 bool VideoWidget::vulkanPreview() const

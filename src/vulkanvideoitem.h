@@ -20,6 +20,7 @@
 
 #include "vulkanpreview.h"
 
+#include <QPointer>
 #include <QQuickItem>
 #ifdef SHOTCUT_VULKAN_PREVIEW
 #include <QtQuick/qquickrhiitem.h>
@@ -63,7 +64,7 @@ private:
     void updateAttached();
 
     bool m_hdr{false};
-    bool m_watchedWindow{false};
+    QPointer<QQuickWindow> m_watchedWindow;
     int m_frameWidth{0};
     int m_frameHeight{0};
 };

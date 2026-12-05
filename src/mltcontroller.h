@@ -186,7 +186,9 @@ public:
     bool blockRefresh(bool block);
     void configureHardwareDecoder(bool enable);
     static void setSafeMode();
+    static bool isVulkanFilter(const QString &service);
     static bool isGpuFilter(const QString &service);
+    static const char *lumaTransitionService();
 
     class RefreshBlocker
     {

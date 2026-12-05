@@ -33,10 +33,12 @@ MetadataModel::MetadataModel(QObject *parent)
     , m_isClipProducer(true)
     , m_filterMask(HiddenMaskBit)
 {
-    if (Settings.isMovit() || Settings.isVulkan()) {
-        m_filterMask |= gpuIncompatibleMaskBit;
+    if (Settings.isVulkan()) {
+        m_filterMask |= gpuIncompatibleMaskBit | needsGPUMaskBit;
+    } else if (Settings.isMovit()) {
+        m_filterMask |= gpuIncompatibleMaskBit | needsVulkanMaskBit;
     } else {
-        m_filterMask |= needsGPUMaskBit;
+        m_filterMask |= needsGPUMaskBit | needsVulkanMaskBit;
     }
     setSourceModel(new InternalMetadataModel(this));
 }
@@ -216,13 +218,6 @@ bool MetadataModel::filterAcceptsRow(int sourceRow, const QModelIndex &sourcePar
         && MAIN.filterController()->isOutputTrackSelected()) {
         return false;
     }
-    // Movit GPU filters belong to Linear10GpuCpu. Vulkan filters belong to LinearVulkan.
-    if (Settings.isVulkan()) {
-        if (meta->needsGPU() && !meta->isVulkan())
-            return false;
-    } else if (meta->isVulkan()) {
-        return false;
-    }
     if (m_search.isEmpty()) {
         switch (m_filter) {
         case FavoritesFilter:
@@ -313,7 +308,9 @@ unsigned InternalMetadataModel::computeFilterMask(const QmlMetadata *meta)
         mask |= MetadataModel::outputOnlyMaskBit;
     if (!meta->isGpuCompatible())
         mask |= MetadataModel::gpuIncompatibleMaskBit;
-    if (meta->needsGPU())
+    if (meta->isVulkan())
+        mask |= MetadataModel::needsVulkanMaskBit;
+    else if (meta->needsGPU())
         mask |= MetadataModel::needsGPUMaskBit;
     if (meta->type() == QmlMetadata::Link)
         mask |= MetadataModel::linkMaskBit;

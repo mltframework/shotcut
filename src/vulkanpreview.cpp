@@ -51,32 +51,43 @@
 namespace {
 
 #ifdef SHOTCUT_VULKAN_PREVIEW
-std::atomic<int> s_displayNits{0};
-std::atomic<int> s_contentNits{0};
-std::atomic<int> s_actualNits{0};
-std::atomic<int> s_toneMapping{0};
-// Whether the HDR window is attached, only to choose tone mapping. MLT keeps
-// the attached sides and the generations they have drawn.
-std::atomic<int> s_hdrAttached{0};
-// Which windows asked to attach. MLT's table may not exist yet when they do, so
-// these are replayed when it first does.
-std::atomic<int> s_attached[MLT_VULKAN_EXPORT_SIDES];
-VulkanPreviewInternal::Slot s_slots[MLT_VULKAN_EXPORT_SLOTS];
-int s_bestGeneration = 0;
-bool s_loggedMissingExport = false;
-bool s_loggedExportFail = false;
+struct ExportState
+{
+    std::atomic<int> displayNits{0};
+    std::atomic<int> contentNits{0};
+    std::atomic<int> actualNits{0};
+    std::atomic<int> toneMapping{0};
+    // Which windows asked to attach. MLT's table may not exist yet when they
+    // do, so these are replayed when exportApi() first resolves it.
+    std::atomic<int> attached[MLT_VULKAN_EXPORT_SIDES]{};
+    std::atomic<const mlt_vulkan_export_api *> api{nullptr};
+    std::atomic<bool> loggedMissingExport{false};
+    std::atomic<bool> loggedExportFail{false};
+    QMutex initMutex;
+    VulkanPreviewInternal::Slot exportSlots[MLT_VULKAN_EXPORT_SLOTS]{};
+    int bestGeneration = 0;
+};
+
+struct DeviceState
+{
+    QVulkanInstance *instance = nullptr;
+    QMutex mutex;
+    std::atomic<VkPhysicalDevice> physicalDevice{VK_NULL_HANDLE};
+    std::atomic<int> physicalDeviceIndex{-1};
+    std::atomic<bool> deviceFailed{false};
+    bool filterInstalled = false;
+};
+
+ExportState s_export;
+DeviceState s_device;
 #endif
 
-QMutex s_mutex;
+QMutex s_frameMutex;
 int s_frameWidth = 0;
 int s_frameHeight = 0;
 QList<VulkanVideoItem *> s_items;
 
 #ifdef SHOTCUT_VULKAN_PREVIEW
-QVulkanInstance *s_instance = nullptr;
-VkPhysicalDevice s_physicalDevice = VK_NULL_HANDLE;
-bool s_deviceFailed = false;
-bool s_filterInstalled = false;
 
 class PreviewWindowFilter : public QObject
 {
@@ -104,8 +115,10 @@ protected:
 
 const mlt_vulkan_export_api *exportApi()
 {
-    static const mlt_vulkan_export_api *cached = nullptr;
-    if (cached)
+    if (const auto *cached = s_export.api.load(std::memory_order_acquire))
+        return cached;
+    QMutexLocker lock(&s_export.initMutex);
+    if (const auto *cached = s_export.api.load(std::memory_order_relaxed))
         return cached;
     mlt_properties global = mlt_global_properties();
     if (!global)
@@ -119,13 +132,14 @@ const mlt_vulkan_export_api *exportApi()
         mlt_properties_get_data(props, "export_api", nullptr));
     // An older MLT has a shorter table. The preview needs every entry.
     if (api && api->size >= int(sizeof(mlt_vulkan_export_api))) {
-        cached = api;
         for (int side = 0; side < MLT_VULKAN_EXPORT_SIDES; side++) {
-            if (s_attached[side].load())
+            if (s_export.attached[side].load())
                 api->attach(side);
         }
+        s_export.api.store(api, std::memory_order_release);
+        return api;
     }
-    return cached;
+    return nullptr;
 }
 
 // A test card or a CPU frame is not an mlt_vulkan_image. Casting it and walking
@@ -139,32 +153,31 @@ bool exportFrame(mlt_vulkan_image *image, bool hdrContent)
     request.size = sizeof(request);
     // With the HDR window closed, clip inside libplacebo so the SDR shader
     // still has the highlights. With it open, follow the preview setting.
-    request.tone_mapping = (s_hdrAttached.load() && s_toneMapping.load()) ? 1 : 0;
+    const bool hdrAttached = s_export.attached[VulkanPreviewInternal::sideIndex(true)].load() != 0;
+    request.tone_mapping = (hdrAttached && s_export.toneMapping.load()) ? 1 : 0;
     // The exported image is linear and carries no mastering metadata, so
     // libplacebo assumes an SDR peak and never tone maps. Declare the same
     // 1000 nit default the QVideoFrame path uses for HLG and PQ content.
-    const int contentNits = s_contentNits.load();
+    const int contentNits = s_export.contentNits.load();
     request.max_content_nits = contentNits > 0 ? contentNits : (hdrContent ? 1000 : 0);
-    const int displayNits = s_displayNits.load();
-    request.max_display_nits = displayNits > 0 ? displayNits : s_actualNits.load();
+    const int displayNits = s_export.displayNits.load();
+    request.max_display_nits = displayNits > 0 ? displayNits : s_export.actualNits.load();
 
     mlt_vulkan_export_desc desc{};
     desc.size = sizeof(desc);
     if (api->render(image, &request, &desc) != 0) {
-        if (!s_loggedExportFail) {
-            s_loggedExportFail = true;
+        if (!s_export.loggedExportFail.exchange(true))
             LOG_WARNING() << "Vulkan preview export failed; keeping the last picture";
-        }
         return false;
     }
-    s_loggedExportFail = false;
+    s_export.loggedExportFail.store(false);
     if (desc.generation <= 0 || desc.slot < 0 || desc.slot >= MLT_VULKAN_EXPORT_SLOTS)
         return true;
-    QMutexLocker lock(&s_mutex);
-    s_slots[desc.slot].valid = true;
-    s_slots[desc.slot].desc = desc;
-    if (desc.generation >= s_bestGeneration) {
-        s_bestGeneration = desc.generation;
+    QMutexLocker lock(&s_frameMutex);
+    s_export.exportSlots[desc.slot].valid = true;
+    s_export.exportSlots[desc.slot].desc = desc;
+    if (desc.generation >= s_export.bestGeneration) {
+        s_export.bestGeneration = desc.generation;
         s_frameWidth = desc.width;
         s_frameHeight = desc.height;
     }
@@ -199,9 +212,16 @@ void requestExternalMemoryExtensions()
 
 bool ensurePhysicalDevice()
 {
-    if (s_physicalDevice)
+    if (s_device.physicalDevice.load(std::memory_order_acquire))
         return true;
-    if (s_deviceFailed || !s_instance || !s_instance->isValid())
+    if (s_device.deviceFailed.load(std::memory_order_acquire))
+        return false;
+
+    QMutexLocker lock(&s_device.mutex);
+    if (s_device.physicalDevice.load(std::memory_order_relaxed))
+        return true;
+    if (s_device.deviceFailed.load(std::memory_order_relaxed) || !s_device.instance
+        || !s_device.instance->isValid())
         return false;
 
     mlt_properties global = mlt_global_properties();
@@ -218,38 +238,41 @@ bool ensurePhysicalDevice()
                                                                        "get_proc_addr",
                                                                        nullptr);
     if (!placeboPhys || !placeboInst || !getProc) {
-        s_deviceFailed = true;
+        s_device.deviceFailed.store(true, std::memory_order_release);
         LOG_WARNING() << "Vulkan preview: placebo.vulkan has no physical device";
         return false;
     }
     auto getProps = (PFN_vkGetPhysicalDeviceProperties) getProc(placeboInst,
                                                                 "vkGetPhysicalDeviceProperties");
     if (!getProps) {
-        s_deviceFailed = true;
+        s_device.deviceFailed.store(true, std::memory_order_release);
         LOG_WARNING() << "Vulkan preview: vkGetPhysicalDeviceProperties is missing";
         return false;
     }
     VkPhysicalDeviceProperties wanted{};
     getProps(placeboPhys, &wanted);
 
-    QVulkanFunctions *functions = s_instance->functions();
+    QVulkanFunctions *functions = s_device.instance->functions();
     uint32_t count = 0;
-    functions->vkEnumeratePhysicalDevices(s_instance->vkInstance(), &count, nullptr);
+    functions->vkEnumeratePhysicalDevices(s_device.instance->vkInstance(), &count, nullptr);
     QList<VkPhysicalDevice> devices;
     devices.resize(int(count));
     if (count)
-        functions->vkEnumeratePhysicalDevices(s_instance->vkInstance(), &count, devices.data());
-    for (VkPhysicalDevice device : devices) {
+        functions->vkEnumeratePhysicalDevices(s_device.instance->vkInstance(),
+                                              &count,
+                                              devices.data());
+    for (int i = 0; i < devices.size(); i++) {
         VkPhysicalDeviceProperties properties{};
-        functions->vkGetPhysicalDeviceProperties(device, &properties);
+        functions->vkGetPhysicalDeviceProperties(devices[i], &properties);
         if (properties.vendorID == wanted.vendorID && properties.deviceID == wanted.deviceID) {
-            s_physicalDevice = device;
+            s_device.physicalDeviceIndex.store(i, std::memory_order_relaxed);
+            s_device.physicalDevice.store(devices[i], std::memory_order_release);
             LOG_INFO() << "Vulkan preview device" << properties.deviceName << "vendor"
                        << properties.vendorID << "device" << properties.deviceID;
             return true;
         }
     }
-    s_deviceFailed = true;
+    s_device.deviceFailed.store(true, std::memory_order_release);
     LOG_WARNING() << "Vulkan preview: Qt found no device matching vendor" << wanted.vendorID
                   << "device" << wanted.deviceID;
     return false;
@@ -284,6 +307,7 @@ bool VulkanPreview::sceneGraphIsVulkan(bool oldVideoOutput, int processingMode, 
 #if defined(Q_OS_WIN)
     // The Windows "opengl" value is Qt::AA_UseDesktopOpenGL / AA_UseOpenGLES
     // (15 / 16), not QSGRendererInterface::Vulkan (5). Ignore it either way.
+    Q_UNUSED(oldVideoOutput)
     Q_UNUSED(drawMethod)
     return forcesVulkanSceneGraph(processingMode);
 #elif defined(Q_OS_UNIX) && !defined(Q_OS_MAC)
@@ -357,13 +381,12 @@ bool VulkanPreview::active()
 #ifdef SHOTCUT_VULKAN_PREVIEW
     if (!usesSceneGraph())
         return false;
-    if (!s_instance || !s_instance->isValid())
+    if (!s_device.instance || !s_device.instance->isValid())
         return false;
     if (!ensurePhysicalDevice())
         return false;
     if (!exportApi()) {
-        if (!s_loggedMissingExport) {
-            s_loggedMissingExport = true;
+        if (!s_export.loggedMissingExport.exchange(true)) {
             LOG_WARNING() << "Vulkan preview: placebo.vulkan export_api is missing or too old; "
                              "using the standard player";
         }
@@ -378,19 +401,19 @@ bool VulkanPreview::active()
 bool VulkanPreview::createInstance()
 {
 #ifdef SHOTCUT_VULKAN_PREVIEW
-    if (s_instance)
-        return s_instance->isValid();
-    s_instance = new QVulkanInstance;
-    s_instance->setExtensions(QRhiVulkanInitParams::preferredInstanceExtensions());
-    if (!s_instance->create()) {
+    if (s_device.instance)
+        return s_device.instance->isValid();
+    s_device.instance = new QVulkanInstance;
+    s_device.instance->setExtensions(QRhiVulkanInitParams::preferredInstanceExtensions());
+    if (!s_device.instance->create()) {
         LOG_WARNING() << "Vulkan preview: QVulkanInstance::create failed";
-        delete s_instance;
-        s_instance = nullptr;
+        delete s_device.instance;
+        s_device.instance = nullptr;
         return false;
     }
-    if (qApp && !s_filterInstalled) {
+    if (qApp && !s_device.filterInstalled) {
         qApp->installEventFilter(new PreviewWindowFilter(qApp));
-        s_filterInstalled = true;
+        s_device.filterInstalled = true;
     }
     // The widget compositor reads this when it creates its VkDevice. That
     // happens on the first expose, which is before prepare() can add the
@@ -432,7 +455,7 @@ void VulkanPreview::prepare(QQuickWindow *window)
         return;
     if (window->property("_shotcutVulkanPrepared").toBool())
         return;
-    if (!s_instance && !createInstance())
+    if (!s_device.instance && !createInstance())
         return;
     if (!ensurePhysicalDevice())
         return;
@@ -440,8 +463,9 @@ void VulkanPreview::prepare(QQuickWindow *window)
         LOG_WARNING() << "Vulkan preview: scene graph already started for" << window;
         return;
     }
-    window->setVulkanInstance(s_instance);
-    window->setGraphicsDevice(QQuickGraphicsDevice::fromPhysicalDevice(s_physicalDevice));
+    window->setVulkanInstance(s_device.instance);
+    window->setGraphicsDevice(QQuickGraphicsDevice::fromPhysicalDevice(
+        s_device.physicalDevice.load(std::memory_order_acquire)));
     QQuickGraphicsConfiguration configuration = window->graphicsConfiguration();
     QByteArrayList extensions = configuration.deviceExtensions();
     for (const char *name : externalMemoryExtensions) {
@@ -462,22 +486,15 @@ void VulkanPreview::prepareCompositor(QWindow *window)
 #ifdef SHOTCUT_VULKAN_PREVIEW
     if (!usesSceneGraph())
         return;
-    if (!s_instance && !createInstance())
+    if (!s_device.instance && !createInstance())
         return;
     requestExternalMemoryExtensions();
     if (window && !window->vulkanInstance())
-        window->setVulkanInstance(s_instance);
+        window->setVulkanInstance(s_device.instance);
 
     if (qEnvironmentVariableIsSet("QT_VK_PHYSICAL_DEVICE_INDEX") || !ensurePhysicalDevice())
         return;
-    QVulkanFunctions *functions = s_instance->functions();
-    uint32_t count = 0;
-    functions->vkEnumeratePhysicalDevices(s_instance->vkInstance(), &count, nullptr);
-    QList<VkPhysicalDevice> devices;
-    devices.resize(int(count));
-    if (count)
-        functions->vkEnumeratePhysicalDevices(s_instance->vkInstance(), &count, devices.data());
-    const int index = devices.indexOf(s_physicalDevice);
+    const int index = s_device.physicalDeviceIndex.load(std::memory_order_acquire);
     if (index < 0) {
         LOG_WARNING() << "Vulkan preview: compositor could not match the placebo GPU";
         return;
@@ -494,16 +511,16 @@ void VulkanPreview::prepareCompositor(QWindow *window)
 void VulkanPreview::syncHdrSettings()
 {
 #ifdef SHOTCUT_VULKAN_PREVIEW
-    s_displayNits.store(Settings.playerHdrDisplayPeakNits());
-    s_contentNits.store(Settings.playerHdrContentPeakNits());
-    s_toneMapping.store(Settings.playerHdrToneMapping() ? 1 : 0);
+    s_export.displayNits.store(Settings.playerHdrDisplayPeakNits());
+    s_export.contentNits.store(Settings.playerHdrContentPeakNits());
+    s_export.toneMapping.store(Settings.playerHdrToneMapping() ? 1 : 0);
 #endif
 }
 
 void VulkanPreview::setActualDisplayNits(int nits)
 {
 #ifdef SHOTCUT_VULKAN_PREVIEW
-    s_actualNits.store(nits);
+    s_export.actualNits.store(nits);
 #else
     Q_UNUSED(nits);
 #endif
@@ -557,14 +574,13 @@ void VulkanPreview::unregisterItem(VulkanVideoItem *item)
 void VulkanPreview::setAttached(bool hdr, bool attached)
 {
 #ifdef SHOTCUT_VULKAN_PREVIEW
-    s_attached[VulkanPreviewInternal::sideIndex(hdr)].store(attached ? 1 : 0);
-    if (hdr)
-        s_hdrAttached.store(attached ? 1 : 0);
+    const int side = VulkanPreviewInternal::sideIndex(hdr);
+    s_export.attached[side].store(attached ? 1 : 0);
     if (const mlt_vulkan_export_api *api = exportApi()) {
         if (attached)
-            api->attach(VulkanPreviewInternal::sideIndex(hdr));
+            api->attach(side);
         else
-            api->detach(VulkanPreviewInternal::sideIndex(hdr));
+            api->detach(side);
     }
 #else
     Q_UNUSED(hdr);
@@ -598,7 +614,7 @@ int VulkanPreview::seen(bool hdr, int slot)
 
 void VulkanPreview::frameSize(int *width, int *height)
 {
-    QMutexLocker lock(&s_mutex);
+    QMutexLocker lock(&s_frameMutex);
     if (width)
         *width = s_frameWidth;
     if (height)
@@ -608,8 +624,8 @@ void VulkanPreview::frameSize(int *width, int *height)
 #ifdef SHOTCUT_VULKAN_PREVIEW
 void VulkanPreviewInternal::copySlots(Slot out[MLT_VULKAN_EXPORT_SLOTS])
 {
-    QMutexLocker lock(&s_mutex);
+    QMutexLocker lock(&s_frameMutex);
     for (int i = 0; i < MLT_VULKAN_EXPORT_SLOTS; i++)
-        out[i] = s_slots[i];
+        out[i] = s_export.exportSlots[i];
 }
 #endif

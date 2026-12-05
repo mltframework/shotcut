@@ -54,21 +54,18 @@ private slots:
         QVERIFY(!Settings.playerPreviewHardwareDecoderIsSet());
         QCOMPARE(Settings.encodeHardwareDecoder(), false);
 
-        // Unset LinearVulkan values turn on at the first entry, and the
-        // never-written other-mode keys stay absent.
+        // Unset LinearVulkan values default to on without writing either mode's keys.
         Settings.setProcessingMode(ShotcutSettings::LinearVulkan);
         QCOMPARE(Settings.playerPreviewHardwareDecoder(), true);
+        QVERIFY(!Settings.playerPreviewHardwareDecoderIsSet());
         QCOMPARE(Settings.encodeHardwareDecoder(), true);
         Settings.sync();
         {
             QSettings stored(iniPath, QSettings::IniFormat);
             QVERIFY(!stored.contains(previewKey));
             QVERIFY(!stored.contains(encodeKey));
-            QCOMPARE(stored.value(previewVulkanKey).toBool(), true);
-            QCOMPARE(stored.value(encodeVulkanKey).toBool(), true);
-            QVERIFY(!stored.contains(QStringLiteral("player/hardwareDecoderNonVulkanCaptured")));
-            QVERIFY(!stored.contains(QStringLiteral("player/previewHardwareDecoderNonVulkan")));
-            QVERIFY(!stored.contains(QStringLiteral("encode/hardwareDecoderNonVulkan")));
+            QVERIFY(!stored.contains(previewVulkanKey));
+            QVERIFY(!stored.contains(encodeVulkanKey));
         }
 
         Settings.setProcessingMode(ShotcutSettings::Native8Cpu);

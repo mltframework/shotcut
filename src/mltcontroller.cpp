@@ -18,6 +18,7 @@
 #include "mltcontroller.h"
 
 #include "Logger.h"
+#include "controllers/addonqmlgenerator.h"
 #include "controllers/filtercontroller.h"
 #include "mainwindow.h"
 #include "proxymanager.h"
@@ -94,9 +95,8 @@ Controller &Controller::singleton(QObject *parent)
     if (!instance) {
         qRegisterMetaType<Mlt::Frame>("Mlt::Frame");
         qRegisterMetaType<SharedFrame>("SharedFrame");
-        // Linear 16-bit GPU with a Vulkan scene graph draws in VideoWidget.
-        // The old D3D/OpenGL/Metal widgets stay available for every other mode.
-        if (Settings.playerOldVideoOutput() && !VulkanPreview::usesSceneGraph()) {
+        // LinearVulkan forces playerOldVideoOutput() off so it uses VideoWidget.
+        if (Settings.playerOldVideoOutput()) {
 #if defined(Q_OS_WIN)
             if (QSGRendererInterface::Direct3D11 == QQuickWindow::graphicsApi())
                 instance = new D3DVideoWidget(parent);
@@ -1194,10 +1194,22 @@ QUuid Controller::ensureHasUuid(Mlt::Properties &properties) const
     return newUid;
 }
 
+bool Controller::isVulkanFilter(const QString &service)
+{
+    return AddOnQmlGenerator::isVulkanService(service);
+}
+
 bool Controller::isGpuFilter(const QString &service)
 {
-    return service.startsWith("movit.") || service.startsWith("placebo.")
-           || service.endsWith("_vulkan");
+    return service.startsWith(QLatin1String("movit.")) || service.startsWith(QLatin1String("glsl."))
+           || isVulkanFilter(service);
+}
+
+const char *Controller::lumaTransitionService()
+{
+    if (Settings.isVulkan())
+        return "placebo.luma_mix";
+    return Settings.isMovit() ? "movit.luma_mix" : "luma";
 }
 
 static int indexOfFirstNonGpu(Producer &toProducer)

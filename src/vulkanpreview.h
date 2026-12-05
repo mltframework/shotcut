@@ -56,10 +56,9 @@ public:
     // display method is Vulkan or QSG_RHI_BACKEND is vulkan.
     // drawMethod is QSGRendererInterface::GraphicsApi
     // or the Linux display-method value stored in settings.
-    // Windows ignores drawMethod. The "opengl" setting there is a
-    // Qt::ApplicationAttribute, not a display method, so it must not cancel a
-    // LinearVulkan restart. The OpenGL safe-mode exception stays in
-    // forcesVulkanSceneGraph().
+    // Windows ignores oldVideoOutput and drawMethod (the Windows "opengl"
+    // setting is a Qt::ApplicationAttribute, not a display method). The OpenGL
+    // safe-mode exception stays in forcesVulkanSceneGraph().
     static bool sceneGraphIsVulkan(bool oldVideoOutput, int processingMode, int drawMethod);
     // QSG_RHI_BACKEND for this process. On Windows, LinearVulkan uses
     // forcesVulkanSceneGraph() so a safe-mode OpenGL backend is kept.

@@ -79,15 +79,8 @@ TrackPropertiesWidget::TrackPropertiesWidget(Mlt::Producer &track,
     }
 
     if (showBlend) {
-        QScopedPointer<Mlt::Transition> transition(getTransition("qtblend"));
-        auto blendProperty = BLEND_PROPERTY_QTBLEND;
-        if (!transition) {
-            transition.reset(getTransition("placebo.blend"));
-            if (transition)
-                blendProperty = BLEND_PROPERTY_PLACEBO;
-        }
-        if (!transition)
-            transition.reset(getTransition("movit.overlay"));
+        const char *blendProperty = BLEND_PROPERTY_QTBLEND;
+        QScopedPointer<Mlt::Transition> transition(getBlendTransition(&blendProperty));
         if (transition && transition->is_valid()) {
             ui->blendModeCombo->blockSignals(true);
             ui->blendModeCombo->addItem(tr("Source Over"), "0");
@@ -293,15 +286,8 @@ void TrackPropertiesWidget::on_blendModeCombo_currentIndexChanged(int index)
             connect(command, SIGNAL(modeChanged(QString &)), SLOT(onModeChanged(QString &)));
             MAIN.undoStack()->push(command);
         } else {
-            auto blendProperty = BLEND_PROPERTY_QTBLEND;
-            transition.reset(getTransition("qtblend"));
-            if (!transition) {
-                transition.reset(getTransition("placebo.blend"));
-                if (transition)
-                    blendProperty = BLEND_PROPERTY_PLACEBO;
-            }
-            if (!transition)
-                transition.reset(getTransition("movit.overlay"));
+            const char *blendProperty = BLEND_PROPERTY_QTBLEND;
+            transition.reset(getBlendTransition(&blendProperty));
             if (transition && transition->is_valid()) {
                 Timeline::ChangeBlendModeCommand *command = new Timeline::ChangeBlendModeCommand(
                     *transition, blendProperty, ui->blendModeCombo->itemData(index).toString());
@@ -444,4 +430,18 @@ void TrackPropertiesWidget::onDuckFadeOutChanged(double value)
     ui->duckFadeOutSpinBox->blockSignals(true);
     ui->duckFadeOutSpinBox->setValue(value);
     ui->duckFadeOutSpinBox->blockSignals(false);
+}
+
+Mlt::Transition *TrackPropertiesWidget::getBlendTransition(const char **blendProperty)
+{
+    if (blendProperty)
+        *blendProperty = BLEND_PROPERTY_QTBLEND;
+    if (auto *transition = getTransition("qtblend"))
+        return transition;
+    if (auto *transition = getTransition("placebo.blend")) {
+        if (blendProperty)
+            *blendProperty = BLEND_PROPERTY_PLACEBO;
+        return transition;
+    }
+    return getTransition("movit.overlay");
 }

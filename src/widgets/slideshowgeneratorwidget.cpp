@@ -269,10 +269,7 @@ Mlt::Playlist *SlideshowGeneratorWidget::getSlideshow()
             slideshow->mix_add(i + 1, &crossFade);
 
             // Add luma transition
-            Mlt::Transition luma(MLT.profile(),
-                                 Settings.isVulkan()  ? "placebo.luma_mix"
-                                 : Settings.isMovit() ? "movit.luma_mix"
-                                                      : "luma");
+            Mlt::Transition luma(MLT.profile(), Mlt::Controller::lumaTransitionService());
             applyLumaTransitionProperties(&luma, config);
             slideshow->mix_add(i + 1, &luma);
 

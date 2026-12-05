@@ -202,6 +202,8 @@ void QmlMetadata::setNeedsGPU(bool needs)
 void QmlMetadata::setIsVulkan(bool isVulkan)
 {
     m_isVulkan = isVulkan;
+    if (isVulkan)
+        m_needsGPU = true;
     emit changed();
 }
 

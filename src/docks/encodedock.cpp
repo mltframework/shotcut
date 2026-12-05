@@ -2691,11 +2691,6 @@ void EncodeDock::on_hwdecodeCheckBox_clicked(bool checked)
     Settings.setEncodeHardwareDecoder(checked);
 }
 
-void EncodeDock::updateHardwareDecoder()
-{
-    ui->hwdecodeCheckBox->setChecked(Settings.encodeHardwareDecoder());
-}
-
 void EncodeDock::on_hwencodeButton_clicked()
 {
     ListSelectionDialog dialog(codecs(), this);

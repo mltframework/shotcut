@@ -1233,61 +1233,32 @@ void MainWindow::setupSettingsMenu()
         if (oldMode == newMode)
             return;
         LOG_INFO() << "Processing Mode" << oldMode << "->" << newMode;
-        if (newMode == ShotcutSettings::Linear10GpuCpu) {
-            QMessageBox
-                dialog(QMessageBox::Warning,
-                       qApp->applicationName(),
-                       tr("GPU processing is experimental and does not work on all computers. "
+        const bool oldGpu = oldMode == ShotcutSettings::Linear10GpuCpu
+                            || oldMode == ShotcutSettings::LinearVulkan;
+        const bool newGpu = newMode == ShotcutSettings::Linear10GpuCpu
+                            || newMode == ShotcutSettings::LinearVulkan;
+        if (oldGpu || newGpu) {
+            const auto icon = (newMode == ShotcutSettings::Linear10GpuCpu)
+                                  ? QMessageBox::Warning
+                                  : QMessageBox::Information;
+            QString text;
+            if (newMode == ShotcutSettings::Linear10GpuCpu) {
+                text = tr("GPU processing is experimental and does not work on all computers. "
                           "Plan to do some testing after turning this on.\n\n"
-                          "Do you want to enable GPU processing and restart Shotcut?"),
-                       QMessageBox::No | QMessageBox::Yes,
-                       this);
-            dialog.setDefaultButton(QMessageBox::Yes);
-            dialog.setEscapeButton(QMessageBox::No);
-            dialog.setWindowModality(QmlApplication::dialogModality());
-            dialog.adjustSize();
-            if (dialog.exec() == QMessageBox::Yes) {
-                Settings.setProcessingMode(newMode);
-                m_exitCode = EXIT_RESTART;
-                QApplication::closeAllWindows();
+                          "Do you want to enable GPU processing and restart Shotcut?");
+            } else if (oldGpu && newGpu) {
+                text = tr("Shotcut must restart to change GPU processing.\n"
+                          "Change the processing mode and restart?");
+            } else if (newMode == ShotcutSettings::LinearVulkan) {
+                text = tr("Shotcut must restart to enable Vulkan GPU processing.\n"
+                          "Change the processing mode and restart?");
+            } else {
+                text = tr("Shotcut must restart to disable GPU processing.\n"
+                          "Disable GPU processing and restart?");
             }
-            for (auto a : action->actionGroup()->actions()) {
-                if (oldMode == a->data().toInt()) {
-                    a->setChecked(true);
-                    break;
-                }
-            }
-        } else if (oldMode == ShotcutSettings::Linear10GpuCpu) {
-            const bool toVulkan = newMode == ShotcutSettings::LinearVulkan;
-            QMessageBox dialog(QMessageBox::Information,
+            QMessageBox dialog(icon,
                                qApp->applicationName(),
-                               toVulkan ? tr("Shotcut must restart to change GPU processing.\n"
-                                             "Change the processing mode and restart?")
-                                        : tr("Shotcut must restart to disable GPU processing.\n"
-                                             "Disable GPU processing and restart?"),
-                               QMessageBox::No | QMessageBox::Yes,
-                               this);
-            dialog.setDefaultButton(QMessageBox::Yes);
-            dialog.setEscapeButton(QMessageBox::No);
-            dialog.setWindowModality(QmlApplication::dialogModality());
-            dialog.adjustSize();
-            if (dialog.exec() == QMessageBox::Yes) {
-                Settings.setProcessingMode(newMode);
-                m_exitCode = EXIT_RESTART;
-                QApplication::closeAllWindows();
-            }
-            ui->actionLinear10bitGpuCpu->setChecked(true);
-        } else if (VulkanPreview::sceneGraphIsVulkan(Settings.playerOldVideoOutputSaved(),
-                                                     oldMode,
-                                                     Settings.drawMethod())
-                   != VulkanPreview::sceneGraphIsVulkan(Settings.playerOldVideoOutputSaved(),
-                                                        newMode,
-                                                        Settings.drawMethod())) {
-            QMessageBox dialog(QMessageBox::Information,
-                               qApp->applicationName(),
-                               tr("Shotcut must restart to change the preview graphics API "
-                                  "for Vulkan GPU processing.\n"
-                                  "Change the processing mode and restart?"),
+                               text,
                                QMessageBox::No | QMessageBox::Yes,
                                this);
             dialog.setDefaultButton(QMessageBox::Yes);
@@ -1306,7 +1277,7 @@ void MainWindow::setupSettingsMenu()
                 }
             }
         } else {
-            setProcessingMode((ShotcutSettings::ProcessingMode) action->data().toInt());
+            setProcessingMode(newMode);
         }
     });
 
@@ -1528,11 +1499,11 @@ void MainWindow::setupSettingsMenu()
     // LinearVulkan forces the new output. The saved choice is kept.
     auto *oldVideoOutputAction = new QAction(tr("Use Old Video Output"), this);
     oldVideoOutputAction->setCheckable(true);
-    oldVideoOutputAction->setChecked(Settings.playerOldVideoOutputSaved());
+    oldVideoOutputAction->setChecked(Settings.playerOldVideoOutput());
     ui->menuPlayerSettings->insertAction(ui->menuDeinterlacer->menuAction(), oldVideoOutputAction);
     connect(oldVideoOutputAction, &QAction::triggered, this, [this, oldVideoOutputAction]() {
         const bool checked = oldVideoOutputAction->isChecked();
-        if (checked == Settings.playerOldVideoOutputSaved())
+        if (checked == Settings.playerOldVideoOutput())
             return;
         Settings.setPlayerOldVideoOutput(checked);
         QMessageBox dialog(QMessageBox::Information,
@@ -2034,8 +2005,8 @@ bool MainWindow::isCompatibleWithProcessingMode(MltXmlChecker &checker,
 bool MainWindow::saveConvertedXmlFile(MltXmlChecker &checker, QString &fileName)
 {
     QFileInfo fi(fileName);
-    const auto convertedStr = Settings.isMovit() ? tr("Converted for GPU")
-                                                 : tr("Converted for CPU");
+    const auto convertedStr = (Settings.isMovit() || Settings.isVulkan()) ? tr("Converted for GPU")
+                                                                          : tr("Converted for CPU");
     auto filename = QStringLiteral("%1/%2 - %3.%4")
                         .arg(fi.path(), fi.completeBaseName(), convertedStr, fi.suffix());
     auto caption = tr("Save Converted XML");
@@ -2280,14 +2251,6 @@ void MainWindow::setProcessingMode(ShotcutSettings::ProcessingMode mode)
     LOG_DEBUG() << mode;
     if (mode != Settings.processingMode()) {
         Settings.setProcessingMode(mode);
-        // A restart calls Settings.setProcessingMode() and exits. Only this
-        // in-process path updates the running controls and decoder.
-#if LIBMLT_VERSION_INT > ((7 << 16) + (34 << 8))
-        ui->actionPreviewHardwareDecoder->setChecked(Settings.playerPreviewHardwareDecoder());
-        MLT.configureHardwareDecoder(Settings.playerPreviewHardwareDecoder());
-#endif
-        if (m_encodeDock)
-            m_encodeDock->updateHardwareDecoder();
     }
     switch (mode) {
     case ShotcutSettings::Native8Cpu:

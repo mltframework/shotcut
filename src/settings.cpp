@@ -571,17 +571,15 @@ void ShotcutSettings::setEncodeHardware(const QStringList &ls)
 
 bool ShotcutSettings::encodeHardwareDecoder() const
 {
-    if (isVulkan() && settings.contains(kEncodeHardwareDecoderVulkanKey))
-        return settings.value(kEncodeHardwareDecoderVulkanKey).toBool();
-    return settings.value(kEncodeHardwareDecoderKey, false).toBool();
+    const bool vulkan = isVulkan();
+    return settings
+        .value(vulkan ? kEncodeHardwareDecoderVulkanKey : kEncodeHardwareDecoderKey, vulkan)
+        .toBool();
 }
 
 void ShotcutSettings::setEncodeHardwareDecoder(bool b)
 {
-    if (isVulkan())
-        settings.setValue(kEncodeHardwareDecoderVulkanKey, b);
-    else
-        settings.setValue(kEncodeHardwareDecoderKey, b);
+    settings.setValue(isVulkan() ? kEncodeHardwareDecoderVulkanKey : kEncodeHardwareDecoderKey, b);
 }
 
 bool ShotcutSettings::encodeAdvanced() const
@@ -625,15 +623,6 @@ ShotcutSettings::ProcessingMode ShotcutSettings::processingMode()
 
 void ShotcutSettings::setProcessingMode(ProcessingMode mode)
 {
-    const auto oldMode = processingMode();
-    // A missing LinearVulkan value is turned on only when entering that mode.
-    // The other modes' keys are left as they are.
-    if (mode == LinearVulkan && oldMode != LinearVulkan) {
-        if (!settings.contains(kPreviewHardwareDecoderVulkanKey))
-            settings.setValue(kPreviewHardwareDecoderVulkanKey, true);
-        if (!settings.contains(kEncodeHardwareDecoderVulkanKey))
-            settings.setValue(kEncodeHardwareDecoderVulkanKey, true);
-    }
     settings.setValue("processingMode", mode);
     emit playerGpuChanged();
 }
@@ -933,24 +922,20 @@ void ShotcutSettings::setPlayerPreviewScale(int i)
 
 bool ShotcutSettings::playerPreviewHardwareDecoder() const
 {
-    if (isVulkan() && settings.contains(kPreviewHardwareDecoderVulkanKey))
-        return settings.value(kPreviewHardwareDecoderVulkanKey).toBool();
-    return settings.value(kPreviewHardwareDecoderKey, true).toBool();
+    return settings
+        .value(isVulkan() ? kPreviewHardwareDecoderVulkanKey : kPreviewHardwareDecoderKey, true)
+        .toBool();
 }
 
 bool ShotcutSettings::playerPreviewHardwareDecoderIsSet() const
 {
-    if (isVulkan() && settings.contains(kPreviewHardwareDecoderVulkanKey))
-        return true;
-    return settings.contains(kPreviewHardwareDecoderKey);
+    return settings.contains(isVulkan() ? kPreviewHardwareDecoderVulkanKey
+                                        : kPreviewHardwareDecoderKey);
 }
 
 void ShotcutSettings::setPlayerPreviewHardwareDecoder(bool b)
 {
-    if (isVulkan())
-        settings.setValue(kPreviewHardwareDecoderVulkanKey, b);
-    else
-        settings.setValue(kPreviewHardwareDecoderKey, b);
+    settings.setValue(isVulkan() ? kPreviewHardwareDecoderVulkanKey : kPreviewHardwareDecoderKey, b);
 }
 
 int ShotcutSettings::playerVideoDelayMs() const
@@ -1008,11 +993,6 @@ bool ShotcutSettings::playerOldVideoOutput() const
     // the new output. The saved choice comes back when that mode is left.
     if (isVulkan())
         return false;
-    return playerOldVideoOutputSaved();
-}
-
-bool ShotcutSettings::playerOldVideoOutputSaved() const
-{
     return settings.value("player/oldVideoOutput", false).toBool();
 }
 

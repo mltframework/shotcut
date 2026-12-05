@@ -2130,12 +2130,6 @@ bool AddOnQmlGenerator::generate(const AddOnFilterDescriptor &descriptor,
     return true;
 }
 
-static bool isVulkanAddOnService(const QString &service)
-{
-    return service.startsWith(QLatin1String("placebo."))
-           || service.endsWith(QLatin1String("_vulkan"));
-}
-
 static QString addOnKeywordsForMeta(const AddOnFilterDescriptor &descriptor)
 {
     QStringList keywords;
@@ -2159,7 +2153,7 @@ static QString addOnKeywordsForMeta(const AddOnFilterDescriptor &descriptor)
         keywords << QStringLiteral("#yuv");
     if (supportsTenBit)
         keywords << QStringLiteral("#10bit");
-    if (isVulkanAddOnService(descriptor.service))
+    if (AddOnQmlGenerator::isVulkanService(descriptor.service))
         keywords << QStringLiteral("#gpu");
 
     return keywords.join(QLatin1Char(' '));
@@ -2202,7 +2196,7 @@ bool AddOnQmlGenerator::generateMetaQml(const AddOnFilterDescriptor &descriptor,
               "    mlt_service: "
            << quotedJsString(descriptor.service) << "\n";
 
-    if (isVulkanAddOnService(descriptor.service))
+    if (AddOnQmlGenerator::isVulkanService(descriptor.service))
         stream << "    needsGPU: true\n"
                   "    isVulkan: true\n";
 

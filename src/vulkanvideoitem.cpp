@@ -85,12 +85,17 @@ void VulkanVideoItem::itemChange(ItemChange change, const ItemChangeData &value)
 #else
     QQuickItem::itemChange(change, value);
 #endif
-    if ((change == ItemVisibleHasChanged || change == ItemSceneChange) && window()
-        && !m_watchedWindow) {
-        m_watchedWindow = true;
-        connect(window(), &QQuickWindow::visibilityChanged, this, [this](QWindow::Visibility) {
-            updateAttached();
-        });
+    if ((change == ItemVisibleHasChanged || change == ItemSceneChange)
+        && window() != m_watchedWindow) {
+        if (m_watchedWindow)
+            disconnect(m_watchedWindow, &QQuickWindow::visibilityChanged, this, nullptr);
+        m_watchedWindow = window();
+        if (m_watchedWindow) {
+            connect(m_watchedWindow,
+                    &QQuickWindow::visibilityChanged,
+                    this,
+                    [this](QWindow::Visibility) { updateAttached(); });
+        }
     }
     if (change == ItemVisibleHasChanged || change == ItemSceneChange)
         updateAttached();

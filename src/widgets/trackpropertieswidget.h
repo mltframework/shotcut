@@ -63,6 +63,7 @@ protected:
     void hideEvent(QHideEvent *event) override;
 
 private:
+    Mlt::Transition *getBlendTransition(const char **blendProperty);
     Mlt::Transition *getTransition(const QString &name);
     void setDuckingVisible(bool visible);
     void setDuckControlsEnabled(bool enabled);

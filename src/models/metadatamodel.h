@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2024 Meltytech, LLC
+ * Copyright (c) 2014-2026 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -61,6 +61,7 @@ public:
         trackOnlyMaskBit = 1 << 6,
         outputOnlyMaskBit = 1 << 7,
         reverseMaskBit = 1 << 8,
+        needsVulkanMaskBit = 1 << 9,
     };
 
     explicit MetadataModel(QObject *parent = 0);

@@ -2546,10 +2546,7 @@ int MultitrackModel::addTransition(
             endInsertRows();
 
             // Add transitions
-            Mlt::Transition dissolve(MLT.profile(),
-                                     Settings.isVulkan()  ? "placebo.luma_mix"
-                                     : Settings.isMovit() ? "movit.luma_mix"
-                                                          : "luma");
+            Mlt::Transition dissolve(MLT.profile(), Mlt::Controller::lumaTransitionService());
             Mlt::Transition crossFade(MLT.profile(), "mix:-2");
             if (!Settings.isMovit()) {
                 dissolve.set("alpha_over", 1);
@@ -3031,10 +3028,7 @@ int MultitrackModel::addTransitionByTrimIn(int trackIndex, int clipIndex, int de
             endInsertRows();
 
             // Add transitions.
-            Mlt::Transition dissolve(MLT.profile(),
-                                     Settings.isVulkan()  ? "placebo.luma_mix"
-                                     : Settings.isMovit() ? "movit.luma_mix"
-                                                          : "luma");
+            Mlt::Transition dissolve(MLT.profile(), Mlt::Controller::lumaTransitionService());
             Mlt::Transition crossFade(MLT.profile(), "mix:-2");
             if (!Settings.isMovit()) {
                 dissolve.set("alpha_over", 1);
@@ -3123,10 +3117,7 @@ void MultitrackModel::addTransitionByTrimOut(int trackIndex, int clipIndex, int 
             endInsertRows();
 
             // Add transitions.
-            Mlt::Transition dissolve(MLT.profile(),
-                                     Settings.isVulkan()  ? "placebo.luma_mix"
-                                     : Settings.isMovit() ? "movit.luma_mix"
-                                                          : "luma");
+            Mlt::Transition dissolve(MLT.profile(), Mlt::Controller::lumaTransitionService());
             Mlt::Transition crossFade(MLT.profile(), "mix:-2");
             if (!Settings.isMovit()) {
                 dissolve.set("alpha_over", 1);
@@ -3751,8 +3742,6 @@ QString MultitrackModel::trackTransitionService()
             service.reset(service->producer());
         }
     }
-    // isMovit() is true for Linear 16-bit too. That mode composites with
-    // placebo, not Movit: Movit would sample the Vulkan picture as an OpenGL texture.
     if (Settings.isVulkan())
         return QStringLiteral("placebo.blend");
     return Settings.isMovit() ? QStringLiteral("movit.overlay") : QStringLiteral("qtblend");
