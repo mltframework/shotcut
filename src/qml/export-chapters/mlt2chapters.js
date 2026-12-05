@@ -110,7 +110,7 @@ MltXmlParser.prototype.createChapters = function() {
         if (self.ffmetadataFormat) {
             let end;
             if (marker.end === marker.start) {
-                end = index + 1 < markers.length ? markers[index + 1].seconds - 1 : projectDuration - 1;
+                end = index + 1 < markers.length ? markers[index + 1].seconds : projectDuration;
             } else {
                 end = marker.endSeconds + 1;
             }
