@@ -246,8 +246,8 @@ Rectangle {
                             persistentSelection: true
                             font.pointSize: Math.max(8, Qt.application.font.pointSize - 2)
                             color: item.role === "user" ? activePalette.highlightedText : activePalette.text
-                            selectionColor: activePalette.highlight
-                            selectedTextColor: activePalette.highlightedText
+                            selectionColor: item.role === "user" ? activePalette.highlightedText : activePalette.highlight
+                            selectedTextColor: item.role === "user" ? activePalette.highlight : activePalette.highlightedText
                             palette.link: item.role === "user" ? activePalette.highlightedText : "#4da3ff"
                             onLinkActivated: link => Qt.openUrlExternally(link)
                         }
