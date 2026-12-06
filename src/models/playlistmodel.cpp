@@ -82,11 +82,16 @@ public:
                 m_tempProducer = new Mlt::Producer(m_profile,
                                                    service.toUtf8().constData(),
                                                    "loader-nogl");
-            } else if (!Settings.playerGPU() || (service != "xml-nogl" && service != "consumer")) {
-                LOG_DEBUG() << service << m_producer.get("resource");
+            } else if (!Settings.isMovit() || (service != "xml-nogl" && service != "consumer")) {
+                const char *rawResource = m_producer.get("resource");
+                const QString resource = service == "avformat"
+                                             ? Util::softwareDecodeResource(
+                                                 QString::fromUtf8(rawResource ? rawResource : ""))
+                                             : QString::fromUtf8(rawResource ? rawResource : "");
+                LOG_DEBUG() << service << resource;
                 m_tempProducer = new Mlt::Producer(m_profile,
                                                    service.toUtf8().constData(),
-                                                   m_producer.get("resource"));
+                                                   resource.toUtf8().constData());
             }
             if (m_tempProducer && m_tempProducer->is_valid()) {
                 Mlt::Filter scaler(m_profile, "swscale");
@@ -728,7 +733,7 @@ void PlaylistModel::load()
     MLT.profile().set_explicit(true);
     if (m_playlist->property_exists(kShotcutColorTransfer))
         MLT.setColorTrc(QString::fromLatin1(m_playlist->get(kShotcutColorTransfer)));
-    if (Settings.playerGPU() && Settings.playlistThumbnails() != "hidden")
+    if (Settings.isMovit() && Settings.playlistThumbnails() != "hidden")
         refreshThumbnails();
     emit loaded();
 }
@@ -919,7 +924,7 @@ void PlaylistModel::setPlaylist(Mlt::Playlist &playlist)
         // do not let opening a clip change the profile!
         MLT.profile().set_explicit(true);
         m_playlist->set(kShotcutColorTransfer, MLT.colorTrc().toLatin1().constData());
-        if (Settings.playerGPU() && Settings.playlistThumbnails() != "hidden")
+        if (Settings.isMovit() && Settings.playlistThumbnails() != "hidden")
             refreshThumbnails();
         emit loaded();
     }

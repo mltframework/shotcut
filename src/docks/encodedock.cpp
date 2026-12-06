@@ -76,7 +76,13 @@ static bool isHardwareEncoder(const QString &vcodec)
 {
     return vcodec.endsWith("_amf") || vcodec.endsWith("_mf") || vcodec.endsWith("_nvenc")
            || vcodec.endsWith("_qsv") || vcodec.endsWith("_vaapi")
-           || vcodec.endsWith("_videotoolbox");
+           || vcodec.endsWith("_videotoolbox") || vcodec.endsWith("_vulkan");
+}
+
+// Only a *_vulkan encoder can accept mlt_image_format=vulkan; others take a CPU frame.
+static bool isVulkanEncoder(const QString &vcodec)
+{
+    return vcodec.endsWith("_vulkan");
 }
 
 EncodeDock::EncodeDock(QWidget *parent)
@@ -94,7 +100,7 @@ EncodeDock::EncodeDock(QWidget *parent)
     Util::setColorsToHighlight(ui->resampleWarningLabel);
     hideResampleWarning(true);
     // TODO: Reframe does not work--even affine filter
-    if (Settings.playerGPU()) {
+    if (Settings.isMovit()) {
         ui->reframeLabel->hide();
         ui->reframeButton->hide();
         delete ui->horizontalLayout_22;
@@ -216,13 +222,15 @@ void EncodeDock::loadPresetFromProperties(Mlt::Properties &preset, bool isDefaul
         // Prefer the hardware encoder family that matches the user-selected GPU vendor
         // (NVIDIA -> *_nvenc, AMD -> *_amf, Intel -> *_qsv) so that selecting the
         // discrete NVIDIA GPU drives export through NVENC even when an AMD (AMF) encoder
-        // also passed detection and happens to come first. 10-bit video skips H.264
-        // hardware encoders, which do not support it. See gpuinfo.cpp.
+        // also passed detection and happens to come first. Vulkan processing mode prefers
+        // a configured *_vulkan encoder so the export can keep a Vulkan frame. 10-bit
+        // video skips H.264 hardware encoders, which do not support it. See gpuinfo.cpp.
         const bool is10bit = QString::fromLatin1(preset.get("pix_fmt")).contains("p10le");
         const QString chosen = preferredHardwareVcodec(Settings.encodeHardware(),
                                                        vcodec,
                                                        Settings.gpuAdapterVendorId(),
-                                                       is10bit);
+                                                       is10bit,
+                                                       Settings.isVulkan());
         if (!chosen.isEmpty())
             vcodec = chosen;
     }
@@ -1345,6 +1353,12 @@ void EncodeDock::collectProperties(QDomElement &node, int realtime)
                 node.setAttribute("mlt_image_format", "rgba64");
             }
         }
+        if (Settings.isVulkan()) {
+            // A software encoder cannot take a Vulkan frame. rgba64 is the linear download.
+            const QString vcodec = QString::fromLatin1(p->get("vcodec"));
+            node.setAttribute("mlt_image_format", isVulkanEncoder(vcodec) ? "vulkan" : "rgba64");
+            node.setAttribute("mlt_color_trc", "linear");
+        }
     }
     delete p;
 }
@@ -1465,7 +1479,7 @@ MeltJob *EncodeDock::convertReframe(Mlt::Producer *service,
             Mlt::Filter affine;
             auto rectPropertyName("rect");
             // TODO: GPU filters on the tractor do not work yet
-            if (Settings.playerGPU()) {
+            if (Settings.isMovit()) {
                 affine = Mlt::Filter(reframeProfile, "movit.rect");
                 affine.set("valign", "middle");
                 filter.set("halign", "center");
@@ -1730,12 +1744,7 @@ void EncodeDock::enqueueMelt(const QStringList &targets, int realtime)
 {
     Mlt::Producer *service = fromProducer(true);
     int pass = (ui->videoRateControlCombo->currentIndex() != RateControlQuality
-                && !ui->videoCodecCombo->currentText().contains("nvenc")
-                && !ui->videoCodecCombo->currentText().endsWith("_amf")
-                && !ui->videoCodecCombo->currentText().endsWith("_mf")
-                && !ui->videoCodecCombo->currentText().endsWith("_qsv")
-                && !ui->videoCodecCombo->currentText().endsWith("_videotoolbox")
-                && !ui->videoCodecCombo->currentText().endsWith("_vaapi")
+                && !isHardwareEncoder(ui->videoCodecCombo->currentText())
                 && ui->dualPassCheckbox->isEnabled() && ui->dualPassCheckbox->isChecked())
                    ? 1
                    : 0;
@@ -1923,6 +1932,14 @@ void EncodeDock::onVideoCodecComboChanged(int index, bool ignorePreset, bool res
 {
     Q_UNUSED(index)
     QString vcodec = ui->videoCodecCombo->currentText();
+
+    if (isHardwareEncoder(vcodec)) {
+        ui->dualPassCheckbox->setChecked(false);
+        ui->dualPassCheckbox->setEnabled(false);
+    } else {
+        ui->dualPassCheckbox->setEnabled(true);
+    }
+
     if (vcodec.contains("nvenc")) {
         if (!ignorePreset) {
             QString newValue;
@@ -1936,21 +1953,15 @@ void EncodeDock::onVideoCodecComboChanged(int index, bool ignorePreset, bool res
         }
         if (resetBframes && vcodec.startsWith("hevc_"))
             ui->bFramesSpinner->setValue(0);
-        ui->dualPassCheckbox->setChecked(false);
-        ui->dualPassCheckbox->setEnabled(false);
     } else if (vcodec.endsWith("_amf")) {
         if (resetBframes && vcodec.startsWith("hevc_"))
             ui->bFramesSpinner->setValue(0);
-        ui->dualPassCheckbox->setChecked(false);
-        ui->dualPassCheckbox->setEnabled(false);
     } else if (vcodec.endsWith("_qsv")) {
         if (vcodec.startsWith("hevc_")
             && !ui->advancedTextEdit->toPlainText().contains("load_plugin="))
             ui->advancedTextEdit->appendPlainText("\nload_plugin=hevc_hw\n");
         if (resetBframes && vcodec.startsWith("av1_"))
             ui->bFramesSpinner->setValue(0);
-        ui->dualPassCheckbox->setChecked(false);
-        ui->dualPassCheckbox->setEnabled(false);
     } else if (vcodec.endsWith("_videotoolbox")) {
         // According to FFmpeg source code, this is only on Apple Silicon
 #if defined(Q_OS_MAC) && !defined(Q_PROCESSOR_ARM)
@@ -1960,15 +1971,9 @@ void EncodeDock::onVideoCodecComboChanged(int index, bool ignorePreset, bool res
 #endif
         if (vcodec.startsWith("h264_"))
             ui->bFramesSpinner->setValue(0);
-        ui->dualPassCheckbox->setChecked(false);
-        ui->dualPassCheckbox->setEnabled(false);
     } else if (vcodec.endsWith("_vaapi") || vcodec.endsWith("_mf")) {
         if (resetBframes)
             ui->bFramesSpinner->setValue(0);
-        ui->dualPassCheckbox->setChecked(false);
-        ui->dualPassCheckbox->setEnabled(false);
-    } else {
-        ui->dualPassCheckbox->setEnabled(true);
     }
     on_videoQualitySpinner_valueChanged(ui->videoQualitySpinner->value());
     updateHdrMetaButton();
@@ -2134,11 +2139,11 @@ void EncodeDock::on_encodeButton_clicked()
         // Batch encode
         int threadCount = QThread::idealThreadCount();
         if (threadCount > 2 && ui->parallelCheckbox->isChecked())
-            threadCount = qMin(threadCount - 1, 4);
+            threadCount = qMin(threadCount - 1, Settings.isVulkan() ? 3 : 4);
         else
             threadCount = 1;
         enqueueAnalysis();
-        enqueueMelt(m_outputFilenames, Settings.playerGPU() ? -1 : -threadCount);
+        enqueueMelt(m_outputFilenames, Settings.isMovit() ? -1 : -threadCount);
     } else if (MLT.producer()->get_int(kBackgroundCaptureProperty)) {
         // Capture in background
         ui->dualPassCheckbox->setChecked(false);
@@ -2624,12 +2629,15 @@ static QStringList codecs()
     codecs << "h264_mf";
     codecs << "hevc_mf";
 #else
-    codecs << "h264_nvenc";
-    codecs << "hevc_nvenc";
-    codecs << "av1_nvenc";
+    codecs << "h264_vulkan";
+    codecs << "hevc_vulkan";
+    codecs << "av1_vulkan";
     codecs << "h264_amf";
     codecs << "hevc_amf";
     codecs << "av1_amf";
+    codecs << "h264_nvenc";
+    codecs << "hevc_nvenc";
+    codecs << "av1_nvenc";
     codecs << "h264_qsv";
     codecs << "hevc_qsv";
     codecs << "vp9_qsv";
@@ -2639,15 +2647,15 @@ static QStringList codecs()
     codecs << "h264_videotoolbox";
     codecs << "hevc_videotoolbox";
 #else
-    codecs << "av1_nvenc";
-    codecs << "h264_nvenc";
-    codecs << "hevc_nvenc";
-    codecs << "h264_vaapi";
-    codecs << "hevc_vaapi";
-    codecs << "av1_vaapi";
     codecs << "h264_vulkan";
     codecs << "hevc_vulkan";
     codecs << "av1_vulkan";
+    codecs << "h264_nvenc";
+    codecs << "hevc_nvenc";
+    codecs << "av1_nvenc";
+    codecs << "h264_vaapi";
+    codecs << "hevc_vaapi";
+    codecs << "av1_vaapi";
 #endif
     return codecs;
 }

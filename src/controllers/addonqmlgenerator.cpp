@@ -2153,6 +2153,8 @@ static QString addOnKeywordsForMeta(const AddOnFilterDescriptor &descriptor)
         keywords << QStringLiteral("#yuv");
     if (supportsTenBit)
         keywords << QStringLiteral("#10bit");
+    if (AddOnQmlGenerator::isVulkanService(descriptor.service))
+        keywords << QStringLiteral("#gpu");
 
     return keywords.join(QLatin1Char(' '));
 }
@@ -2193,6 +2195,10 @@ bool AddOnQmlGenerator::generateMetaQml(const AddOnFilterDescriptor &descriptor,
            << "\n"
               "    mlt_service: "
            << quotedJsString(descriptor.service) << "\n";
+
+    if (AddOnQmlGenerator::isVulkanService(descriptor.service))
+        stream << "    needsGPU: true\n"
+                  "    isVulkan: true\n";
 
     if (descriptor.isAudio)
         stream << "    isAudio: true\n";

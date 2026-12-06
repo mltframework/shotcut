@@ -57,7 +57,8 @@ class ShotcutSettings : public QObject
                    playlistThumbnailsChanged)
     Q_PROPERTY(QString viewMode READ viewMode WRITE setViewMode NOTIFY viewModeChanged)
     Q_PROPERTY(int playerAudioChannels READ playerAudioChannels NOTIFY playerAudioChannelsChanged)
-    Q_PROPERTY(bool playerGPU READ playerGPU NOTIFY playerGpuChanged)
+    Q_PROPERTY(bool isMovit READ isMovit NOTIFY playerGpuChanged)
+    Q_PROPERTY(bool isVulkan READ isVulkan NOTIFY playerGpuChanged)
     Q_PROPERTY(double audioInDuration READ audioInDuration WRITE setAudioInDuration NOTIFY
                    audioInDurationChanged)
     Q_PROPERTY(double audioOutDuration READ audioOutDuration WRITE setAudioOutDuration NOTIFY
@@ -88,7 +89,14 @@ class ShotcutSettings : public QObject
 public:
     static const qsizetype MaxPath{32767};
     enum TimelineScrolling { NoScrolling, CenterPlayhead, PageScrolling, SmoothScrolling };
-    enum ProcessingMode { Native8Cpu, Linear8Cpu, Native10Cpu, Linear10Cpu, Linear10GpuCpu };
+    enum ProcessingMode {
+        Native8Cpu,
+        Linear8Cpu,
+        Native10Cpu,
+        Linear10Cpu,
+        Linear10GpuCpu, // Movit
+        LinearVulkan
+    };
 
     static ShotcutSettings &singleton();
     void log();
@@ -167,7 +175,8 @@ public:
     void setPlayerDeinterlacer(const QString &);
     QString playerExternal() const;
     void setPlayerExternal(const QString &);
-    bool playerGPU() const;
+    bool isMovit() const;
+    bool isVulkan() const;
     bool playerWarnGPU() const;
     QString playerInterpolation() const;
     void setPlayerInterpolation(const QString &);
@@ -212,6 +221,7 @@ public:
     void setPlayerAudioDriver(const QString &s);
     bool playerPauseAfterSeek() const;
     void setPlayerPauseAfterSeek(bool);
+    // Effective value. LinearVulkan forces this off; the saved choice is kept.
     bool playerOldVideoOutput() const;
     void setPlayerOldVideoOutput(bool);
     bool playerHdrPreview() const;

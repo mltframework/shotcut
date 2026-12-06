@@ -76,18 +76,6 @@ static constexpr unsigned int kLowMemoryThresholdKB = 256U * 1024U;
 #endif
 static const qint64 kFreeSpaceThesholdGB = 25LL * 1024 * 1024 * 1024;
 
-QString Util::baseName(const QString &filePath, bool trimQuery)
-{
-    QString s = filePath;
-    // Only if absolute path and not a URI.
-    if (s.startsWith('/') || s.mid(1, 2) == ":/" || s.mid(1, 2) == ":\\")
-        s = QFileInfo(s).fileName();
-    if (trimQuery) {
-        return removeQueryString(s);
-    }
-    return s;
-}
-
 void Util::setColorsToHighlight(QWidget *widget, QPalette::ColorRole role)
 {
     if (role == QPalette::Base) {
@@ -505,12 +493,6 @@ QString Util::getHash(Mlt::Properties &properties)
     return hash;
 }
 
-bool Util::hasDriveLetter(const QString &path)
-{
-    auto driveSeparators = path.mid(1, 2);
-    return driveSeparators == ":/" || driveSeparators == ":\\";
-}
-
 QColorDialog::ColorDialogOptions Util::getColorDialogOptions()
 {
 #if defined(Q_OS_UNIX) && !defined(Q_OS_MAC)
@@ -592,18 +574,6 @@ bool Util::isMemoryLow()
     LOG_INFO() << "available RAM = " << availableKB << "KB";
     return availableKB < kLowMemoryThresholdKB;
 #endif
-}
-
-QString Util::removeQueryString(const QString &s)
-{
-    auto i = s.lastIndexOf("\\?");
-    if (i < 0) {
-        i = s.lastIndexOf("%5C?");
-    }
-    if (i > 0) {
-        return s.left(i);
-    }
-    return s;
 }
 
 int Util::greatestCommonDivisor(int m, int n)
@@ -966,7 +936,7 @@ Mlt::Producer Util::openMltVirtualClip(const QString &path)
 {
     Mlt::Producer xmlProducer(nullptr, "xml-clip", path.toUtf8().constData());
     QScopedPointer<Mlt::Profile> testProfile(xmlProducer.profile());
-    if (Settings.playerGPU() && MLT.profile().is_explicit()) {
+    if (Settings.isMovit() && MLT.profile().is_explicit()) {
         if (testProfile->width() != MLT.profile().width()
             || testProfile->height() != MLT.profile().height()
             || Util::isFpsDifferent(MLT.profile().fps(), testProfile->fps())) {

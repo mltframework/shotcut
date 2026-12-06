@@ -23,6 +23,7 @@
 #include "qmltypes/qmlutilities.h"
 #include "settings.h"
 #include "util.h"
+#include "vulkanpreview.h"
 
 #include <Mlt.h>
 #include <functional>
@@ -64,6 +65,26 @@ DecklinkHdrPrimaries decklinkHdrPrimaries(int preset)
     return {0.7080, 0.2920, 0.1700, 0.7970, 0.1310, 0.0460, 0.3127, 0.3290};
 }
 
+QImage thumbnailFromPreview(QQuickWidget *widget, const QRectF &videoRect, int height)
+{
+    if (!widget || height < 1 || !videoRect.isValid())
+        return {};
+    const QImage framebuffer = widget->grabFramebuffer();
+    if (framebuffer.isNull())
+        return {};
+    // grabFramebuffer() is device pixels and leaves the image ratio at 1.
+    // m_rect is in logical pixels, so use the widget ratio, not the image's.
+    const qreal dpr = widget->devicePixelRatio() > 0 ? widget->devicePixelRatio() : 1;
+    const QRect crop(qRound(videoRect.x() * dpr),
+                     qRound(videoRect.y() * dpr),
+                     qRound(videoRect.width() * dpr),
+                     qRound(videoRect.height() * dpr));
+    const QRect visible = crop.intersected(framebuffer.rect());
+    if (visible.isEmpty())
+        return {};
+    return framebuffer.copy(visible).scaledToHeight(height, Qt::SmoothTransformation);
+}
+
 } // namespace
 
 VideoWidget::VideoWidget(QObject *parent)
@@ -96,7 +117,7 @@ VideoWidget::VideoWidget(QObject *parent)
     m_refreshTimer.setInterval(10);
     m_refreshTimer.setSingleShot(true);
 
-    if (Settings.playerGPU())
+    if (Settings.isMovit())
         m_glslManager.reset(new Filter(profile(), "glsl.manager"));
     if ((m_glslManager && !m_glslManager->is_valid())) {
         m_glslManager.reset();
@@ -109,6 +130,9 @@ VideoWidget::VideoWidget(QObject *parent)
             Qt::QueuedConnection);
     connect(&m_refreshTimer, &QTimer::timeout, this, &VideoWidget::onRefreshTimeout);
     connect(this, &VideoWidget::rectChanged, this, &VideoWidget::zoomChanged);
+    VulkanPreview::syncHdrSettings();
+    VulkanPreview::prepare(quickWindow());
+    VulkanPreview::setHostVisible(quickWindow(), isVisible());
     LOG_DEBUG() << "end";
 }
 
@@ -127,7 +151,7 @@ VideoWidget::~VideoWidget()
 void VideoWidget::initialize()
 {
     LOG_DEBUG() << "begin";
-    if (m_oldVideoOutput) {
+    if (oldVideoOutput()) {
         m_frameRenderer = new FrameRenderer();
         connect(m_frameRenderer,
                 &FrameRenderer::frameDisplayed,
@@ -253,15 +277,33 @@ void VideoWidget::mouseMoveEvent(QMouseEvent *event)
                                   ? m_sharedFrame
                                   : (m_frameRenderer ? m_frameRenderer->getDisplayFrame()
                                                      : SharedFrame());
-    if (sourceFrame.is_valid()) {
-        constexpr int kDragThumbnailHeight = 45;
+    constexpr int kDragThumbnailHeight = 45;
+    QImage displayImage;
+    if (sourceFrame.is_valid() && vulkanPreview()) {
+        // The displayed frame is a Vulkan image. Pulling RGBA here downloads it
+        // on the UI thread while the consumer queue may be waiting for this
+        // thread to signal the preview semaphore. The picture is already drawn.
+        displayImage = thumbnailFromPreview(this, m_rect, kDragThumbnailHeight);
+    } else if (sourceFrame.is_valid()) {
         Mlt::Frame displayFrame(sourceFrame.clone(false, true));
-        QImage displayImage = MLT.image(&displayFrame,
-                                        kDragThumbnailHeight * MLT.profile().dar(),
-                                        kDragThumbnailHeight)
-                                  .scaledToHeight(kDragThumbnailHeight);
-        drag->setPixmap(QPixmap::fromImage(displayImage));
+        // Straight rgba64 to rgba leaves linear light in an 8-bit pixmap, which
+        // is black. A non-RGB request makes the color transform encode it first.
+        int transformSize = 0;
+        if (displayFrame.get_int("format") == mlt_image_rgba64
+            && mlt_image_color_trc_id(displayFrame.get("color_trc")) == mlt_color_trc_linear
+            && displayFrame.get_data("_color_transform", transformSize)) {
+            mlt_image_format yuv = mlt_image_yuv422;
+            int width = 0;
+            int height = 0;
+            displayFrame.get_image(yuv, width, height);
+        }
+        displayImage = MLT.image(&displayFrame,
+                                 kDragThumbnailHeight * MLT.profile().dar(),
+                                 kDragThumbnailHeight)
+                           .scaledToHeight(kDragThumbnailHeight);
     }
+    if (!displayImage.isNull())
+        drag->setPixmap(QPixmap::fromImage(displayImage));
     drag->setHotSpot(QPoint(0, 0));
     drag->exec(Qt::CopyAction);
 }
@@ -321,6 +363,8 @@ void VideoWidget::keyPressEvent(QKeyEvent *event)
 bool VideoWidget::event(QEvent *event)
 {
     bool result = QQuickWidget::event(event);
+    if (event->type() == QEvent::Show || event->type() == QEvent::Hide)
+        VulkanPreview::setHostVisible(quickWindow(), isVisible());
     if (event->type() == QEvent::PaletteChange) {
         if (m_frameRenderer && m_sharedFrame.is_valid())
             onFrameDisplayed(m_sharedFrame);
@@ -330,8 +374,20 @@ bool VideoWidget::event(QEvent *event)
     return result;
 }
 
+bool VideoWidget::pauseOnClose() const
+{
+    // pause() leaves the consumer inside get_image, then starts it again on
+    // the producer about to be dropped. A Vulkan frame's images belong to that
+    // producer, so the next submit loses the device.
+    return !VulkanPreview::active();
+}
+
 int VideoWidget::setProducer(Mlt::Producer *producer, bool isMulti)
 {
+    // close() has stopped the consumer. Start it again only after reconfigure
+    // connects the new producer. open() relies on Player::onProducerOpened().
+    const bool resumeConsumer = VulkanPreview::active() && m_consumer && m_consumer->is_valid()
+                                && !m_consumer->is_stopped();
     int error = Controller::setProducer(producer, isMulti);
 
     if (!error) {
@@ -341,6 +397,8 @@ int VideoWidget::setProducer(Mlt::Producer *producer, bool isMulti)
             resizeVideo(width(), height());
         }
     }
+    if (resumeConsumer && m_consumer && m_consumer->is_valid() && m_consumer->is_stopped())
+        m_consumer->start();
     return error;
 }
 
@@ -433,7 +491,7 @@ int VideoWidget::reconfigure(bool isMulti)
     QString serviceName = property("mlt_service").toString();
     if (!m_consumer || !m_consumer->is_valid()) {
         if (serviceName.isEmpty()) {
-            m_consumer.reset(new Mlt::FilteredConsumer(previewProfile(), "sdl2_audio"));
+            m_consumer.reset(new Mlt::Consumer(previewProfile(), "sdl2_audio"));
             if (m_consumer->is_valid())
                 serviceName = "sdl2_audio";
             else
@@ -441,10 +499,10 @@ int VideoWidget::reconfigure(bool isMulti)
             m_consumer.reset();
         }
         if (isMulti)
-            m_consumer.reset(new Mlt::FilteredConsumer(previewProfile(), "multi"));
+            m_consumer.reset(new Mlt::Consumer(previewProfile(), "multi"));
         else
             m_consumer.reset(
-                new Mlt::FilteredConsumer(previewProfile(), serviceName.toLatin1().constData()));
+                new Mlt::Consumer(previewProfile(), serviceName.toLatin1().constData()));
 
         m_threadStartEvent.reset();
         m_threadStopEvent.reset();
@@ -467,6 +525,12 @@ int VideoWidget::reconfigure(bool isMulti)
         case ShotcutSettings::Linear10Cpu:
             m_consumer->set("mlt_image_format", "rgba64");
             break;
+        case ShotcutSettings::LinearVulkan:
+            if (vulkanPreview()) {
+                m_consumer->set("mlt_image_format", "vulkan");
+                break;
+            }
+            Q_FALLTHROUGH();
         case ShotcutSettings::Native10Cpu:
         case ShotcutSettings::Linear10GpuCpu:
             m_consumer->set("mlt_image_format",
@@ -510,11 +574,16 @@ int VideoWidget::reconfigure(bool isMulti)
         HdrTransfer hdrTransfer = hdrTransferFromTrc(QLatin1String(activeTrc));
         emit hdrTransferChanged(hdrTransfer);
         if (processingMode == ShotcutSettings::Linear10Cpu
+            || processingMode == ShotcutSettings::LinearVulkan
             || (processingMode == ShotcutSettings::Linear10GpuCpu && !MLT.isHDR())) {
             m_consumer->set("mlt_color_trc", "linear");
         } else {
             m_consumer->clear("mlt_color_trc");
         }
+        // The Vulkan preview converts linear light for each window itself.
+        m_consumer->set("color_trc_off",
+                        !qstrcmp(m_consumer->get("mlt_image_format"), "vulkan")
+                            && m_consumer->get("mlt_color_trc"));
         LOG_DEBUG() << "mlt_image_format" << m_consumer->get("mlt_image_format") << "mlt_color_trc"
                     << m_consumer->get("mlt_color_trc") << "color_trc"
                     << m_consumer->get("color_trc");
@@ -652,6 +721,11 @@ bool VideoWidget::imageIsProxy() const
 bool VideoWidget::oldVideoOutput() const
 {
     return m_oldVideoOutput;
+}
+
+bool VideoWidget::vulkanPreview() const
+{
+    return VulkanPreview::active();
 }
 
 void VideoWidget::requestImage()
@@ -1002,7 +1076,10 @@ void VideoWidget::showFrame(Mlt::Frame frame, QByteArray p016Buffer)
     } else if (isVui && !m_savedQmlSource.isEmpty() && source() != m_savedQmlSource) {
         setSource(m_savedQmlSource);
     }
-    pushFrameToSink(m_sharedFrame, std::move(p016Buffer));
+    if (vulkanPreview())
+        VulkanPreview::notifyItems();
+    else
+        pushFrameToSink(m_sharedFrame, std::move(p016Buffer));
     emit frameDisplayed(m_sharedFrame);
     if (m_imageRequested) {
         m_imageRequested = false;
@@ -1068,7 +1145,25 @@ void VideoWidget::setSnapToGrid(bool snap)
 void VideoWidget::on_frame_show(mlt_consumer, VideoWidget *widget, mlt_event_data data)
 {
     auto frame = Mlt::EventData(data).to_frame();
-    if (frame.is_valid() && frame.get_int("rendered")) {
+    // A synchronous consumer marks the frame rendered before the picture is
+    // fetched. Pull it here so a failed fetch is visible before display.
+    if (frame.is_valid() && frame.get_int("rendered") && !frame.get_int("get_image_error")
+        && !frame.get_data("image")) {
+        mlt_image_format format = mlt_image_yuv422;
+        if (const char *name = widget->consumer()->get("mlt_image_format")) {
+            if (name[0])
+                format = mlt_image_format_id(name);
+        }
+        if (format > mlt_image_none && format < mlt_image_invalid) {
+            int width = 0;
+            int height = 0;
+            frame.get_image(format, width, height);
+        }
+    }
+    // get_image_error is the checkerboard substituted for a failed fetch.
+    // Keep the picture already on screen.
+    if (frame.is_valid() && frame.get_int("rendered") && !frame.get_int("get_image_error")) {
+        VulkanPreview::exportShownFrame(frame.get_frame(), widget->consumer()->get("color_trc"));
         int timeout = (widget->consumer()->get_int("real_time") > 0) ? 0 : 1000;
         if (widget->m_frameRenderer) {
             // Old path: dispatch to FrameRenderer thread

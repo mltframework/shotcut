@@ -763,8 +763,8 @@ QMimeData *ElementsDock::buildMimeData(const QString &sourcePath,
 
 void ElementsDock::attachSizeFilter(Mlt::Producer *producer, QSize fixedSize)
 {
-    const char *service = Settings.playerGPU() ? "movit.rect" : "affine";
-    const char *filterName = Settings.playerGPU() ? "movitSizePosition" : "affineSizePosition";
+    const char *service = Settings.isMovit() ? "movit.rect" : "affine";
+    const char *filterName = Settings.isMovit() ? "movitSizePosition" : "affineSizePosition";
     Mlt::Filter f(MLT.profile(), service);
     const int pw = MLT.profile().width();
     const int ph = MLT.profile().height();
@@ -780,7 +780,7 @@ void ElementsDock::attachSizeFilter(Mlt::Producer *producer, QSize fixedSize)
     } else {
         rectStr = QStringLiteral("0 0 %1 %2 1.0").arg(pw).arg(ph);
     }
-    if (Settings.playerGPU()) {
+    if (Settings.isMovit()) {
         f.set("rect", rectStr.toLatin1().constData());
         f.set("fill", 1);
         f.set("distort", 0);

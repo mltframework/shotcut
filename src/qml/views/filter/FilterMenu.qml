@@ -309,7 +309,7 @@ Rectangle {
 
                         MenuItem {
                             text: qsTr('GPU')
-                            visible: settings.playerGPU
+                            visible: settings.isMovit || settings.isVulkan
                             height: visible ? colorMenuItem.height : 0
                             onTriggered: {
                                 vidButton.videoFilterType = 'gpu';

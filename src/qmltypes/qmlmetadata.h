@@ -128,6 +128,7 @@ class QmlMetadata : public QObject
     Q_PROPERTY(QString name READ name WRITE setName NOTIFY changed)
     Q_PROPERTY(QString mlt_service READ mlt_service WRITE set_mlt_service NOTIFY changed)
     Q_PROPERTY(bool needsGPU READ needsGPU WRITE setNeedsGPU NOTIFY changed)
+    Q_PROPERTY(bool isVulkan READ isVulkan WRITE setIsVulkan NOTIFY changed)
     Q_PROPERTY(QString qml READ qmlFileName WRITE setQmlFileName NOTIFY changed)
     Q_PROPERTY(QString vui READ vuiFileName WRITE setVuiFileName NOTIFY changed)
     Q_PROPERTY(QUrl qmlFilePath READ qmlFilePath NOTIFY changed)
@@ -172,6 +173,8 @@ public:
     QString uniqueId() const;
     bool needsGPU() const { return m_needsGPU; }
     void setNeedsGPU(bool);
+    bool isVulkan() const { return m_isVulkan; }
+    void setIsVulkan(bool);
     QString qmlFileName() const { return m_qmlFileName; }
     void setQmlFileName(const QString &);
     QString vuiFileName() const { return m_vuiFileName; }
@@ -222,6 +225,7 @@ private:
     QString m_name;
     QString m_mlt_service;
     bool m_needsGPU;
+    bool m_isVulkan;
     QString m_qmlFileName;
     QString m_vuiFileName;
     QDir m_path;

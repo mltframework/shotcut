@@ -2197,7 +2197,7 @@ void MultitrackModel::fadeIn(int trackIndex, int clipIndex, int duration)
                 && (!info->producer->get("video_index")
                     || info->producer->get_int("video_index") != -1)) {
                 // Get video filter.
-                if (Settings.playerGPU())
+                if (Settings.isMovit())
                     filter.reset(getFilter("fadeInMovit", info->producer));
                 else
                     filter.reset(getFilter("fadeInBrightness", info->producer));
@@ -2205,7 +2205,7 @@ void MultitrackModel::fadeIn(int trackIndex, int clipIndex, int duration)
                 if (duration > 0) {
                     // Add video filter if needed.
                     if (!filter) {
-                        if (Settings.playerGPU()) {
+                        if (Settings.isMovit()) {
                             Mlt::Filter f(MLT.profile(), "movit.opacity");
                             f.set(kShotcutFilterProperty, "fadeInMovit");
                             f.set("alpha", i == bottomVideoTrackMltIndex() ? 1 : -1);
@@ -2228,7 +2228,7 @@ void MultitrackModel::fadeIn(int trackIndex, int clipIndex, int duration)
                     }
 
                     // Adjust video filter.
-                    if (Settings.playerGPU()) {
+                    if (Settings.isMovit()) {
                         // Special handling for animation keyframes on movit.opacity.
                         filter->clear("opacity");
                         filter->anim_set("opacity", 0, 0, 0, mlt_keyframe_smooth_natural);
@@ -2324,7 +2324,7 @@ void MultitrackModel::fadeOut(int trackIndex, int clipIndex, int duration)
                 && (!info->producer->get("video_index")
                     || info->producer->get_int("video_index") != -1)) {
                 // Get video filter.
-                if (Settings.playerGPU())
+                if (Settings.isMovit())
                     filter.reset(getFilter("fadeOutMovit", info->producer));
                 else
                     filter.reset(getFilter("fadeOutBrightness", info->producer));
@@ -2332,7 +2332,7 @@ void MultitrackModel::fadeOut(int trackIndex, int clipIndex, int duration)
                 if (duration > 0) {
                     // Add video filter if needed.
                     if (!filter) {
-                        if (Settings.playerGPU()) {
+                        if (Settings.isMovit()) {
                             Mlt::Filter f(MLT.profile(), "movit.opacity");
                             f.set(kShotcutFilterProperty, "fadeOutMovit");
                             f.set("alpha", i == bottomVideoTrackMltIndex() ? 1 : -1);
@@ -2355,7 +2355,7 @@ void MultitrackModel::fadeOut(int trackIndex, int clipIndex, int duration)
                     }
 
                     // Adjust video filter.
-                    if (Settings.playerGPU()) {
+                    if (Settings.isMovit()) {
                         // Special handling for animation keyframes on movit.opacity.
                         filter->clear("opacity");
                         filter->anim_set("opacity",
@@ -2546,10 +2546,9 @@ int MultitrackModel::addTransition(
             endInsertRows();
 
             // Add transitions
-            Mlt::Transition dissolve(MLT.profile(),
-                                     Settings.playerGPU() ? "movit.luma_mix" : "luma");
+            Mlt::Transition dissolve(MLT.profile(), Mlt::Controller::lumaTransitionService());
             Mlt::Transition crossFade(MLT.profile(), "mix:-2");
-            if (!Settings.playerGPU()) {
+            if (!Settings.isMovit()) {
                 dissolve.set("alpha_over", 1);
                 dissolve.set("fix_background_alpha", 1);
             }
@@ -3029,10 +3028,9 @@ int MultitrackModel::addTransitionByTrimIn(int trackIndex, int clipIndex, int de
             endInsertRows();
 
             // Add transitions.
-            Mlt::Transition dissolve(MLT.profile(),
-                                     Settings.playerGPU() ? "movit.luma_mix" : "luma");
+            Mlt::Transition dissolve(MLT.profile(), Mlt::Controller::lumaTransitionService());
             Mlt::Transition crossFade(MLT.profile(), "mix:-2");
-            if (!Settings.playerGPU()) {
+            if (!Settings.isMovit()) {
                 dissolve.set("alpha_over", 1);
                 dissolve.set("fix_background_alpha", 1);
             }
@@ -3119,10 +3117,9 @@ void MultitrackModel::addTransitionByTrimOut(int trackIndex, int clipIndex, int 
             endInsertRows();
 
             // Add transitions.
-            Mlt::Transition dissolve(MLT.profile(),
-                                     Settings.playerGPU() ? "movit.luma_mix" : "luma");
+            Mlt::Transition dissolve(MLT.profile(), Mlt::Controller::lumaTransitionService());
             Mlt::Transition crossFade(MLT.profile(), "mix:-2");
-            if (!Settings.playerGPU()) {
+            if (!Settings.isMovit()) {
                 dissolve.set("alpha_over", 1);
                 dissolve.set("fix_background_alpha", 1);
             }
@@ -3610,8 +3607,12 @@ void MultitrackModel::adjustServiceFilterDurations(Mlt::Service &service, int du
 bool MultitrackModel::warnIfInvalid(Mlt::Service &service)
 {
     if (!service.is_valid()) {
-        const char *plugin = Settings.playerGPU() ? "Movit overlay" : "qtblend";
-        const char *plugins = Settings.playerGPU() ? "Movit" : "qt";
+        const char *plugin = Settings.isVulkan()
+                                 ? "placebo.blend"
+                                 : (Settings.isMovit() ? "Movit overlay" : "qtblend");
+        const char *plugins = Settings.isVulkan()  ? "libplacebo"
+                              : Settings.isMovit() ? "Movit"
+                                                   : "Qt";
         LongUiTask::cancel();
         QMessageBox::critical(&MAIN,
                               qApp->applicationName(),
@@ -3627,6 +3628,8 @@ bool MultitrackModel::warnIfInvalid(Mlt::Service &service)
 Mlt::Transition *MultitrackModel::getVideoBlendTransition(int trackIndex) const
 {
     auto transition = getTransition("qtblend", trackIndex);
+    if (!transition)
+        transition = getTransition("placebo.blend", trackIndex);
     if (!transition)
         transition = getTransition("movit.overlay", trackIndex);
     if (!transition)
@@ -3731,6 +3734,7 @@ QString MultitrackModel::trackTransitionService()
                 QString transitionService = service->get("mlt_service");
                 if (transitionService == QStringLiteral("qtblend")
                     || transitionService == QStringLiteral("movit.overlay")
+                    || transitionService == QStringLiteral("placebo.blend")
                     || transitionService == QStringLiteral("frei0r.cairoblend")) {
                     return transitionService;
                 }
@@ -3738,7 +3742,9 @@ QString MultitrackModel::trackTransitionService()
             service.reset(service->producer());
         }
     }
-    return Settings.playerGPU() ? QStringLiteral("movit.overlay") : QStringLiteral("qtblend");
+    if (Settings.isVulkan())
+        return QStringLiteral("placebo.blend");
+    return Settings.isMovit() ? QStringLiteral("movit.overlay") : QStringLiteral("qtblend");
 }
 
 void MultitrackModel::adjustTrackFilters()
@@ -3945,7 +3951,7 @@ int MultitrackModel::addVideoTrack()
 
     // Add the composite transition.
     Mlt::Transition composite(MLT.profile(), trackTransitionService().toUtf8().constData());
-    if (composite.is_valid() && !Settings.playerGPU()) {
+    if (composite.is_valid() && !Settings.isMovit()) {
         composite.set("threads", 0);
     }
     if (warnIfInvalid(composite)) {
@@ -4238,7 +4244,7 @@ void MultitrackModel::insertTrack(int trackIndex, TrackType type)
     if (type == VideoTrackType) {
         // Add the composite transition.
         Mlt::Transition composite(MLT.profile(), trackTransitionService().toUtf8().constData());
-        if (composite.is_valid() && !Settings.playerGPU()) {
+        if (composite.is_valid() && !Settings.isMovit()) {
             composite.set("threads", 0);
         }
         if (warnIfInvalid(composite)) {

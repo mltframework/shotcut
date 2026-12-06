@@ -49,15 +49,18 @@ QList<GpuAdapterInfo> enumerateGpuAdapters();
 // the GPU's stable identity rather than persisted from a previous session.
 int gpuAdapterIndexFor(uint vendorId, uint deviceId);
 
-// Choose the hardware video encoder for a given software codec, preferring the encoder
-// family matching the selected GPU vendor (NVIDIA->*_nvenc, AMD->*_amf, Intel->*_qsv)
-// and otherwise falling back to the first type-compatible encoder in hardwareCodecs.
+// Choose the hardware video encoder for a given software codec.
+// When preferVulkan is true and hardwareCodecs contains a type-compatible *_vulkan
+// encoder, that encoder is used. Otherwise the family matching the selected GPU vendor
+// is preferred (NVIDIA->*_nvenc, AMD->*_amf, Intel->*_qsv), falling back to the first
+// type-compatible encoder in hardwareCodecs.
 // When is10bit is true, H.264 hardware encoders are skipped because they do not support
 // 10-bit. Returns an empty string when no compatible hardware encoder is available.
 // This is a pure, platform-independent function so it can be unit tested.
 QString preferredHardwareVcodec(const QStringList &hardwareCodecs,
                                 const QString &softwareVcodec,
                                 uint vendorId,
-                                bool is10bit);
+                                bool is10bit,
+                                bool preferVulkan = false);
 
 #endif // GPUINFO_H

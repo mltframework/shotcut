@@ -72,6 +72,8 @@ static QString addOnKeywords(const AddOnFilterDescriptor &descriptor)
         keywords << QStringLiteral("#yuv");
     if (supportsTenBit)
         keywords << QStringLiteral("#10bit");
+    if (Mlt::Controller::isVulkanFilter(descriptor.service))
+        keywords << QStringLiteral("#gpu");
 
     return keywords.join(QLatin1Char(' '));
 }
@@ -246,6 +248,9 @@ void FilterController::loadAddOnFilterMetadata(Mlt::Properties *mltFilters)
         meta->setProperty("keywords", addOnKeywords(descriptor));
         meta->loadSettings();
         meta->setIsAudio(descriptor.isAudio);
+        if (Mlt::Controller::isVulkanFilter(service)) {
+            meta->setIsVulkan(true);
+        }
 
         QStringList keyframeableProperties;
         QStringList simpleProperties;
@@ -730,6 +735,10 @@ void FilterController::setTrackTransitionService(const QString &service)
         m_metadataModel.setHidden("blendMode", false);
         m_metadataModel.setHidden("movitBlendMode", true);
     } else if (service == QStringLiteral("movit.overlay")) {
+        m_metadataModel.setHidden("qtBlendMode", true);
+        m_metadataModel.setHidden("blendMode", true);
+        m_metadataModel.setHidden("movitBlendMode", false);
+    } else if (service == QStringLiteral("placebo.blend")) {
         m_metadataModel.setHidden("qtBlendMode", true);
         m_metadataModel.setHidden("blendMode", true);
         m_metadataModel.setHidden("movitBlendMode", false);

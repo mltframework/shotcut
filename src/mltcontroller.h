@@ -186,6 +186,9 @@ public:
     bool blockRefresh(bool block);
     void configureHardwareDecoder(bool enable);
     static void setSafeMode();
+    static bool isVulkanFilter(const QString &service);
+    static bool isGpuFilter(const QString &service);
+    static const char *lumaTransitionService();
 
     class RefreshBlocker
     {
@@ -197,7 +200,10 @@ public:
 protected:
     Mlt::Repository *m_repo;
     QScopedPointer<Mlt::Producer> m_producer;
-    QScopedPointer<Mlt::FilteredConsumer> m_consumer;
+    QScopedPointer<Mlt::Consumer> m_consumer;
+    // pause() starts the consumer again on the current producer. A caller that
+    // is about to drop that producer returns false so close() only stops it.
+    virtual bool pauseOnClose() const { return true; }
 
 private:
     Mlt::Profile m_profile;

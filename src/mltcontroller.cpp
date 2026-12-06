@@ -18,6 +18,7 @@
 #include "mltcontroller.h"
 
 #include "Logger.h"
+#include "controllers/addonqmlgenerator.h"
 #include "controllers/filtercontroller.h"
 #include "mainwindow.h"
 #include "proxymanager.h"
@@ -26,6 +27,7 @@
 #include "shotcut_mlt_properties.h"
 #include "util.h"
 #include "videowidget.h"
+#include "vulkanpreview.h"
 #if defined(Q_OS_WIN)
 #include "widgets/d3dvideowidget.h"
 #include "widgets/openglvideowidget.h"
@@ -70,6 +72,18 @@ Controller::Controller()
     }
     m_repo = Mlt::Factory::init();
     m_processingMode = Settings.processingMode();
+    if (Settings.isVulkan()) {
+        // init_gpu() publishes placebo.vulkan only when this is already vulkan.
+        // The player is constructed before readPlayerSettings() would set it, and
+        // a D3D11 GPU created first cannot be shared with the decoder.
+#if defined(USE_VULKAN_DECODE)
+        if (Settings.playerPreviewHardwareDecoder()
+            && !qEnvironmentVariableIsSet("MLT_AVFORMAT_HWACCEL"))
+            ::qputenv("MLT_AVFORMAT_HWACCEL", "vulkan");
+#endif
+        // Allocate GPU and publish it
+        Filter(m_profile, "placebo.render");
+    }
     resetLocale();
     initFiltersClipboard();
     updateAvformatCaching(0);
@@ -81,6 +95,7 @@ Controller &Controller::singleton(QObject *parent)
     if (!instance) {
         qRegisterMetaType<Mlt::Frame>("Mlt::Frame");
         qRegisterMetaType<SharedFrame>("SharedFrame");
+        // LinearVulkan forces playerOldVideoOutput() off so it uses VideoWidget.
         if (Settings.playerOldVideoOutput()) {
 #if defined(Q_OS_WIN)
             if (QSGRendererInterface::Direct3D11 == QQuickWindow::graphicsApi())
@@ -144,7 +159,7 @@ int Controller::open(const QString &url, const QString &urlToSave, bool skipConv
         // MLT xml producer does URL decoding; so if the URL contains % it must be encoded.
         myUrl = QUrl::toPercentEncoding(url).constData();
     }
-    if (Settings.playerGPU() && !profile().is_explicit())
+    if (Settings.isMovit() && !profile().is_explicit())
         // Prevent loading normalizing filters, which might be Movit ones that
         // may not have a proper OpenGL context when requesting a sample frame.
         newProducer = new Mlt::Producer(profile(), "abnormal", myUrl.toUtf8().constData());
@@ -172,7 +187,7 @@ int Controller::open(const QString &url, const QString &urlToSave, bool skipConv
             }
         }
         if (Util::isFpsDifferent(profile().fps(), fps)
-            || (Settings.playerGPU() && !profile().is_explicit())) {
+            || (Settings.isMovit() && !profile().is_explicit())) {
             // Reload with correct FPS or with Movit normalizing filters attached.
             delete newProducer;
             newProducer = new Mlt::Producer(profile(), myUrl.toUtf8().constData());
@@ -213,8 +228,19 @@ bool Controller::openXML(const QString &filename)
 
 void Controller::close()
 {
+    // pauseOnClose() is false while the displayed frame belongs to the
+    // producer about to be dropped. Stopping joins get_image. pause() would
+    // start the consumer again on that producer.
+    const bool holdConsumer = !pauseOnClose();
+    if (holdConsumer && m_consumer && !m_consumer->is_stopped())
+        m_consumer->stop();
     if (m_profile.is_explicit()) {
-        pause();
+        if (holdConsumer && m_consumer && m_consumer->is_stopped()) {
+            if (m_producer && !isPaused())
+                m_producer->set_speed(0);
+        } else {
+            pause();
+        }
     } else if (m_consumer && !m_consumer->is_stopped()) {
         m_consumer->stop();
     }
@@ -992,7 +1018,10 @@ QImage Controller::image(Mlt::Frame *frame, int width, int height)
         }
         mlt_image_format format = mlt_image_rgba;
         const uchar *image = frame->get_image(format, width, height);
-        if (image) {
+        // Conversion from mlt_image_vulkan fails without changing the pointer.
+        // Copying that struct as pixels crashes. A thumbnail is not worth a
+        // GPU download on this thread.
+        if (image && format == mlt_image_rgba) {
             QImage temp(width, height, QImage::Format_ARGB32);
             memcpy(temp.scanLine(0), image, size_t(width * height * 4));
             result = temp.rgbSwapped();
@@ -1048,17 +1077,20 @@ bool Controller::isAudioFilter(const QString &name)
 int Controller::realTime() const
 {
     int realtime = 1;
-    if (!Settings.playerRealtime()) {
-        if (Settings.playerGPU()) {
+#if QT_POINTER_SIZE == 4
+    // Limit to 1 rendering thread on 32-bit process to reduce memory usage.
+    int threadCount = 1;
+#else
+    int threadCount = QThread::idealThreadCount();
+#endif
+    threadCount = threadCount > 2 ? qMin(threadCount - 1, 3) : 1;
+
+    if (Settings.isVulkan()) {
+        realtime = Settings.playerRealtime() ? qMin(threadCount, 2) : -qMin(threadCount, 3);
+    } else if (!Settings.playerRealtime()) {
+        if (Settings.isMovit()) {
             return -1;
         }
-#if QT_POINTER_SIZE == 4
-        // Limit to 1 rendering thread on 32-bit process to reduce memory usage.
-        int threadCount = 1;
-#else
-        int threadCount = QThread::idealThreadCount();
-#endif
-        threadCount = threadCount > 2 ? qMin(threadCount - 1, 4) : 1;
         realtime = -threadCount;
     }
     return realtime;
@@ -1162,12 +1194,30 @@ QUuid Controller::ensureHasUuid(Mlt::Properties &properties) const
     return newUid;
 }
 
+bool Controller::isVulkanFilter(const QString &service)
+{
+    return AddOnQmlGenerator::isVulkanService(service);
+}
+
+bool Controller::isGpuFilter(const QString &service)
+{
+    return service.startsWith(QLatin1String("movit.")) || service.startsWith(QLatin1String("glsl."))
+           || isVulkanFilter(service);
+}
+
+const char *Controller::lumaTransitionService()
+{
+    if (Settings.isVulkan())
+        return "placebo.luma_mix";
+    return Settings.isMovit() ? "movit.luma_mix" : "luma";
+}
+
 static int indexOfFirstNonGpu(Producer &toProducer)
 {
     for (int i = 0; i < toProducer.filter_count(); i++) {
         QScopedPointer<Mlt::Filter> filter(toProducer.filter(i));
         if (Util::isUserFilter(filter.data()) && filter->get("mlt_service")) {
-            if (!QString::fromLatin1(filter->get("mlt_service")).startsWith("movit."))
+            if (!Controller::isGpuFilter(QString::fromLatin1(filter->get("mlt_service"))))
                 return i;
         }
     }
@@ -1175,7 +1225,7 @@ static int indexOfFirstNonGpu(Producer &toProducer)
     for (int i = 0; i < toChain.link_count(); i++) {
         QScopedPointer<Mlt::Link> link(toChain.link(i));
         if (Util::isUserLink(link.data()) && link->get("mlt_service")) {
-            if (!QString::fromLatin1(link->get("mlt_service")).startsWith("movit."))
+            if (!Controller::isGpuFilter(QString::fromLatin1(link->get("mlt_service"))))
                 return i;
         }
     }
@@ -1906,20 +1956,16 @@ void Controller::configureHardwareDecoder(bool enable)
         if (!qEnvironmentVariableIsSet(var)) {
 #if defined(Q_OS_MAC)
             qputenv(var, "videotoolbox");
-#elif defined(USE_VULKAN)
-            qputenv(var, "vulkan");
 #elif defined(Q_OS_WIN)
-            qputenv(var, "d3d11va");
+#if defined(USE_VULKAN_DECODE)
+            if (Settings.isVulkan())
+                qputenv(var, "vulkan");
+            else
+#endif
+                qputenv(var, "d3d11va");
 #elif defined(Q_OS_LINUX)
             qputenv(var, "vaapi");
 #endif
-        }
-        var = "MLT_AVFORMAT_HWACCEL_PPS";
-        if (Settings.playerPreviewScale() == 0) {
-            if (!qEnvironmentVariableIsSet(var))
-                qputenv(var, "124416000"); // 1080p60
-        } else {
-            qunsetenv(var);
         }
     } else {
         qunsetenv("MLT_AVFORMAT_HWACCEL");

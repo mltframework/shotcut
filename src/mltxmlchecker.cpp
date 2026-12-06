@@ -501,7 +501,7 @@ void MltXmlChecker::checkGpuEffects(const QString &mlt_service)
     // Check for GPU effects.
     if (!MLT.isAudioFilter(mlt_service))
         m_hasEffects = true;
-    if (mlt_service.startsWith("movit.") || mlt_service.startsWith("glsl."))
+    if (MLT.isGpuFilter(mlt_service))
         m_needsGPU = true;
 }
 
@@ -531,7 +531,9 @@ void MltXmlChecker::checkUnlinkedFile(const QString &mlt_service)
     // not the color producer
     if (!mlt_service.isEmpty() && mlt_service != "color" && mlt_service != "colour")
         // not a builtin luma wipe file
-        if ((mlt_service != "luma" && mlt_service != "movit.luma_mix") || !fileName.startsWith('%'))
+        if ((mlt_service != "luma" && mlt_service != "movit.luma_mix"
+             && mlt_service != "placebo.luma_mix")
+            || !fileName.startsWith('%'))
             // not a Stabilize filter without Analyze results
             if (fileName != "vidstab.trf")
                 // not the generic <producer> resource
@@ -654,7 +656,7 @@ void MltXmlChecker::replaceMovitServices(QString &mlt_service, QVector<MltProper
 {
     auto new_mlt_service = mlt_service;
     QString newFilterName;
-    if (Settings.playerGPU()) {
+    if (Settings.isMovit()) {
         // Only convert the transitions (including track blenders).
         // CPU filters still work in GPU mode, and the user can chooose to replace them.
         if (mlt_service == "luma") {

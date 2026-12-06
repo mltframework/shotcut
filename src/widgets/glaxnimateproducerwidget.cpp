@@ -621,7 +621,7 @@ void GlaxnimateIpcServer::launch(const Mlt::Producer &producer,
 {
     parent.reset(new ParentResources);
 
-    if (Settings.playerGPU()) {
+    if (Settings.isMovit()) {
         parent->m_producer = producer;
         connect(qobject_cast<Mlt::VideoWidget *>(MLT.videoWidget()),
                 &Mlt::VideoWidget::frameDisplayed,

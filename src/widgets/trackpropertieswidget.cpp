@@ -31,6 +31,7 @@
 
 static const char *BLEND_PROPERTY_CAIROBLEND = "1";
 static const char *BLEND_PROPERTY_QTBLEND = "compositing";
+static const char *BLEND_PROPERTY_PLACEBO = "mode";
 static const char *MIX_PROPERTY_DUCK_ATTENUATION = "duck_attenuation";
 static const char *MIX_PROPERTY_DUCK_FADE_IN = "duck_fade_in";
 static const char *MIX_PROPERTY_DUCK_FADE_OUT = "duck_fade_out";
@@ -78,9 +79,8 @@ TrackPropertiesWidget::TrackPropertiesWidget(Mlt::Producer &track,
     }
 
     if (showBlend) {
-        QScopedPointer<Mlt::Transition> transition(getTransition("qtblend"));
-        if (!transition)
-            transition.reset(getTransition("movit.overlay"));
+        const char *blendProperty = BLEND_PROPERTY_QTBLEND;
+        QScopedPointer<Mlt::Transition> transition(getBlendTransition(&blendProperty));
         if (transition && transition->is_valid()) {
             ui->blendModeCombo->blockSignals(true);
             ui->blendModeCombo->addItem(tr("Source Over"), "0");
@@ -125,7 +125,7 @@ TrackPropertiesWidget::TrackPropertiesWidget(Mlt::Producer &track,
             ui->blendModeLabel->show();
             ui->blendModeCombo->show();
 
-            QString blendMode = transition->get(BLEND_PROPERTY_QTBLEND);
+            QString blendMode = transition->get(blendProperty);
             if (transition->get_int("disable"))
                 blendMode = QString();
             else if (blendMode.isEmpty()) // A newly added track does not set its mode property.
@@ -286,15 +286,11 @@ void TrackPropertiesWidget::on_blendModeCombo_currentIndexChanged(int index)
             connect(command, SIGNAL(modeChanged(QString &)), SLOT(onModeChanged(QString &)));
             MAIN.undoStack()->push(command);
         } else {
-            transition.reset(getTransition("qtblend"));
-            if (!transition)
-                transition.reset(getTransition("movit.overlay"));
+            const char *blendProperty = BLEND_PROPERTY_QTBLEND;
+            transition.reset(getBlendTransition(&blendProperty));
             if (transition && transition->is_valid()) {
-                Timeline::ChangeBlendModeCommand *command
-                    = new Timeline::ChangeBlendModeCommand(*transition,
-                                                           BLEND_PROPERTY_QTBLEND,
-                                                           ui->blendModeCombo->itemData(index)
-                                                               .toString());
+                Timeline::ChangeBlendModeCommand *command = new Timeline::ChangeBlendModeCommand(
+                    *transition, blendProperty, ui->blendModeCombo->itemData(index).toString());
                 connect(command, SIGNAL(modeChanged(QString &)), SLOT(onModeChanged(QString &)));
                 MAIN.undoStack()->push(command);
             }
@@ -434,4 +430,18 @@ void TrackPropertiesWidget::onDuckFadeOutChanged(double value)
     ui->duckFadeOutSpinBox->blockSignals(true);
     ui->duckFadeOutSpinBox->setValue(value);
     ui->duckFadeOutSpinBox->blockSignals(false);
+}
+
+Mlt::Transition *TrackPropertiesWidget::getBlendTransition(const char **blendProperty)
+{
+    if (blendProperty)
+        *blendProperty = BLEND_PROPERTY_QTBLEND;
+    if (auto *transition = getTransition("qtblend"))
+        return transition;
+    if (auto *transition = getTransition("placebo.blend")) {
+        if (blendProperty)
+            *blendProperty = BLEND_PROPERTY_PLACEBO;
+        return transition;
+    }
+    return getTransition("movit.overlay");
 }
