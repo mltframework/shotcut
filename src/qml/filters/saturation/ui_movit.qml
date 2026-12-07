@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2013-2022 Meltytech, LLC
+ * Copyright (c) 2013-2026 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -20,7 +20,8 @@ import QtQuick.Layouts
 import Shotcut.Controls as Shotcut
 
 Item {
-    property string saturationParameter: 'saturation'
+    property string _prefix: filter.get('mlt_service') === 'placebo.movit.saturation' ? 'param.' : ''
+    property string saturationParameter: _prefix + 'saturation'
     property bool blockUpdate: true
     property double startValue: 1
     property double middleValue: 1
@@ -118,7 +119,9 @@ Item {
         }
 
         Label {
+            id: levelLabel
             text: qsTr('Level')
+            Layout.alignment: Qt.AlignRight
         }
 
         Shotcut.SliderSpinner {
@@ -127,7 +130,13 @@ Item {
             minimumValue: 0
             maximumValue: 300
             suffix: ' %'
-            onValueChanged: updateFilter(getPosition())
+            onValueChanged: {
+                if (blockUpdate)
+                    return;
+                filter.startUndoParameterCommand(levelLabel.text);
+                updateFilter(getPosition());
+                filter.endUndoCommand();
+            }
         }
 
         Shotcut.UndoButton {
@@ -138,6 +147,7 @@ Item {
             id: keyframesButton
 
             onToggled: {
+                filter.startUndoParameterCommand(levelLabel.text);
                 var value = slider.value / 100;
                 if (checked) {
                     blockUpdate = true;
@@ -148,6 +158,7 @@ Item {
                     filter.resetProperty(saturationParameter);
                     filter.set(saturationParameter, value);
                 }
+                filter.endUndoCommand();
             }
         }
 
