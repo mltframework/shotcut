@@ -29,6 +29,7 @@
 #include <Mlt.h>
 #include <QUndoStack>
 
+#include <cmath>
 #include <memory>
 
 namespace Shotcut {
@@ -37,7 +38,8 @@ namespace Api {
 ApiPlaylist::ApiPlaylist(QObject *parent)
     : ApiObject(parent)
 {
-    auto m = model();
+    auto dock = MAIN.playlistDock();
+    auto m = dock->model();
     connect(m, &PlaylistModel::created, this, &ApiPlaylist::changed);
     connect(m, &PlaylistModel::cleared, this, &ApiPlaylist::changed);
     connect(m, &PlaylistModel::closed, this, &ApiPlaylist::changed);
@@ -47,6 +49,7 @@ ApiPlaylist::ApiPlaylist(QObject *parent)
     connect(m, &QAbstractItemModel::rowsRemoved, this, &ApiPlaylist::changed);
     connect(m, &QAbstractItemModel::rowsMoved, this, &ApiPlaylist::changed);
     connect(m, &QAbstractItemModel::modelReset, this, &ApiPlaylist::changed);
+    connect(dock, &PlaylistDock::selectionChanged, this, &ApiPlaylist::selectionChanged);
 }
 
 PlaylistModel *ApiPlaylist::model() const
@@ -60,8 +63,12 @@ int ApiPlaylist::count() const
     return playlist && playlist->is_valid() ? playlist->count() : 0;
 }
 
-QVariantList ApiPlaylist::items() const
+QVariantList ApiPlaylist::items(const QVariantMap &options) const
 {
+    if (!checkOptions("items", options))
+        return {};
+    if (options.value("selectedOnly", false).toBool())
+        return selection();
     QVariantList result;
     const int n = count();
     for (int i = 0; i < n; ++i)
@@ -74,6 +81,39 @@ QVariant ApiPlaylist::item(int index) const
     if (index < 0 || index >= count())
         return fail(ErrorCode::NotFound, tr("Playlist item %1 does not exist.").arg(index));
     return itemSnapshot(index);
+}
+
+QVariantList ApiPlaylist::selection() const
+{
+    QVariantList result;
+    for (const int index : MAIN.playlistDock()->selection()) {
+        if (index >= 0 && index < count())
+            result.append(itemSnapshot(index));
+    }
+    return result;
+}
+
+QVariant ApiPlaylist::setSelection(const QVariantList &indexes)
+{
+    QList<int> sourceIndexes;
+    for (const auto &value : indexes) {
+        bool ok = false;
+        const double number = value.toDouble(&ok);
+        if (!ok || !std::isfinite(number) || std::trunc(number) != number) {
+            return fail(ErrorCode::InvalidArgument,
+                        tr("Playlist selection indexes must be integers."));
+        }
+        if (number < 0 || number >= count())
+            return fail(ErrorCode::NotFound, tr("Playlist item %1 does not exist.").arg(number));
+        const int index = qRound(number);
+        if (!sourceIndexes.contains(index))
+            sourceIndexes.append(index);
+    }
+    if (!MAIN.playlistDock()->setSelection(sourceIndexes)) {
+        return fail(ErrorCode::Unavailable,
+                    tr("A requested playlist item is hidden by the current bin or search."));
+    }
+    return selection();
 }
 
 QVariant ApiPlaylist::addItem(const QVariantMap &options)
