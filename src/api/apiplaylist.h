@@ -20,10 +20,17 @@
 
 #include "api/apiobject.h"
 
+#include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
 
+#include <memory>
+
 class PlaylistModel;
+
+namespace Mlt {
+class Producer;
+}
 
 namespace Shotcut {
 namespace Api {
@@ -40,18 +47,26 @@ public:
 
     int count() const;
 
-    Q_CLASSINFO("mcp.items", "read")
-    Q_CLASSINFO("doc.items",
+    Q_CLASSINFO("mcp.clips", "read")
+    Q_CLASSINFO("doc.clips",
                 "Lists playlist items with index, name, resource, media type, bin, in, out, "
                 "and duration in frames.")
-    Q_CLASSINFO("arg.items.selectedOnly",
+    Q_CLASSINFO("arg.clips.selectedOnly",
                 "boolean|Restrict to currently selected items. Defaults to false.")
-    Q_INVOKABLE QVariantList items(const QVariantMap &options = {}) const;
+    Q_INVOKABLE QVariantList clips(const QVariantMap &options = {}) const;
 
-    Q_CLASSINFO("mcp.item", "read")
-    Q_CLASSINFO("doc.item", "Returns one playlist item.")
-    Q_CLASSINFO("arg.item.index", "Playlist index, starting at 0.")
-    Q_INVOKABLE QVariant item(int index) const;
+    Q_CLASSINFO("mcp.clipIds", "read")
+    Q_CLASSINFO("doc.clipIds",
+                "Returns playlist clip IDs in complete playlist order. With selectedOnly, only "
+                "currently selected clips are returned.")
+    Q_CLASSINFO("arg.clipIds.selectedOnly",
+                "boolean|Only currently selected clips. Defaults to false.")
+    Q_INVOKABLE QStringList clipIds(const QVariantMap &options = {}) const;
+
+    Q_CLASSINFO("mcp.clip", "read")
+    Q_CLASSINFO("doc.clip", "Returns one playlist clip by ID.")
+    Q_CLASSINFO("arg.clip.clipId", "Clip id.")
+    Q_INVOKABLE QVariant clip(const QString &clipId) const;
 
     Q_CLASSINFO("mcp.selection", "read")
     Q_CLASSINFO("doc.selection", "Lists the items selected in the playlist.")
@@ -62,44 +77,59 @@ public:
                 "Selects playlist items, replacing the selection, and returns the new selection. "
                 "An empty list clears it. Items hidden by the current bin or search cannot be "
                 "selected.")
-    Q_CLASSINFO("arg.setSelection.indexes", "array|Complete-playlist indexes, starting at 0.")
-    Q_INVOKABLE QVariant setSelection(const QVariantList &indexes);
+    Q_CLASSINFO("arg.setSelection.clipIds", "Clip ids.")
+    Q_INVOKABLE QVariant setSelection(const QStringList &clipIds);
 
-    Q_CLASSINFO("mcp.addItem", "edit")
-    Q_CLASSINFO("doc.addItem",
+    Q_CLASSINFO("mcp.addClip", "edit")
+    Q_CLASSINFO("doc.addClip",
                 "Adds a local media file or MLT virtual clip to the playlist and returns the "
                 "item. Defaults to appending the full clip (images use Shotcut's default "
                 "duration). Does not open the file in the player or change timeline clips. "
                 "Proxy generation follows Shotcut settings and is not undone.")
-    Q_CLASSINFO("arg.addItem.resource", "string!|Local file path; not a directory or live source.")
-    Q_CLASSINFO("arg.addItem.index", "integer|Insert before this index; defaults to count.")
-    Q_CLASSINFO("arg.addItem.in", "integer|Inclusive source in frame; defaults to the file's in.")
-    Q_CLASSINFO("arg.addItem.out", "integer|Inclusive source out frame; defaults to the file's out.")
-    Q_INVOKABLE QVariant addItem(const QVariantMap &options);
+    Q_CLASSINFO("arg.addClip.resource", "string!|Local file path; not a directory or live source.")
+    Q_CLASSINFO("arg.addClip.index", "integer|Insert before this index; defaults to count.")
+    Q_CLASSINFO("arg.addClip.in", "integer|Inclusive source in frame; defaults to the file's in.")
+    Q_CLASSINFO("arg.addClip.out", "integer|Inclusive source out frame; defaults to the file's out.")
+    Q_INVOKABLE QVariant addClip(const QVariantMap &options);
 
-    Q_CLASSINFO("mcp.removeItem", "edit")
-    Q_CLASSINFO("doc.removeItem",
+    Q_CLASSINFO("mcp.removeClip", "edit")
+    Q_CLASSINFO("doc.removeClip",
                 "Removes a playlist item and returns what it was. Does not remove timeline "
                 "clips or delete media files. Later playlist indexes shift down.")
-    Q_CLASSINFO("arg.removeItem.index", "Playlist index.")
-    Q_INVOKABLE QVariant removeItem(int index);
+    Q_CLASSINFO("arg.removeClip.clipId", "Clip id.")
+    Q_INVOKABLE QVariant removeClip(const QString &clipId);
 
-    Q_CLASSINFO("mcp.moveItem", "edit")
-    Q_CLASSINFO("doc.moveItem",
+    Q_CLASSINFO("mcp.moveClip", "edit")
+    Q_CLASSINFO("doc.moveClip",
                 "Reorders a playlist item and returns it at its new index. Both indexes refer "
                 "to the complete playlist, not the currently displayed bin.")
-    Q_CLASSINFO("arg.moveItem.index", "Current playlist index.")
-    Q_CLASSINFO("arg.moveItem.toIndex", "Final playlist index, between 0 and count minus 1.")
-    Q_INVOKABLE QVariant moveItem(int index, int toIndex);
+    Q_CLASSINFO("arg.moveClip.clipId", "Clip id.")
+    Q_CLASSINFO("arg.moveClip.toIndex", "Final playlist index, between 0 and count minus 1.")
+    Q_INVOKABLE QVariant moveClip(const QString &clipId, int toIndex);
 
-    Q_CLASSINFO("mcp.trimItem", "edit")
-    Q_CLASSINFO("doc.trimItem",
+    Q_CLASSINFO("mcp.trimClip", "edit")
+    Q_CLASSINFO("doc.trimClip",
                 "Sets inclusive source in/out frames on a playlist item and returns it. "
                 "Omitted ends stay unchanged. Does not trim timeline instances.")
-    Q_CLASSINFO("arg.trimItem.index", "Playlist index.")
-    Q_CLASSINFO("arg.trimItem.in", "integer|New inclusive source in frame.")
-    Q_CLASSINFO("arg.trimItem.out", "integer|New inclusive source out frame.")
-    Q_INVOKABLE QVariant trimItem(int index, const QVariantMap &options);
+    Q_CLASSINFO("arg.trimClip.clipId", "Clip id.")
+    Q_CLASSINFO("arg.trimClip.in", "integer|New inclusive source in frame.")
+    Q_CLASSINFO("arg.trimClip.out", "integer|New inclusive source out frame.")
+    Q_INVOKABLE QVariant trimClip(const QString &clipId, const QVariantMap &options);
+
+    Q_CLASSINFO("mcp.properties", "read")
+    Q_CLASSINFO("doc.properties",
+                "Lists scalar producer properties currently present on a playlist clip.")
+    Q_CLASSINFO("arg.properties.clipId", "Clip id.")
+    Q_INVOKABLE QVariant properties(const QString &clipId) const;
+
+    Q_CLASSINFO("mcp.updateClip", "edit")
+    Q_CLASSINFO("doc.updateClip",
+                "Changes existing scalar producer properties or clip speed and returns the clip. "
+                "A direct property must already exist; absent properties are rejected.")
+    Q_CLASSINFO("arg.updateClip.clipId", "Clip id.")
+    Q_CLASSINFO("arg.updateClip.properties", "object|Existing producer properties to set.")
+    Q_CLASSINFO("arg.updateClip.speed", "number|Playback speed, between 0.0025 and 50.")
+    Q_INVOKABLE QVariant updateClip(const QString &clipId, const QVariantMap &options);
 
 signals:
     void changed();
@@ -107,7 +137,11 @@ signals:
 
 private:
     PlaylistModel *model() const;
-    QVariantMap itemSnapshot(int index) const;
+    QVariantMap clipSnapshot(int index) const;
+    int findClipIndex(const QString &clipId) const;
+    std::unique_ptr<Mlt::Producer> updatedProducer(const QString &clipId,
+                                                   const QVariantMap &options,
+                                                   int *index) const;
 };
 
 } // namespace Api

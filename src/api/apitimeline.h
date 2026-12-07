@@ -101,11 +101,11 @@ public:
                 "boolean|Only currently selected clips. Defaults to false.")
     Q_INVOKABLE QStringList clipIds(const QVariantMap &options = {}) const;
 
-    Q_CLASSINFO("mcp.clip", "read")
-    Q_CLASSINFO("doc.clip", "Returns the clip at a track and clip index.")
-    Q_CLASSINFO("arg.clip.trackIndex", "Track index.")
-    Q_CLASSINFO("arg.clip.clipIndex", "Clip index within the track, counting blank gaps.")
-    Q_INVOKABLE QVariant clip(int trackIndex, int clipIndex) const;
+    Q_CLASSINFO("mcp.clipAtIndex", "read")
+    Q_CLASSINFO("doc.clipAtIndex", "Returns the clip at a track and clip index.")
+    Q_CLASSINFO("arg.clipAtIndex.trackIndex", "Track index.")
+    Q_CLASSINFO("arg.clipAtIndex.clipIndex", "Clip index within the track, counting blank gaps.")
+    Q_INVOKABLE QVariant clipAtIndex(int trackIndex, int clipIndex) const;
 
     Q_CLASSINFO("mcp.clipAt", "read")
     Q_CLASSINFO("doc.clipAt",
@@ -115,10 +115,16 @@ public:
     Q_CLASSINFO("arg.clipAt.position", "Timeline frame.")
     Q_INVOKABLE QVariant clipAt(int trackIndex, int position) const;
 
-    Q_CLASSINFO("mcp.findClip", "read")
-    Q_CLASSINFO("doc.findClip", "Finds a timeline clip by id and returns its current location.")
-    Q_CLASSINFO("arg.findClip.id", "Clip id from a previous clip result.")
-    Q_INVOKABLE QVariant findClip(const QString &id) const;
+    Q_CLASSINFO("mcp.clip", "read")
+    Q_CLASSINFO("doc.clip", "Finds a timeline clip by id and returns its current location.")
+    Q_CLASSINFO("arg.clip.clipId", "Clip id from a previous clip result.")
+    Q_INVOKABLE QVariant clip(const QString &clipId) const;
+
+    Q_CLASSINFO("mcp.properties", "read")
+    Q_CLASSINFO("doc.properties",
+                "Lists scalar producer properties currently present on a timeline clip.")
+    Q_CLASSINFO("arg.properties.clipId", "Clip id.")
+    Q_INVOKABLE QVariant properties(const QString &clipId) const;
 
     Q_CLASSINFO("mcp.selection", "read")
     Q_CLASSINFO("doc.selection", "Lists the clips selected in the timeline.")
@@ -127,13 +133,13 @@ public:
     Q_CLASSINFO("mcp.appendClip", "edit")
     Q_CLASSINFO("doc.appendClip",
                 "Appends a new independent clip to the end of the specified track and returns "
-                "its snapshot. Give exactly one local resource or playlistIndex. Playlist "
+                "its snapshot. Give exactly one local resource or playlistClipId. Playlist "
                 "sources retain their filters and source range unless in/out overrides it. "
                 "Does not select or seek the clip, alter the playlist, or shift other tracks "
-                "or markers. Import/proxy settings match playlist.addItem.")
+                "or markers. Import/proxy settings match playlist.addClip.")
     Q_CLASSINFO("arg.appendClip.trackIndex", "integer!|Destination track index; must be unlocked.")
     Q_CLASSINFO("arg.appendClip.resource", "string|Local media file or MLT virtual clip.")
-    Q_CLASSINFO("arg.appendClip.playlistIndex", "integer|Source index in the complete playlist.")
+    Q_CLASSINFO("arg.appendClip.playlistClipId", "string|Source playlist clip id.")
     Q_CLASSINFO("arg.appendClip.in", "integer|Inclusive source in frame; defaults to source in.")
     Q_CLASSINFO("arg.appendClip.out", "integer|Inclusive source out frame; defaults to source out.")
     Q_INVOKABLE QVariant appendClip(const QVariantMap &options);
@@ -143,14 +149,14 @@ public:
                 "Inserts a new independent clip at a timeline frame and returns its snapshot. "
                 "Splits destination footage if needed and shifts later footage on that track. "
                 "Positions beyond the track end create a gap. Give exactly one local resource "
-                "or playlistIndex, with optional inclusive source in/out. Other tracks and "
+                "or playlistClipId, with optional inclusive source in/out. Other tracks and "
                 "markers stay put unless explicitly rippled; locked other tracks are skipped. "
                 "Edits that split transitions or clips joined to them are unavailable. "
-                "Does not select or seek. Import/proxy settings match playlist.addItem.")
+                "Does not select or seek. Import/proxy settings match playlist.addClip.")
     Q_CLASSINFO("arg.insertClip.trackIndex", "integer!|Destination track index; must be unlocked.")
     Q_CLASSINFO("arg.insertClip.position", "integer!|Nonnegative timeline frame for the new start.")
     Q_CLASSINFO("arg.insertClip.resource", "string|Local media file or MLT virtual clip.")
-    Q_CLASSINFO("arg.insertClip.playlistIndex", "integer|Source index in the complete playlist.")
+    Q_CLASSINFO("arg.insertClip.playlistClipId", "string|Source playlist clip id.")
     Q_CLASSINFO("arg.insertClip.in", "integer|Inclusive source in frame; defaults to source in.")
     Q_CLASSINFO("arg.insertClip.out", "integer|Inclusive source out frame; defaults to source out.")
     Q_CLASSINFO("arg.insertClip.rippleAllTracks",
@@ -164,16 +170,16 @@ public:
                 "Overwrites a timeline range with a new independent clip and returns its "
                 "snapshot. Later footage outside the range stays at its original time. "
                 "May split or remove destination clips, extend the track, or create a gap "
-                "beyond its end. Give exactly one local resource or playlistIndex, with optional "
+                "beyond its end. Give exactly one local resource or playlistClipId, with optional "
                 "inclusive source in/out. Overwriting transitions or clips joined to them is "
                 "unavailable. Other tracks and markers stay put; does not select or seek. "
-                "Import/proxy settings match playlist.addItem.")
+                "Import/proxy settings match playlist.addClip.")
     Q_CLASSINFO("arg.overwriteClip.trackIndex",
                 "integer!|Destination track index; must be unlocked.")
     Q_CLASSINFO("arg.overwriteClip.position",
                 "integer!|Nonnegative timeline frame for the new start.")
     Q_CLASSINFO("arg.overwriteClip.resource", "string|Local media file or MLT virtual clip.")
-    Q_CLASSINFO("arg.overwriteClip.playlistIndex", "integer|Source index in the complete playlist.")
+    Q_CLASSINFO("arg.overwriteClip.playlistClipId", "string|Source playlist clip id.")
     Q_CLASSINFO("arg.overwriteClip.in", "integer|Inclusive source in frame; defaults to source in.")
     Q_CLASSINFO("arg.overwriteClip.out",
                 "integer|Inclusive source out frame; defaults to source out.")
@@ -226,10 +232,19 @@ public:
     Q_INVOKABLE QVariant trimClip(const QString &clipId, const QVariantMap &options);
 
     Q_CLASSINFO("mcp.updateClip", "edit")
-    Q_CLASSINFO("doc.updateClip", "Changes clip settings and returns the clip.")
+    Q_CLASSINFO("doc.updateClip",
+                "Changes clip settings, existing scalar producer properties, or speed and returns "
+                "the clip. A direct property must already exist; absent properties are rejected. "
+                "Timeline ripple is disabled unless explicitly requested.")
     Q_CLASSINFO("arg.updateClip.clipId", "Clip id.")
     Q_CLASSINFO("arg.updateClip.fadeIn", "integer|Fade in length in frames; 0 removes it.")
     Q_CLASSINFO("arg.updateClip.fadeOut", "integer|Fade out length in frames; 0 removes it.")
+    Q_CLASSINFO("arg.updateClip.properties", "object|Existing producer properties to set.")
+    Q_CLASSINFO("arg.updateClip.speed", "number|Playback speed, between 0.0025 and 50.")
+    Q_CLASSINFO("arg.updateClip.ripple",
+                "boolean|Shift later clips for duration changes. Defaults to false.")
+    Q_CLASSINFO("arg.updateClip.rippleAllTracks",
+                "boolean|Ripple other unlocked tracks; requires ripple=true.")
     Q_INVOKABLE QVariant updateClip(const QString &clipId, const QVariantMap &options);
 
     Q_CLASSINFO("mcp.addTrack", "edit")

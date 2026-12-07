@@ -28,8 +28,8 @@
 
 #include <Mlt.h>
 #include <QUndoStack>
+#include <QUuid>
 
-#include <cmath>
 #include <memory>
 
 namespace Shotcut {
@@ -63,24 +63,37 @@ int ApiPlaylist::count() const
     return playlist && playlist->is_valid() ? playlist->count() : 0;
 }
 
-QVariantList ApiPlaylist::items(const QVariantMap &options) const
+QVariantList ApiPlaylist::clips(const QVariantMap &options) const
 {
-    if (!checkOptions("items", options))
+    if (!checkOptions("clips", options))
         return {};
     if (options.value("selectedOnly", false).toBool())
         return selection();
     QVariantList result;
     const int n = count();
     for (int i = 0; i < n; ++i)
-        result.append(itemSnapshot(i));
+        result.append(clipSnapshot(i));
     return result;
 }
 
-QVariant ApiPlaylist::item(int index) const
+QStringList ApiPlaylist::clipIds(const QVariantMap &options) const
 {
-    if (index < 0 || index >= count())
-        return fail(ErrorCode::NotFound, tr("Playlist item %1 does not exist.").arg(index));
-    return itemSnapshot(index);
+    QStringList result;
+    if (!checkOptions("clipIds", options))
+        return result;
+    const bool selectedOnly = options.value("selectedOnly", false).toBool();
+    const auto snapshots = selectedOnly ? selection() : clips();
+    for (const auto &snapshot : snapshots)
+        result.append(snapshot.toMap().value("id").toString());
+    return result;
+}
+
+QVariant ApiPlaylist::clip(const QString &clipId) const
+{
+    const int index = findClipIndex(clipId);
+    if (index < 0)
+        return QVariant();
+    return clipSnapshot(index);
 }
 
 QVariantList ApiPlaylist::selection() const
@@ -88,24 +101,18 @@ QVariantList ApiPlaylist::selection() const
     QVariantList result;
     for (const int index : MAIN.playlistDock()->selection()) {
         if (index >= 0 && index < count())
-            result.append(itemSnapshot(index));
+            result.append(clipSnapshot(index));
     }
     return result;
 }
 
-QVariant ApiPlaylist::setSelection(const QVariantList &indexes)
+QVariant ApiPlaylist::setSelection(const QStringList &clipIds)
 {
     QList<int> sourceIndexes;
-    for (const auto &value : indexes) {
-        bool ok = false;
-        const double number = value.toDouble(&ok);
-        if (!ok || !std::isfinite(number) || std::trunc(number) != number) {
-            return fail(ErrorCode::InvalidArgument,
-                        tr("Playlist selection indexes must be integers."));
-        }
-        if (number < 0 || number >= count())
-            return fail(ErrorCode::NotFound, tr("Playlist item %1 does not exist.").arg(number));
-        const int index = qRound(number);
+    for (const auto &clipId : clipIds) {
+        const int index = findClipIndex(clipId);
+        if (index < 0)
+            return QVariant();
         if (!sourceIndexes.contains(index))
             sourceIndexes.append(index);
     }
@@ -116,10 +123,10 @@ QVariant ApiPlaylist::setSelection(const QVariantList &indexes)
     return selection();
 }
 
-QVariant ApiPlaylist::addItem(const QVariantMap &options)
+QVariant ApiPlaylist::addClip(const QVariantMap &options)
 {
     ApiCallGuard callGuard;
-    if (!checkOptions("addItem", options))
+    if (!checkOptions("addClip", options))
         return QVariant();
     const int index = options.value("index", count()).toInt();
     if (index < 0 || index > count())
@@ -138,7 +145,7 @@ QVariant ApiPlaylist::addItem(const QVariantMap &options)
     else
         MAIN.undoStack()->push(
             new Playlist::InsertCommand(*model(), MLT.XML(producer.get()), index));
-    const auto added = itemSnapshot(index);
+    const auto added = clipSnapshot(index);
     if (count() != before + 1 || added.value("in").toInt() != in
         || added.value("out").toInt() != out) {
         const QString error = tr(
@@ -149,22 +156,24 @@ QVariant ApiPlaylist::addItem(const QVariantMap &options)
     return added;
 }
 
-QVariant ApiPlaylist::removeItem(int index)
+QVariant ApiPlaylist::removeClip(const QString &clipId)
 {
     ApiCallGuard callGuard;
-    if (index < 0 || index >= count())
-        return fail(ErrorCode::NotFound, tr("Playlist item %1 does not exist.").arg(index));
-    const auto removed = itemSnapshot(index);
+    const int index = findClipIndex(clipId);
+    if (index < 0)
+        return QVariant();
+    const auto removed = clipSnapshot(index);
     Transaction::singleton().touch();
     MAIN.undoStack()->push(new Playlist::RemoveCommand(*model(), index));
     return removed;
 }
 
-QVariant ApiPlaylist::moveItem(int index, int toIndex)
+QVariant ApiPlaylist::moveClip(const QString &clipId, int toIndex)
 {
     ApiCallGuard callGuard;
-    if (index < 0 || index >= count())
-        return fail(ErrorCode::NotFound, tr("Playlist item %1 does not exist.").arg(index));
+    const int index = findClipIndex(clipId);
+    if (index < 0)
+        return QVariant();
     if (toIndex < 0 || toIndex >= count())
         return fail(ErrorCode::InvalidArgument,
                     tr("Destination index must be between 0 and %1.").arg(count() - 1));
@@ -172,19 +181,20 @@ QVariant ApiPlaylist::moveItem(int index, int toIndex)
         Transaction::singleton().touch();
         MAIN.undoStack()->push(new Playlist::MoveCommand(*model(), index, toIndex));
     }
-    return itemSnapshot(toIndex);
+    return clipSnapshot(toIndex);
 }
 
-QVariant ApiPlaylist::trimItem(int index, const QVariantMap &options)
+QVariant ApiPlaylist::trimClip(const QString &clipId, const QVariantMap &options)
 {
     ApiCallGuard callGuard;
-    if (!checkOptions("trimItem", options))
+    if (!checkOptions("trimClip", options))
         return QVariant();
-    if (index < 0 || index >= count())
-        return fail(ErrorCode::NotFound, tr("Playlist item %1 does not exist.").arg(index));
+    const int index = findClipIndex(clipId);
+    if (index < 0)
+        return QVariant();
     if (options.isEmpty())
         return fail(ErrorCode::InvalidArgument, tr("Give an in frame, an out frame, or both."));
-    const auto before = itemSnapshot(index);
+    const auto before = clipSnapshot(index);
     const int in = options.value("in", before.value("in")).toInt();
     const int out = options.value("out", before.value("out")).toInt();
     const int length = before.value("length").toInt();
@@ -202,10 +212,98 @@ QVariant ApiPlaylist::trimItem(int index, const QVariantMap &options)
         MAIN.undoStack()->push(new Playlist::TrimClipInCommand(*model(), index, in));
     if (in <= oldOut && out != oldOut)
         MAIN.undoStack()->push(new Playlist::TrimClipOutCommand(*model(), index, out));
-    return itemSnapshot(index);
+    return clipSnapshot(index);
 }
 
-QVariantMap ApiPlaylist::itemSnapshot(int index) const
+QVariant ApiPlaylist::properties(const QString &clipId) const
+{
+    const int index = findClipIndex(clipId);
+    if (index < 0)
+        return QVariant();
+    std::unique_ptr<Mlt::ClipInfo> info(model()->playlist()->clip_info(index));
+    if (!info || !info->producer)
+        return fail(ErrorCode::Unavailable, tr("The playlist clip cannot be read."));
+    return producerProperties(info->producer);
+}
+
+QVariant ApiPlaylist::updateClip(const QString &clipId, const QVariantMap &options)
+{
+    ApiCallGuard callGuard;
+    if (!checkOptions("updateClip", options))
+        return QVariant();
+    if (options.isEmpty())
+        return fail(ErrorCode::InvalidArgument, tr("Nothing to change."));
+    int index;
+    auto updated = updatedProducer(clipId, options, &index);
+    if (!updated)
+        return QVariant();
+    std::unique_ptr<Mlt::ClipInfo> before(model()->playlist()->clip_info(index));
+    if (before && before->producer && MLT.XML(before->producer) == MLT.XML(updated.get()))
+        return clipSnapshot(index);
+    Transaction::singleton().touch(tr("Update playlist clip"));
+    MAIN.undoStack()->push(new Playlist::UpdateCommand(*model(), MLT.XML(updated.get()), index));
+    const auto result = clipSnapshot(index);
+    if (result.value("id").toString() != clipId
+        || (options.contains("speed")
+            && qAbs(result.value("speed").toDouble() - options.value("speed").toDouble())
+                   > 0.000001)) {
+        const QString error = tr(
+            "The playlist clip could not be updated; the edit is rolled back.");
+        Transaction::singleton().fail(error);
+        return fail(ErrorCode::Unavailable, error);
+    }
+    return result;
+}
+
+std::unique_ptr<Mlt::Producer> ApiPlaylist::updatedProducer(const QString &clipId,
+                                                            const QVariantMap &options,
+                                                            int *index) const
+{
+    *index = findClipIndex(clipId);
+    if (*index < 0)
+        return {};
+    std::unique_ptr<Mlt::ClipInfo> info(model()->playlist()->clip_info(*index));
+    if (!info || !info->producer) {
+        fail(ErrorCode::Unavailable, tr("The playlist clip cannot be read."));
+        return {};
+    }
+    std::unique_ptr<Mlt::Producer> result
+        = std::make_unique<Mlt::Producer>(MLT.profile(),
+                                          "xml-string",
+                                          MLT.XML(info->producer).toUtf8().constData());
+    if (options.contains("speed")) {
+        QString error;
+        result = changeProducerSpeed(*result, options.value("speed").toDouble(), error);
+        if (!result) {
+            fail(ErrorCode::InvalidArgument, error);
+            return {};
+        }
+    }
+    if (options.contains("properties")) {
+        QString error;
+        if (!applyProducerProperties(*result, options.value("properties").toMap(), error)) {
+            fail(ErrorCode::InvalidArgument, error);
+            return {};
+        }
+    }
+    return result;
+}
+
+int ApiPlaylist::findClipIndex(const QString &clipId) const
+{
+    if (QUuid::fromString(clipId).isNull()) {
+        fail(ErrorCode::InvalidArgument, tr("Invalid clip id: %1").arg(clipId));
+        return -1;
+    }
+    const int index = playlistClipIndex(clipId);
+    if (index < 0) {
+        fail(ErrorCode::NotFound, tr("Clip %1 is not in the playlist.").arg(clipId));
+        return -1;
+    }
+    return index;
+}
+
+QVariantMap ApiPlaylist::clipSnapshot(int index) const
 {
     QVariantMap result;
     std::unique_ptr<Mlt::ClipInfo> info(model()->playlist()->clip_info(index));

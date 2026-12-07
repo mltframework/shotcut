@@ -37,6 +37,14 @@ QString producerId(Mlt::Producer &producer);
 
 // Common fields for any producer: id, name, service, resource, in, out, duration, length.
 QVariantMap producerSnapshot(Mlt::Producer *producer);
+QVariantMap producerProperties(Mlt::Producer *producer);
+bool applyProducerProperties(Mlt::Producer &producer,
+                             const QVariantMap &properties,
+                             QString &errorMessage);
+std::unique_ptr<Mlt::Producer> changeProducerSpeed(Mlt::Producer &producer,
+                                                   double speed,
+                                                   QString &errorMessage);
+int playlistClipIndex(const QString &id);
 
 std::unique_ptr<Mlt::Producer> prepareMedia(const QVariantMap &options,
                                             QString &errorCode,
