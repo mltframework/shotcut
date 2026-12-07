@@ -730,21 +730,26 @@ void FilterController::setTrackTransitionService(const QString &service)
         m_metadataModel.setHidden("qtBlendMode", false);
         m_metadataModel.setHidden("blendMode", true);
         m_metadataModel.setHidden("movitBlendMode", true);
+        m_metadataModel.setHidden("vulkanBlendMode", true);
     } else if (service == QStringLiteral("frei0r.cairoblend")) {
         m_metadataModel.setHidden("qtBlendMode", true);
         m_metadataModel.setHidden("blendMode", false);
         m_metadataModel.setHidden("movitBlendMode", true);
+        m_metadataModel.setHidden("vulkanBlendMode", true);
     } else if (service == QStringLiteral("movit.overlay")) {
         m_metadataModel.setHidden("qtBlendMode", true);
         m_metadataModel.setHidden("blendMode", true);
         m_metadataModel.setHidden("movitBlendMode", false);
+        m_metadataModel.setHidden("vulkanBlendMode", true);
     } else if (service == QStringLiteral("placebo.blend")) {
         m_metadataModel.setHidden("qtBlendMode", true);
         m_metadataModel.setHidden("blendMode", true);
-        m_metadataModel.setHidden("movitBlendMode", false);
+        m_metadataModel.setHidden("movitBlendMode", true);
+        m_metadataModel.setHidden("vulkanBlendMode", false);
     } else {
         m_metadataModel.setHidden("qtBlendMode", true);
         m_metadataModel.setHidden("blendMode", true);
         m_metadataModel.setHidden("movitBlendMode", true);
+        m_metadataModel.setHidden("vulkanBlendMode", true);
     }
 }

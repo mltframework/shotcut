@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2016-2024 Meltytech, LLC
+ * Copyright (c) 2016-2026 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -20,6 +20,9 @@ import QtQuick.Layouts
 import Shotcut.Controls as Shotcut
 
 Item {
+    property string _prefix: filter.get('mlt_service') === 'placebo.movit.opacity' ? 'param.' : ''
+    property string opacityParam: _prefix + 'opacity'
+    property string alphaParam: _prefix + 'alpha'
     property bool blockUpdate: true
     property double startValue: 1
     property double middleValue: 1
@@ -32,8 +35,8 @@ Item {
     function setControls() {
         var position = getPosition();
         blockUpdate = true;
-        brightnessSlider.value = filter.getDouble('opacity', position) * 100;
-        brightnessKeyframesButton.checked = filter.keyframeCount('opacity') > 0 && filter.animateIn <= 0 && filter.animateOut <= 0;
+        brightnessSlider.value = filter.getDouble(opacityParam, position) * 100;
+        brightnessKeyframesButton.checked = filter.keyframeCount(opacityParam) > 0 && filter.animateIn <= 0 && filter.animateOut <= 0;
         blockUpdate = false;
         brightnessSlider.enabled = position <= 0 || (position >= (filter.animateIn - 1) && position <= (filter.duration - filter.animateOut)) || position >= (filter.duration - 1);
     }
@@ -51,21 +54,21 @@ Item {
                 middleValue = value;
         }
         if (filter.animateIn > 0 || filter.animateOut > 0) {
-            filter.resetProperty('opacity');
+            filter.resetProperty(opacityParam);
             brightnessKeyframesButton.checked = false;
             if (filter.animateIn > 0) {
-                filter.set('opacity', startValue, 0);
-                filter.set('opacity', middleValue, filter.animateIn - 1);
+                filter.set(opacityParam, startValue, 0);
+                filter.set(opacityParam, middleValue, filter.animateIn - 1);
             }
             if (filter.animateOut > 0) {
-                filter.set('opacity', middleValue, filter.duration - filter.animateOut);
-                filter.set('opacity', endValue, filter.duration - 1);
+                filter.set(opacityParam, middleValue, filter.duration - filter.animateOut);
+                filter.set(opacityParam, endValue, filter.duration - 1);
             }
         } else if (!brightnessKeyframesButton.checked) {
-            filter.resetProperty('opacity');
-            filter.set('opacity', middleValue);
+            filter.resetProperty(opacityParam);
+            filter.set(opacityParam, middleValue);
         } else if (position !== null) {
-            filter.set('opacity', value, position);
+            filter.set(opacityParam, value, position);
         }
     }
 
@@ -74,15 +77,15 @@ Item {
     Component.onCompleted: {
         if (filter.isNew) {
             // Set default parameter values
-            filter.set('alpha', 1);
-            filter.set('opacity', 1);
+            filter.set(alphaParam, 1);
+            filter.set(opacityParam, 1);
             filter.savePreset(preset.parameters);
         } else {
-            middleValue = filter.getDouble('opacity', filter.animateIn);
+            middleValue = filter.getDouble(opacityParam, filter.animateIn);
             if (filter.animateIn > 0)
-                startValue = filter.getDouble('opacity', 0);
+                startValue = filter.getDouble(opacityParam, 0);
             if (filter.animateOut > 0)
-                endValue = filter.getDouble('opacity', filter.duration - 1);
+                endValue = filter.getDouble(opacityParam, filter.duration - 1);
         }
         setControls();
     }
@@ -121,7 +124,7 @@ Item {
                 setControls();
             } else {
                 blockUpdate = true;
-                brightnessSlider.value = filter.getDouble('opacity', getPosition()) * 100;
+                brightnessSlider.value = filter.getDouble(opacityParam, getPosition()) * 100;
                 blockUpdate = false;
                 brightnessSlider.enabled = true;
             }
@@ -144,7 +147,7 @@ Item {
             id: preset
 
             Layout.columnSpan: parent.columns - 1
-            parameters: ['opacity']
+            parameters: [opacityParam]
             onBeforePresetLoaded: {
                 filter.resetProperty(parameters[0]);
             }
@@ -190,12 +193,12 @@ Item {
                 var value = brightnessSlider.value / 100;
                 if (checked) {
                     blockUpdate = true;
-                    filter.clearSimpleAnimation('opacity');
+                    filter.clearSimpleAnimation(opacityParam);
                     blockUpdate = false;
-                    filter.set('opacity', value, getPosition());
+                    filter.set(opacityParam, value, getPosition());
                 } else {
-                    filter.resetProperty('opacity');
-                    filter.set('opacity', value);
+                    filter.resetProperty(opacityParam);
+                    filter.set(opacityParam, value);
                 }
                 filter.endUndoCommand();
             }

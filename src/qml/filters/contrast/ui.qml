@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2016-2024 Meltytech, LLC
+ * Copyright (c) 2016-2026 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -21,7 +21,14 @@ import Shotcut.Controls as Shotcut
 import org.shotcut.qml as Shotcut
 
 Item {
-    property var defaultParameters: ['gamma_r', 'gamma_g', 'gamma_b', 'gain_r', 'gain_g', 'gain_b']
+    property string _prefix: filter.get('mlt_service') === 'placebo.movit.lift_gamma_gain' ? 'param.' : ''
+    property string gammaRParam: _prefix + 'gamma_r'
+    property string gammaGParam: _prefix + 'gamma_g'
+    property string gammaBParam: _prefix + 'gamma_b'
+    property string gainRParam: _prefix + 'gain_r'
+    property string gainGParam: _prefix + 'gain_g'
+    property string gainBParam: _prefix + 'gain_b'
+    property var defaultParameters: [gammaRParam, gammaGParam, gammaBParam, gainRParam, gainGParam, gainBParam]
     property double gammaFactor: 2
     property double gainFactor: 2
     property bool _blockUpdate: true
@@ -36,8 +43,8 @@ Item {
     function setControls() {
         var position = getPosition();
         _blockUpdate = true;
-        contrastSlider.value = filter.getDouble("gain_r", position) / gainFactor * 100;
-        keyframesButton.checked = filter.keyframeCount('gain_r') > 0 && filter.animateIn <= 0 && filter.animateOut <= 0;
+        contrastSlider.value = filter.getDouble(gainRParam, position) / gainFactor * 100;
+        keyframesButton.checked = filter.keyframeCount(gainRParam) > 0 && filter.animateIn <= 0 && filter.animateOut <= 0;
         _blockUpdate = false;
         contrastSlider.enabled = position <= 0 || (position >= (filter.animateIn - 1) && position <= (filter.duration - filter.animateOut)) || position >= (filter.duration - 1);
     }
@@ -55,61 +62,61 @@ Item {
                 middleValue = value;
         }
         if (filter.animateIn > 0 || filter.animateOut > 0) {
-            filter.resetProperty('gamma_r');
-            filter.resetProperty('gamma_g');
-            filter.resetProperty('gamma_b');
-            filter.resetProperty('gain_r');
-            filter.resetProperty('gain_g');
-            filter.resetProperty('gain_b');
+            filter.resetProperty(gammaRParam);
+            filter.resetProperty(gammaGParam);
+            filter.resetProperty(gammaBParam);
+            filter.resetProperty(gainRParam);
+            filter.resetProperty(gainGParam);
+            filter.resetProperty(gainBParam);
             keyframesButton.checked = false;
             if (filter.animateIn > 0) {
-                filter.set("gamma_r", (1 - startValue) * gammaFactor, 0);
-                filter.set("gamma_g", (1 - startValue) * gammaFactor, 0);
-                filter.set("gamma_b", (1 - startValue) * gammaFactor, 0);
-                filter.set("gain_r", startValue * gainFactor, 0);
-                filter.set("gain_g", startValue * gainFactor, 0);
-                filter.set("gain_b", startValue * gainFactor, 0);
-                filter.set("gamma_r", (1 - middleValue) * gammaFactor, filter.animateIn - 1);
-                filter.set("gamma_g", (1 - middleValue) * gammaFactor, filter.animateIn - 1);
-                filter.set("gamma_b", (1 - middleValue) * gammaFactor, filter.animateIn - 1);
-                filter.set("gain_r", middleValue * gainFactor, filter.animateIn - 1);
-                filter.set("gain_g", middleValue * gainFactor, filter.animateIn - 1);
-                filter.set("gain_b", middleValue * gainFactor, filter.animateIn - 1);
+                filter.set(gammaRParam, (1 - startValue) * gammaFactor, 0);
+                filter.set(gammaGParam, (1 - startValue) * gammaFactor, 0);
+                filter.set(gammaBParam, (1 - startValue) * gammaFactor, 0);
+                filter.set(gainRParam, startValue * gainFactor, 0);
+                filter.set(gainGParam, startValue * gainFactor, 0);
+                filter.set(gainBParam, startValue * gainFactor, 0);
+                filter.set(gammaRParam, (1 - middleValue) * gammaFactor, filter.animateIn - 1);
+                filter.set(gammaGParam, (1 - middleValue) * gammaFactor, filter.animateIn - 1);
+                filter.set(gammaBParam, (1 - middleValue) * gammaFactor, filter.animateIn - 1);
+                filter.set(gainRParam, middleValue * gainFactor, filter.animateIn - 1);
+                filter.set(gainGParam, middleValue * gainFactor, filter.animateIn - 1);
+                filter.set(gainBParam, middleValue * gainFactor, filter.animateIn - 1);
             }
             if (filter.animateOut > 0) {
-                filter.set("gamma_r", (1 - middleValue) * gammaFactor, filter.duration - filter.animateOut);
-                filter.set("gamma_g", (1 - middleValue) * gammaFactor, filter.duration - filter.animateOut);
-                filter.set("gamma_b", (1 - middleValue) * gammaFactor, filter.duration - filter.animateOut);
-                filter.set("gain_r", middleValue * gainFactor, filter.duration - filter.animateOut);
-                filter.set("gain_g", middleValue * gainFactor, filter.duration - filter.animateOut);
-                filter.set("gain_b", middleValue * gainFactor, filter.duration - filter.animateOut);
-                filter.set("gamma_r", (1 - endValue) * gammaFactor, filter.duration - 1);
-                filter.set("gamma_g", (1 - endValue) * gammaFactor, filter.duration - 1);
-                filter.set("gamma_b", (1 - endValue) * gammaFactor, filter.duration - 1);
-                filter.set("gain_r", endValue * gainFactor, filter.duration - 1);
-                filter.set("gain_g", endValue * gainFactor, filter.duration - 1);
-                filter.set("gain_b", endValue * gainFactor, filter.duration - 1);
+                filter.set(gammaRParam, (1 - middleValue) * gammaFactor, filter.duration - filter.animateOut);
+                filter.set(gammaGParam, (1 - middleValue) * gammaFactor, filter.duration - filter.animateOut);
+                filter.set(gammaBParam, (1 - middleValue) * gammaFactor, filter.duration - filter.animateOut);
+                filter.set(gainRParam, middleValue * gainFactor, filter.duration - filter.animateOut);
+                filter.set(gainGParam, middleValue * gainFactor, filter.duration - filter.animateOut);
+                filter.set(gainBParam, middleValue * gainFactor, filter.duration - filter.animateOut);
+                filter.set(gammaRParam, (1 - endValue) * gammaFactor, filter.duration - 1);
+                filter.set(gammaGParam, (1 - endValue) * gammaFactor, filter.duration - 1);
+                filter.set(gammaBParam, (1 - endValue) * gammaFactor, filter.duration - 1);
+                filter.set(gainRParam, endValue * gainFactor, filter.duration - 1);
+                filter.set(gainGParam, endValue * gainFactor, filter.duration - 1);
+                filter.set(gainBParam, endValue * gainFactor, filter.duration - 1);
             }
         } else if (!keyframesButton.checked) {
-            filter.resetProperty('gamma_r');
-            filter.resetProperty('gamma_g');
-            filter.resetProperty('gamma_b');
-            filter.resetProperty('gain_r');
-            filter.resetProperty('gain_g');
-            filter.resetProperty('gain_b');
-            filter.set("gamma_r", (1 - middleValue) * gammaFactor);
-            filter.set("gamma_g", (1 - middleValue) * gammaFactor);
-            filter.set("gamma_b", (1 - middleValue) * gammaFactor);
-            filter.set("gain_r", middleValue * gainFactor);
-            filter.set("gain_g", middleValue * gainFactor);
-            filter.set("gain_b", middleValue * gainFactor);
+            filter.resetProperty(gammaRParam);
+            filter.resetProperty(gammaGParam);
+            filter.resetProperty(gammaBParam);
+            filter.resetProperty(gainRParam);
+            filter.resetProperty(gainGParam);
+            filter.resetProperty(gainBParam);
+            filter.set(gammaRParam, (1 - middleValue) * gammaFactor);
+            filter.set(gammaGParam, (1 - middleValue) * gammaFactor);
+            filter.set(gammaBParam, (1 - middleValue) * gammaFactor);
+            filter.set(gainRParam, middleValue * gainFactor);
+            filter.set(gainGParam, middleValue * gainFactor);
+            filter.set(gainBParam, middleValue * gainFactor);
         } else if (position !== null) {
-            filter.set("gamma_r", (1 - value) * gammaFactor, position);
-            filter.set("gamma_g", (1 - value) * gammaFactor, position);
-            filter.set("gamma_b", (1 - value) * gammaFactor, position);
-            filter.set("gain_r", value * gainFactor, position);
-            filter.set("gain_g", value * gainFactor, position);
-            filter.set("gain_b", value * gainFactor, position);
+            filter.set(gammaRParam, (1 - value) * gammaFactor, position);
+            filter.set(gammaGParam, (1 - value) * gammaFactor, position);
+            filter.set(gammaBParam, (1 - value) * gammaFactor, position);
+            filter.set(gainRParam, value * gainFactor, position);
+            filter.set(gainGParam, value * gainFactor, position);
+            filter.set(gainBParam, value * gainFactor, position);
         }
     }
 
@@ -118,19 +125,19 @@ Item {
     Component.onCompleted: {
         if (filter.isNew) {
             // Set default parameter values
-            filter.set("gamma_r", 1);
-            filter.set("gamma_g", 1);
-            filter.set("gamma_b", 1);
-            filter.set("gain_r", 1);
-            filter.set("gain_g", 1);
-            filter.set("gain_b", 1);
+            filter.set(gammaRParam, 1);
+            filter.set(gammaGParam, 1);
+            filter.set(gammaBParam, 1);
+            filter.set(gainRParam, 1);
+            filter.set(gainGParam, 1);
+            filter.set(gainBParam, 1);
             filter.savePreset(defaultParameters);
         } else {
-            middleValue = filter.getDouble('gain_r', filter.animateIn) / gainFactor;
+            middleValue = filter.getDouble(gainRParam, filter.animateIn) / gainFactor;
             if (filter.animateIn > 0)
-                startValue = filter.getDouble('gain_r', 0) / gainFactor;
+                startValue = filter.getDouble(gainRParam, 0) / gainFactor;
             if (filter.animateOut > 0)
-                endValue = filter.getDouble('gain_r', filter.duration - 1) / gainFactor;
+                endValue = filter.getDouble(gainRParam, filter.duration - 1) / gainFactor;
         }
         setControls();
     }
@@ -149,12 +156,12 @@ Item {
             Layout.columnSpan: 3
             parameters: defaultParameters
             onBeforePresetLoaded: {
-                filter.resetProperty('gamma_r');
-                filter.resetProperty('gamma_g');
-                filter.resetProperty('gamma_b');
-                filter.resetProperty('gain_r');
-                filter.resetProperty('gain_g');
-                filter.resetProperty('gain_b');
+                filter.resetProperty(gammaRParam);
+                filter.resetProperty(gammaGParam);
+                filter.resetProperty(gammaBParam);
+                filter.resetProperty(gainRParam);
+                filter.resetProperty(gainGParam);
+                filter.resetProperty(gainBParam);
             }
             onPresetSelected: {
                 setControls();
@@ -172,7 +179,8 @@ Item {
             id: contrastSlider
 
             function getValue() {
-                return filter.get('mlt_service') === 'movit.lift_gamma_gain' ? Math.min(value, 99.6) : value;
+                var service = filter.get('mlt_service');
+                return (service === 'movit.lift_gamma_gain' || service === 'placebo.movit.lift_gamma_gain') ? Math.min(value, 99.6) : value;
             }
 
             minimumValue: 0
@@ -202,31 +210,31 @@ Item {
                 var value = contrastSlider.getValue() / 100;
                 _blockUpdate = true;
                 filter.blockSignals = true;
-                filter.resetProperty('gamma_r');
-                filter.resetProperty('gamma_g');
-                filter.resetProperty('gamma_b');
-                filter.resetProperty('gain_r');
-                filter.resetProperty('gain_g');
-                filter.resetProperty('gain_b');
+                filter.resetProperty(gammaRParam);
+                filter.resetProperty(gammaGParam);
+                filter.resetProperty(gammaBParam);
+                filter.resetProperty(gainRParam);
+                filter.resetProperty(gainGParam);
+                filter.resetProperty(gainBParam);
                 filter.blockSignals = false;
                 if (checked) {
                     filter.animateIn = filter.animateOut = 0;
                     _blockUpdate = false;
                     var position = getPosition();
-                    filter.set("gamma_r", (1 - value) * gammaFactor, position);
-                    filter.set("gamma_g", (1 - value) * gammaFactor, position);
-                    filter.set("gamma_b", (1 - value) * gammaFactor, position);
-                    filter.set("gain_r", value * gainFactor, position);
-                    filter.set("gain_g", value * gainFactor, position);
-                    filter.set("gain_b", value * gainFactor, position);
+                    filter.set(gammaRParam, (1 - value) * gammaFactor, position);
+                    filter.set(gammaGParam, (1 - value) * gammaFactor, position);
+                    filter.set(gammaBParam, (1 - value) * gammaFactor, position);
+                    filter.set(gainRParam, value * gainFactor, position);
+                    filter.set(gainGParam, value * gainFactor, position);
+                    filter.set(gainBParam, value * gainFactor, position);
                 } else {
                     _blockUpdate = false;
-                    filter.set("gamma_r", (1 - value) * gammaFactor);
-                    filter.set("gamma_g", (1 - value) * gammaFactor);
-                    filter.set("gamma_b", (1 - value) * gammaFactor);
-                    filter.set("gain_r", value * gainFactor);
-                    filter.set("gain_g", value * gainFactor);
-                    filter.set("gain_b", value * gainFactor);
+                    filter.set(gammaRParam, (1 - value) * gammaFactor);
+                    filter.set(gammaGParam, (1 - value) * gammaFactor);
+                    filter.set(gammaBParam, (1 - value) * gammaFactor);
+                    filter.set(gainRParam, value * gainFactor);
+                    filter.set(gainGParam, value * gainFactor);
+                    filter.set(gainBParam, value * gainFactor);
                 }
                 filter.endUndoCommand();
             }
@@ -276,13 +284,13 @@ Item {
     Connections {
         function onKeyframeAdded(parameter, position) {
             middleValue = filter.getDouble(parameter, position) / gainFactor;
-            filter.set("gain_r", middleValue * gainFactor, position);
-            filter.set("gain_g", middleValue * gainFactor, position);
-            filter.set("gain_b", middleValue * gainFactor, position);
+            filter.set(gainRParam, middleValue * gainFactor, position);
+            filter.set(gainGParam, middleValue * gainFactor, position);
+            filter.set(gainBParam, middleValue * gainFactor, position);
             var gamma = (1 - middleValue) * gammaFactor;
-            filter.set("gamma_r", gamma, position);
-            filter.set("gamma_g", gamma, position);
-            filter.set("gamma_b", gamma, position);
+            filter.set(gammaRParam, gamma, position);
+            filter.set(gammaGParam, gamma, position);
+            filter.set(gammaBParam, gamma, position);
         }
 
         target: parameters

@@ -1460,15 +1460,16 @@ void Controller::adjustFilters(Producer &producer, int index)
                                      filter->get_length()
                                          - std::max(filter->get_int(kShotcutAnimOutProperty), 2));
                     filter->anim_set(key, 0, filter->get_length() - 1);
-                } else if (filterName == "fadeOutMovit") {
-                    filter->clear("opacity");
-                    filter->anim_set("opacity",
+                } else if (filterName == "fadeOutMovit" || filterName == "fadeOutVulkan") {
+                    const char *key = (filterName == "fadeOutVulkan") ? "param.opacity" : "opacity";
+                    filter->clear(key);
+                    filter->anim_set(key,
                                      1,
                                      filter->get_length()
                                          - std::max(filter->get_int(kShotcutAnimOutProperty), 2),
                                      0,
-                                     mlt_keyframe_smooth);
-                    filter->anim_set("opacity", 0, filter->get_length() - 1);
+                                     mlt_keyframe_smooth_natural);
+                    filter->anim_set(key, 0, filter->get_length() - 1);
                 } else if (filterName == "fadeOutVolume") {
                     filter->clear("level");
                     filter->anim_set("level",
@@ -1622,15 +1623,16 @@ void Controller::adjustFilter(
                                  filter->get_length()
                                      - std::max(filter->get_int(kShotcutAnimOutProperty), 2));
                 filter->anim_set(key, 0, filter->get_length() - 1);
-            } else if (filterName == "fadeOutMovit") {
-                filter->clear("opacity");
-                filter->anim_set("opacity",
+            } else if (filterName == "fadeOutMovit" || filterName == "fadeOutVulkan") {
+                const char *key = (filterName == "fadeOutVulkan") ? "param.opacity" : "opacity";
+                filter->clear(key);
+                filter->anim_set(key,
                                  1,
                                  filter->get_length()
                                      - std::max(filter->get_int(kShotcutAnimOutProperty), 2),
                                  0,
-                                 mlt_keyframe_smooth);
-                filter->anim_set("opacity", 0, filter->get_length() - 1);
+                                 mlt_keyframe_smooth_natural);
+                filter->anim_set(key, 0, filter->get_length() - 1);
             } else if (filterName == "fadeOutVolume") {
                 filter->clear("level");
                 filter->anim_set("level",
@@ -1661,15 +1663,16 @@ void Controller::adjustFilter(
                                  filter->get_length()
                                      - std::max(filter->get_int(kShotcutAnimOutProperty), 2));
                 filter->anim_set(key, 0, filter->get_length() - 1);
-            } else if (filterName == "fadeOutMovit") {
-                filter->clear("opacity");
-                filter->anim_set("opacity",
+            } else if (filterName == "fadeOutMovit" || filterName == "fadeOutVulkan") {
+                const char *key = (filterName == "fadeOutVulkan") ? "param.opacity" : "opacity";
+                filter->clear(key);
+                filter->anim_set(key,
                                  1,
                                  filter->get_length()
                                      - std::max(filter->get_int(kShotcutAnimOutProperty), 2),
                                  0,
-                                 mlt_keyframe_smooth);
-                filter->anim_set("opacity", 0, filter->get_length() - 1);
+                                 mlt_keyframe_smooth_natural);
+                filter->anim_set(key, 0, filter->get_length() - 1);
             } else if (filterName == "fadeOutVolume") {
                 filter->clear("level");
                 filter->anim_set("level",

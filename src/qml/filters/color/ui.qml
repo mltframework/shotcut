@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Meltytech, LLC
+ * Copyright (c) 2014-2026 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -20,7 +20,17 @@ import QtQuick.Layouts
 import Shotcut.Controls as Shotcut
 
 Item {
-    property var defaultParameters: ['lift_r', 'lift_g', 'lift_b', 'gamma_r', 'gamma_g', 'gamma_b', 'gain_r', 'gain_g', 'gain_b']
+    property string _prefix: filter.get('mlt_service') === 'placebo.movit.lift_gamma_gain' ? 'param.' : ''
+    property string liftRParam: _prefix + 'lift_r'
+    property string liftGParam: _prefix + 'lift_g'
+    property string liftBParam: _prefix + 'lift_b'
+    property string gammaRParam: _prefix + 'gamma_r'
+    property string gammaGParam: _prefix + 'gamma_g'
+    property string gammaBParam: _prefix + 'gamma_b'
+    property string gainRParam: _prefix + 'gain_r'
+    property string gainGParam: _prefix + 'gain_g'
+    property string gainBParam: _prefix + 'gain_b'
+    property var defaultParameters: [liftRParam, liftGParam, liftBParam, gammaRParam, gammaGParam, gammaBParam, gainRParam, gainGParam, gainBParam]
     property double _gammaFactorV0: 2
     property double _gainFactorV0: 4
     property int _filterVersion: 1
@@ -33,18 +43,18 @@ Item {
         liftRedSpinner.value = 1;
         gammaRedSpinner.value = 1;
         gainRedSpinner.value = 1;
-        liftRedSpinner.value = filter.getDouble("lift_r", position) * 100;
-        liftGreenSpinner.value = filter.getDouble("lift_g", position) * 100;
-        liftBlueSpinner.value = filter.getDouble("lift_b", position) * 100;
-        gammaRedSpinner.value = wheelToSpinner(scaleValueToWheel(filter.getDouble("gamma_r", position), _gammaFactorV0));
-        gammaGreenSpinner.value = wheelToSpinner(scaleValueToWheel(filter.getDouble("gamma_g", position), _gammaFactorV0));
-        gammaBlueSpinner.value = wheelToSpinner(scaleValueToWheel(filter.getDouble("gamma_b", position), _gammaFactorV0));
-        gainRedSpinner.value = wheelToSpinner(scaleValueToWheel(filter.getDouble("gain_r", position), _gainFactorV0));
-        gainGreenSpinner.value = wheelToSpinner(scaleValueToWheel(filter.getDouble("gain_g", position), _gainFactorV0));
-        gainBlueSpinner.value = wheelToSpinner(scaleValueToWheel(filter.getDouble("gain_b", position), _gainFactorV0));
-        liftKeyframesButton.checked = filter.keyframeCount('lift_r') > 0;
-        gammaKeyframesButton.checked = filter.keyframeCount('gamma_r') > 0;
-        gainKeyframesButton.checked = filter.keyframeCount('gain_r') > 0;
+        liftRedSpinner.value = filter.getDouble(liftRParam, position) * 100;
+        liftGreenSpinner.value = filter.getDouble(liftGParam, position) * 100;
+        liftBlueSpinner.value = filter.getDouble(liftBParam, position) * 100;
+        gammaRedSpinner.value = wheelToSpinner(scaleValueToWheel(filter.getDouble(gammaRParam, position), _gammaFactorV0));
+        gammaGreenSpinner.value = wheelToSpinner(scaleValueToWheel(filter.getDouble(gammaGParam, position), _gammaFactorV0));
+        gammaBlueSpinner.value = wheelToSpinner(scaleValueToWheel(filter.getDouble(gammaBParam, position), _gammaFactorV0));
+        gainRedSpinner.value = wheelToSpinner(scaleValueToWheel(filter.getDouble(gainRParam, position), _gainFactorV0));
+        gainGreenSpinner.value = wheelToSpinner(scaleValueToWheel(filter.getDouble(gainGParam, position), _gainFactorV0));
+        gainBlueSpinner.value = wheelToSpinner(scaleValueToWheel(filter.getDouble(gainBParam, position), _gainFactorV0));
+        liftKeyframesButton.checked = filter.keyframeCount(liftRParam) > 0;
+        gammaKeyframesButton.checked = filter.keyframeCount(gammaRParam) > 0;
+        gainKeyframesButton.checked = filter.keyframeCount(gainRParam) > 0;
         blockUpdate = false;
     }
 
@@ -139,15 +149,15 @@ Item {
     Component.onCompleted: {
         if (filter.isNew) {
             // Set default parameter values
-            filter.set("lift_r", 0);
-            filter.set("lift_g", 0);
-            filter.set("lift_b", 0);
-            filter.set("gamma_r", 1);
-            filter.set("gamma_g", 1);
-            filter.set("gamma_b", 1);
-            filter.set("gain_r", 1);
-            filter.set("gain_g", 1);
-            filter.set("gain_b", 1);
+            filter.set(liftRParam, 0);
+            filter.set(liftGParam, 0);
+            filter.set(liftBParam, 0);
+            filter.set(gammaRParam, 1);
+            filter.set(gammaGParam, 1);
+            filter.set(gammaBParam, 1);
+            filter.set(gainRParam, 1);
+            filter.set(gainGParam, 1);
+            filter.set(gainBParam, 1);
             filter.set("shotcut:filter_version", 1);
             filter.savePreset(defaultParameters);
         }
@@ -182,15 +192,15 @@ Item {
             Layout.columnSpan: 8
             parameters: defaultParameters
             onBeforePresetLoaded: {
-                filter.resetProperty('lift_r');
-                filter.resetProperty('lift_g');
-                filter.resetProperty('lift_b');
-                filter.resetProperty('gamma_r');
-                filter.resetProperty('gamma_g');
-                filter.resetProperty('gamma_b');
-                filter.resetProperty('gain_r');
-                filter.resetProperty('gain_g');
-                filter.resetProperty('gain_b');
+                filter.resetProperty(liftRParam);
+                filter.resetProperty(liftGParam);
+                filter.resetProperty(liftBParam);
+                filter.resetProperty(gammaRParam);
+                filter.resetProperty(gammaGParam);
+                filter.resetProperty(gammaBParam);
+                filter.resetProperty(gainRParam);
+                filter.resetProperty(gainGParam);
+                filter.resetProperty(gainBParam);
             }
             onPresetSelected: {
                 loadValues();
@@ -220,17 +230,17 @@ Item {
             Layout.alignment: Qt.AlignLeft
             onToggled: {
                 filter.startUndoParameterCommand(liftLabel.text);
-                filter.resetProperty('lift_r');
-                filter.resetProperty('lift_g');
-                filter.resetProperty('lift_b');
+                filter.resetProperty(liftRParam);
+                filter.resetProperty(liftGParam);
+                filter.resetProperty(liftBParam);
                 if (checked) {
-                    filter.set('lift_r', liftwheel.redF * 2 - 1, getPosition());
-                    filter.set('lift_g', liftwheel.greenF * 2 - 1, getPosition());
-                    filter.set('lift_b', liftwheel.blueF * 2 - 1, getPosition());
+                    filter.set(liftRParam, liftwheel.redF * 2 - 1, getPosition());
+                    filter.set(liftGParam, liftwheel.greenF * 2 - 1, getPosition());
+                    filter.set(liftBParam, liftwheel.blueF * 2 - 1, getPosition());
                 } else {
-                    filter.set('lift_r', liftwheel.redF * 2 - 1);
-                    filter.set('lift_g', liftwheel.greenF * 2 - 1);
-                    filter.set('lift_b', liftwheel.blueF * 2 - 1);
+                    filter.set(liftRParam, liftwheel.redF * 2 - 1);
+                    filter.set(liftGParam, liftwheel.greenF * 2 - 1);
+                    filter.set(liftBParam, liftwheel.blueF * 2 - 1);
                 }
                 filter.endUndoCommand();
             }
@@ -258,17 +268,17 @@ Item {
             Layout.alignment: Qt.AlignLeft
             onToggled: {
                 filter.startUndoParameterCommand(gammaLabel.text);
-                filter.resetProperty('gamma_r');
-                filter.resetProperty('gamma_g');
-                filter.resetProperty('gamma_b');
+                filter.resetProperty(gammaRParam);
+                filter.resetProperty(gammaGParam);
+                filter.resetProperty(gammaBParam);
                 if (checked) {
-                    filter.set('gamma_r', scaleWheelToValue(gammawheel.redF, _gammaFactorV0), getPosition());
-                    filter.set('gamma_g', scaleWheelToValue(gammawheel.greenF, _gammaFactorV0), getPosition());
-                    filter.set('gamma_b', scaleWheelToValue(gammawheel.blueF, _gammaFactorV0), getPosition());
+                    filter.set(gammaRParam, scaleWheelToValue(gammawheel.redF, _gammaFactorV0), getPosition());
+                    filter.set(gammaGParam, scaleWheelToValue(gammawheel.greenF, _gammaFactorV0), getPosition());
+                    filter.set(gammaBParam, scaleWheelToValue(gammawheel.blueF, _gammaFactorV0), getPosition());
                 } else {
-                    filter.set('gamma_r', scaleWheelToValue(gammawheel.redF, _gammaFactorV0));
-                    filter.set('gamma_g', scaleWheelToValue(gammawheel.greenF, _gammaFactorV0));
-                    filter.set('gamma_b', scaleWheelToValue(gammawheel.blueF, _gammaFactorV0));
+                    filter.set(gammaRParam, scaleWheelToValue(gammawheel.redF, _gammaFactorV0));
+                    filter.set(gammaGParam, scaleWheelToValue(gammawheel.greenF, _gammaFactorV0));
+                    filter.set(gammaBParam, scaleWheelToValue(gammawheel.blueF, _gammaFactorV0));
                 }
                 filter.endUndoCommand();
             }
@@ -296,17 +306,17 @@ Item {
             Layout.alignment: Qt.AlignLeft
             onToggled: {
                 filter.startUndoParameterCommand(gainLabel.text);
-                filter.resetProperty('gain_r');
-                filter.resetProperty('gain_g');
-                filter.resetProperty('gain_b');
+                filter.resetProperty(gainRParam);
+                filter.resetProperty(gainGParam);
+                filter.resetProperty(gainBParam);
                 if (checked) {
-                    filter.set('gain_r', scaleWheelToValue(gainwheel.redF, _gainFactorV0), getPosition());
-                    filter.set('gain_g', scaleWheelToValue(gainwheel.greenF, _gainFactorV0), getPosition());
-                    filter.set('gain_b', scaleWheelToValue(gainwheel.blueF, _gainFactorV0), getPosition());
+                    filter.set(gainRParam, scaleWheelToValue(gainwheel.redF, _gainFactorV0), getPosition());
+                    filter.set(gainGParam, scaleWheelToValue(gainwheel.greenF, _gainFactorV0), getPosition());
+                    filter.set(gainBParam, scaleWheelToValue(gainwheel.blueF, _gainFactorV0), getPosition());
                 } else {
-                    filter.set('gain_r', scaleWheelToValue(gainwheel.redF, _gainFactorV0));
-                    filter.set('gain_g', scaleWheelToValue(gainwheel.greenF, _gainFactorV0));
-                    filter.set('gain_b', scaleWheelToValue(gainwheel.blueF, _gainFactorV0));
+                    filter.set(gainRParam, scaleWheelToValue(gainwheel.redF, _gainFactorV0));
+                    filter.set(gainGParam, scaleWheelToValue(gainwheel.greenF, _gainFactorV0));
+                    filter.set(gainBParam, scaleWheelToValue(gainwheel.blueF, _gainFactorV0));
                 }
                 filter.endUndoCommand();
             }
@@ -333,17 +343,17 @@ Item {
                 if (!blockUpdate) {
                     filter.startUndoParameterCommand(liftLabel.text);
                     if (!liftKeyframesButton.checked) {
-                        filter.resetProperty('lift_r');
-                        filter.resetProperty('lift_g');
-                        filter.resetProperty('lift_b');
-                        filter.set('lift_r', liftwheel.redF * 2 - 1);
-                        filter.set('lift_g', liftwheel.greenF * 2 - 1);
-                        filter.set('lift_b', liftwheel.blueF * 2 - 1);
+                        filter.resetProperty(liftRParam);
+                        filter.resetProperty(liftGParam);
+                        filter.resetProperty(liftBParam);
+                        filter.set(liftRParam, liftwheel.redF * 2 - 1);
+                        filter.set(liftGParam, liftwheel.greenF * 2 - 1);
+                        filter.set(liftBParam, liftwheel.blueF * 2 - 1);
                     } else {
                         var position = getPosition();
-                        filter.set('lift_r', liftwheel.redF * 2 - 1, position);
-                        filter.set('lift_g', liftwheel.greenF * 2 - 1, position);
-                        filter.set('lift_b', liftwheel.blueF * 2 - 1, position);
+                        filter.set(liftRParam, liftwheel.redF * 2 - 1, position);
+                        filter.set(liftGParam, liftwheel.greenF * 2 - 1, position);
+                        filter.set(liftBParam, liftwheel.blueF * 2 - 1, position);
                     }
                     filter.endUndoCommand();
                 }
@@ -370,17 +380,17 @@ Item {
                 if (!blockUpdate) {
                     filter.startUndoParameterCommand(gammaLabel.text);
                     if (!gammaKeyframesButton.checked) {
-                        filter.resetProperty('gamma_r');
-                        filter.resetProperty('gamma_g');
-                        filter.resetProperty('gamma_b');
-                        filter.set('gamma_r', scaleWheelToValue(gammawheel.redF, _gammaFactorV0));
-                        filter.set('gamma_g', scaleWheelToValue(gammawheel.greenF, _gammaFactorV0));
-                        filter.set('gamma_b', scaleWheelToValue(gammawheel.blueF, _gammaFactorV0));
+                        filter.resetProperty(gammaRParam);
+                        filter.resetProperty(gammaGParam);
+                        filter.resetProperty(gammaBParam);
+                        filter.set(gammaRParam, scaleWheelToValue(gammawheel.redF, _gammaFactorV0));
+                        filter.set(gammaGParam, scaleWheelToValue(gammawheel.greenF, _gammaFactorV0));
+                        filter.set(gammaBParam, scaleWheelToValue(gammawheel.blueF, _gammaFactorV0));
                     } else {
                         var position = getPosition();
-                        filter.set('gamma_r', scaleWheelToValue(gammawheel.redF, _gammaFactorV0), position);
-                        filter.set('gamma_g', scaleWheelToValue(gammawheel.greenF, _gammaFactorV0), position);
-                        filter.set('gamma_b', scaleWheelToValue(gammawheel.blueF, _gammaFactorV0), position);
+                        filter.set(gammaRParam, scaleWheelToValue(gammawheel.redF, _gammaFactorV0), position);
+                        filter.set(gammaGParam, scaleWheelToValue(gammawheel.greenF, _gammaFactorV0), position);
+                        filter.set(gammaBParam, scaleWheelToValue(gammawheel.blueF, _gammaFactorV0), position);
                     }
                     filter.endUndoCommand();
                 }
@@ -407,17 +417,17 @@ Item {
                 if (!blockUpdate) {
                     filter.startUndoParameterCommand(gainLabel.text);
                     if (!gainKeyframesButton.checked) {
-                        filter.resetProperty('gain_r');
-                        filter.resetProperty('gain_g');
-                        filter.resetProperty('gain_b');
-                        filter.set('gain_r', scaleWheelToValue(gainwheel.redF, _gainFactorV0));
-                        filter.set('gain_g', scaleWheelToValue(gainwheel.greenF, _gainFactorV0));
-                        filter.set('gain_b', scaleWheelToValue(gainwheel.blueF, _gainFactorV0));
+                        filter.resetProperty(gainRParam);
+                        filter.resetProperty(gainGParam);
+                        filter.resetProperty(gainBParam);
+                        filter.set(gainRParam, scaleWheelToValue(gainwheel.redF, _gainFactorV0));
+                        filter.set(gainGParam, scaleWheelToValue(gainwheel.greenF, _gainFactorV0));
+                        filter.set(gainBParam, scaleWheelToValue(gainwheel.blueF, _gainFactorV0));
                     } else {
                         var position = getPosition();
-                        filter.set('gain_r', scaleWheelToValue(gainwheel.redF, _gainFactorV0), position);
-                        filter.set('gain_g', scaleWheelToValue(gainwheel.greenF, _gainFactorV0), position);
-                        filter.set('gain_b', scaleWheelToValue(gainwheel.blueF, _gainFactorV0), position);
+                        filter.set(gainRParam, scaleWheelToValue(gainwheel.redF, _gainFactorV0), position);
+                        filter.set(gainGParam, scaleWheelToValue(gainwheel.greenF, _gainFactorV0), position);
+                        filter.set(gainBParam, scaleWheelToValue(gainwheel.blueF, _gainFactorV0), position);
                     }
                     filter.endUndoCommand();
                 }
@@ -667,22 +677,18 @@ Item {
 
     Connections {
         function onKeyframeAdded(parameter, position) {
-            switch (parameter) {
-            case 'lift_r':
-                filter.set('lift_r', liftwheel.redF * 2 - 1, position);
-                filter.set('lift_g', liftwheel.greenF * 2 - 1, position);
-                filter.set('lift_b', liftwheel.blueF * 2 - 1, position);
-                break;
-            case 'gamma_r':
-                filter.set('gamma_r', scaleWheelToValue(gammawheel.redF, _gammaFactorV0), position);
-                filter.set('gamma_g', scaleWheelToValue(gammawheel.greenF, _gammaFactorV0), position);
-                filter.set('gamma_b', scaleWheelToValue(gammawheel.blueF, _gammaFactorV0), position);
-                break;
-            case 'gain_r':
-                filter.set('gain_r', scaleWheelToValue(gainwheel.redF, _gainFactorV0), position);
-                filter.set('gain_g', scaleWheelToValue(gainwheel.greenF, _gainFactorV0), position);
-                filter.set('gain_b', scaleWheelToValue(gainwheel.blueF, _gainFactorV0), position);
-                break;
+            if (parameter === liftRParam) {
+                filter.set(liftRParam, liftwheel.redF * 2 - 1, position);
+                filter.set(liftGParam, liftwheel.greenF * 2 - 1, position);
+                filter.set(liftBParam, liftwheel.blueF * 2 - 1, position);
+            } else if (parameter === gammaRParam) {
+                filter.set(gammaRParam, scaleWheelToValue(gammawheel.redF, _gammaFactorV0), position);
+                filter.set(gammaGParam, scaleWheelToValue(gammawheel.greenF, _gammaFactorV0), position);
+                filter.set(gammaBParam, scaleWheelToValue(gammawheel.blueF, _gammaFactorV0), position);
+            } else if (parameter === gainRParam) {
+                filter.set(gainRParam, scaleWheelToValue(gainwheel.redF, _gainFactorV0), position);
+                filter.set(gainGParam, scaleWheelToValue(gainwheel.greenF, _gainFactorV0), position);
+                filter.set(gainBParam, scaleWheelToValue(gainwheel.blueF, _gainFactorV0), position);
             }
         }
 

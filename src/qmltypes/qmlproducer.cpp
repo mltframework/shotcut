@@ -277,6 +277,8 @@ int QmlProducer::fadeIn()
         filter.reset(MLT.getFilter("fadeInBrightness", &m_producer));
     if (!filter || !filter->is_valid())
         filter.reset(MLT.getFilter("fadeInMovit", &m_producer));
+    if (!filter || !filter->is_valid())
+        filter.reset(MLT.getFilter("fadeInVulkan", &m_producer));
     return (filter && filter->is_valid()) ? filter->get_length() : 0;
 }
 
@@ -294,6 +296,8 @@ int QmlProducer::fadeOut()
         filter.reset(MLT.getFilter("fadeOutBrightness", &m_producer));
     if (!filter || !filter->is_valid())
         filter.reset(MLT.getFilter("fadeOutMovit", &m_producer));
+    if (!filter || !filter->is_valid())
+        filter.reset(MLT.getFilter("fadeOutVulkan", &m_producer));
     return (filter && filter->is_valid()) ? filter->get_length() : 0;
 }
 

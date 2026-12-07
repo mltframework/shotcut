@@ -395,6 +395,8 @@ QVariant MultitrackModel::data(const QModelIndex &index, int role) const
                         filter.reset(getFilter("fadeInBrightness", info->producer));
                     if (!filter || !filter->is_valid())
                         filter.reset(getFilter("fadeInMovit", info->producer));
+                    if (!filter || !filter->is_valid())
+                        filter.reset(getFilter("fadeInVulkan", info->producer));
                     if (filter && filter->is_valid() && filter->get(kShotcutAnimInProperty))
                         return filter->get_int(kShotcutAnimInProperty);
                     else
@@ -406,6 +408,8 @@ QVariant MultitrackModel::data(const QModelIndex &index, int role) const
                         filter.reset(getFilter("fadeOutBrightness", info->producer));
                     if (!filter || !filter->is_valid())
                         filter.reset(getFilter("fadeOutMovit", info->producer));
+                    if (!filter || !filter->is_valid())
+                        filter.reset(getFilter("fadeOutVulkan", info->producer));
                     if (filter && filter->is_valid() && filter->get(kShotcutAnimOutProperty))
                         return filter->get_int(kShotcutAnimOutProperty);
                     else
@@ -2023,6 +2027,9 @@ void MultitrackModel::splitClip(int trackIndex, int clipIndex, int position)
             filter.reset(getFilter("fadeOutMovit", &producer));
             if (filter && filter->is_valid())
                 producer.detach(*filter);
+            filter.reset(getFilter("fadeOutVulkan", &producer));
+            if (filter && filter->is_valid())
+                producer.detach(*filter);
             filter.reset(getFilter("fadeInVolume", info->producer));
             if (filter && filter->is_valid())
                 info->producer->detach(*filter);
@@ -2030,6 +2037,9 @@ void MultitrackModel::splitClip(int trackIndex, int clipIndex, int position)
             if (filter && filter->is_valid())
                 info->producer->detach(*filter);
             filter.reset(getFilter("fadeInMovit", info->producer));
+            if (filter && filter->is_valid())
+                info->producer->detach(*filter);
+            filter.reset(getFilter("fadeInVulkan", info->producer));
             if (filter && filter->is_valid())
                 info->producer->detach(*filter);
 
@@ -2092,6 +2102,9 @@ void MultitrackModel::joinClips(int trackIndex, int clipIndex)
         if (filter && filter->is_valid())
             clip->parent().attach(*filter);
         filter.reset(getFilter("fadeOutMovit", info->producer));
+        if (filter && filter->is_valid())
+            clip->parent().attach(*filter);
+        filter.reset(getFilter("fadeOutVulkan", info->producer));
         if (filter && filter->is_valid())
             clip->parent().attach(*filter);
 
@@ -2175,6 +2188,28 @@ static void moveBeforeFirstAudioFilter(Mlt::Producer *producer)
     producer->move_filter(n - 1, index);
 }
 
+static bool serviceIs(Mlt::Service *service, const char *name)
+{
+    const char *value = service ? service->get("mlt_service") : nullptr;
+    return value && !qstrcmp(value, name);
+}
+
+static void setOpacityFadeIn(Mlt::Filter *filter, int duration)
+{
+    const char *key = serviceIs(filter, "placebo.movit.opacity") ? "param.opacity" : "opacity";
+    filter->clear(key);
+    filter->anim_set(key, 0, 0, 0, mlt_keyframe_smooth_natural);
+    filter->anim_set(key, 1, duration - 1);
+}
+
+static void setOpacityFadeOut(Mlt::Filter *filter, int frameCount, int duration)
+{
+    const char *key = serviceIs(filter, "placebo.movit.opacity") ? "param.opacity" : "opacity";
+    filter->clear(key);
+    filter->anim_set(key, 1, frameCount - std::max(duration, 2), 0, mlt_keyframe_smooth_natural);
+    filter->anim_set(key, 0, frameCount - 1);
+}
+
 /*!
     \qmlmethod void MultitrackModel::fadeIn(int trackIndex, int clipIndex, int duration)
     \brief Sets the fade-in \a duration (frames) of the clip at (\a trackIndex, \a clipIndex).
@@ -2197,7 +2232,9 @@ void MultitrackModel::fadeIn(int trackIndex, int clipIndex, int duration)
                 && (!info->producer->get("video_index")
                     || info->producer->get_int("video_index") != -1)) {
                 // Get video filter.
-                if (Settings.isMovit())
+                if (Settings.isVulkan())
+                    filter.reset(getFilter("fadeInVulkan", info->producer));
+                else if (Settings.isMovit())
                     filter.reset(getFilter("fadeInMovit", info->producer));
                 else
                     filter.reset(getFilter("fadeInBrightness", info->producer));
@@ -2205,7 +2242,13 @@ void MultitrackModel::fadeIn(int trackIndex, int clipIndex, int duration)
                 if (duration > 0) {
                     // Add video filter if needed.
                     if (!filter) {
-                        if (Settings.isMovit()) {
+                        if (Settings.isVulkan()) {
+                            Mlt::Filter f(MLT.profile(), "placebo.movit.opacity");
+                            f.set(kShotcutFilterProperty, "fadeInVulkan");
+                            f.set("param.alpha", i == bottomVideoTrackMltIndex() ? 1 : -1);
+                            info->producer->attach(f);
+                            filter.reset(new Mlt::Filter(f));
+                        } else if (Settings.isMovit()) {
                             Mlt::Filter f(MLT.profile(), "movit.opacity");
                             f.set(kShotcutFilterProperty, "fadeInMovit");
                             f.set("alpha", i == bottomVideoTrackMltIndex() ? 1 : -1);
@@ -2228,11 +2271,9 @@ void MultitrackModel::fadeIn(int trackIndex, int clipIndex, int duration)
                     }
 
                     // Adjust video filter.
-                    if (Settings.isMovit()) {
-                        // Special handling for animation keyframes on movit.opacity.
-                        filter->clear("opacity");
-                        filter->anim_set("opacity", 0, 0, 0, mlt_keyframe_smooth_natural);
-                        filter->anim_set("opacity", 1, duration - 1);
+                    if (serviceIs(filter.data(), "placebo.movit.opacity")
+                        || serviceIs(filter.data(), "movit.opacity")) {
+                        setOpacityFadeIn(filter.data(), duration);
                     } else {
                         // Special handling for animation keyframes on brightness.
                         const char *key = filter->get_int("alpha") != 1 ? "alpha" : "level";
@@ -2324,7 +2365,9 @@ void MultitrackModel::fadeOut(int trackIndex, int clipIndex, int duration)
                 && (!info->producer->get("video_index")
                     || info->producer->get_int("video_index") != -1)) {
                 // Get video filter.
-                if (Settings.isMovit())
+                if (Settings.isVulkan())
+                    filter.reset(getFilter("fadeOutVulkan", info->producer));
+                else if (Settings.isMovit())
                     filter.reset(getFilter("fadeOutMovit", info->producer));
                 else
                     filter.reset(getFilter("fadeOutBrightness", info->producer));
@@ -2332,7 +2375,13 @@ void MultitrackModel::fadeOut(int trackIndex, int clipIndex, int duration)
                 if (duration > 0) {
                     // Add video filter if needed.
                     if (!filter) {
-                        if (Settings.isMovit()) {
+                        if (Settings.isVulkan()) {
+                            Mlt::Filter f(MLT.profile(), "placebo.movit.opacity");
+                            f.set(kShotcutFilterProperty, "fadeOutVulkan");
+                            f.set("param.alpha", i == bottomVideoTrackMltIndex() ? 1 : -1);
+                            info->producer->attach(f);
+                            filter.reset(new Mlt::Filter(f));
+                        } else if (Settings.isMovit()) {
                             Mlt::Filter f(MLT.profile(), "movit.opacity");
                             f.set(kShotcutFilterProperty, "fadeOutMovit");
                             f.set("alpha", i == bottomVideoTrackMltIndex() ? 1 : -1);
@@ -2355,15 +2404,9 @@ void MultitrackModel::fadeOut(int trackIndex, int clipIndex, int duration)
                     }
 
                     // Adjust video filter.
-                    if (Settings.isMovit()) {
-                        // Special handling for animation keyframes on movit.opacity.
-                        filter->clear("opacity");
-                        filter->anim_set("opacity",
-                                         1,
-                                         info->frame_count - std::max(duration, 2),
-                                         0,
-                                         mlt_keyframe_smooth_natural);
-                        filter->anim_set("opacity", 0, info->frame_count - 1);
+                    if (serviceIs(filter.data(), "placebo.movit.opacity")
+                        || serviceIs(filter.data(), "movit.opacity")) {
+                        setOpacityFadeOut(filter.data(), info->frame_count, duration);
                     } else {
                         // Special handling for animation keyframes on brightness.
                         const char *key = filter->get_int("alpha") != 1 ? "alpha" : "level";
@@ -3233,11 +3276,11 @@ void MultitrackModel::onFilterChanged(Mlt::Service *filter)
                 QModelIndex modelIndex = createIndex(parts[0].toInt(), 0, parts[1].toInt());
                 QVector<int> roles;
                 const char *name = filter->get(kShotcutFilterProperty);
-                if (!qstrcmp("fadeInMovit", name) || !qstrcmp("fadeInBrightness", name)
-                    || !qstrcmp("fadeInVolume", name))
+                if (!qstrcmp("fadeInMovit", name) || !qstrcmp("fadeInVulkan", name)
+                    || !qstrcmp("fadeInBrightness", name) || !qstrcmp("fadeInVolume", name))
                     roles << FadeInRole;
-                else if (!qstrcmp("fadeOutMovit", name) || !qstrcmp("fadeOutBrightness", name)
-                         || !qstrcmp("fadeOutVolume", name))
+                else if (!qstrcmp("fadeOutMovit", name) || !qstrcmp("fadeOutVulkan", name)
+                         || !qstrcmp("fadeOutBrightness", name) || !qstrcmp("fadeOutVolume", name))
                     roles << FadeOutRole;
                 else if (!qstrcmp("audioGain", name))
                     roles << GainRole;
