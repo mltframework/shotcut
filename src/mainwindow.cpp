@@ -1963,32 +1963,43 @@ bool MainWindow::isCompatibleWithProcessingMode(MltXmlChecker &checker,
 {
     bool result = true;
     converted = false;
+    QString message;
     if (checker.needsGPU() && !Settings.isMovit() && !Settings.isVulkan()) {
         LOG_INFO() << "file uses GPU but GPU not enabled";
-        QMessageBox dialog(
-            QMessageBox::Question,
-            qApp->applicationName(),
-            tr("The file you opened uses GPU processing, which is not enabled.\n"
-               "Do you want Shotcut to convert it for CPU? Conversion is an approximation.\n\n"
-               "If you choose Yes, Shotcut will create a copy of your project\n"
-               "with \"- Converted for CPU\" in the file name and open it."),
-            QMessageBox::No | QMessageBox::Yes,
-            this);
-        dialog.setWindowModality(QmlApplication::dialogModality());
-        dialog.setDefaultButton(QMessageBox::Yes);
-        dialog.setEscapeButton(QMessageBox::No);
-        if (dialog.exec() == QMessageBox::Yes)
-            converted = result = saveConvertedXmlFile(checker, fileName);
-        else
-            result = false;
-    } else if (checker.needsCPU() && (Settings.isMovit() || Settings.isVulkan())) {
-        LOG_INFO() << "file uses GPU incompatible filters but GPU processing is enabled";
+        message = tr(
+            "The file you opened uses GPU processing, which is not enabled.\n"
+            "Do you want Shotcut to convert it for CPU? Conversion is an approximation.\n\n"
+            "If you choose Yes, Shotcut will create a copy of your project\n"
+            "with \"- Converted for CPU\" in the file name and open it.");
+    } else if (Settings.isMovit() && checker.needsVulkan()) {
+        LOG_INFO() << "file uses Vulkan but OpenGL GPU processing is enabled";
+        message = tr("The file you opened uses Vulkan processing, which is not enabled.\n"
+                     "Do you want Shotcut to convert it for OpenGL?\n\n"
+                     "If you choose Yes, Shotcut will create a copy of your project\n"
+                     "with \"- Converted for OpenGL\" in the file name and open it.");
+    } else if (Settings.isMovit() && checker.needsCPU()) {
+        LOG_INFO() << "file uses GPU incompatible filters but OpenGL GPU processing is enabled";
+        message = tr("The file you opened uses CPU processing, which is not enabled.\n"
+                     "Do you want Shotcut to convert it for OpenGL?\n\n"
+                     "If you choose Yes, Shotcut will create a copy of your project\n"
+                     "with \"- Converted for OpenGL\" in the file name and open it.");
+    } else if (Settings.isVulkan() && checker.needsMovit()) {
+        LOG_INFO() << "file uses OpenGL GPU processing but Vulkan processing is enabled";
+        message = tr("The file you opened uses OpenGL processing, which is not enabled.\n"
+                     "Do you want Shotcut to convert it for Vulkan?\n\n"
+                     "If you choose Yes, Shotcut will create a copy of your project\n"
+                     "with \"- Converted for Vulkan\" in the file name and open it.");
+    } else if (Settings.isVulkan() && checker.needsCPU()) {
+        LOG_INFO() << "file uses GPU incompatible filters but Vulkan processing is enabled";
+        message = tr("The file you opened uses CPU processing, which is not enabled.\n"
+                     "Do you want Shotcut to convert it for Vulkan?\n\n"
+                     "If you choose Yes, Shotcut will create a copy of your project\n"
+                     "with \"- Converted for Vulkan\" in the file name and open it.");
+    }
+    if (!message.isEmpty()) {
         QMessageBox dialog(QMessageBox::Question,
                            qApp->applicationName(),
-                           tr("The file you opened uses CPU processing, which is not enabled.\n"
-                              "Do you want Shotcut to convert it for GPU?\n\n"
-                              "If you choose Yes, Shotcut will create a copy of your project\n"
-                              "with \"- Converted for GPU\" in the file name and open it."),
+                           message,
                            QMessageBox::No | QMessageBox::Yes,
                            this);
         dialog.setWindowModality(QmlApplication::dialogModality());
@@ -2005,8 +2016,9 @@ bool MainWindow::isCompatibleWithProcessingMode(MltXmlChecker &checker,
 bool MainWindow::saveConvertedXmlFile(MltXmlChecker &checker, QString &fileName)
 {
     QFileInfo fi(fileName);
-    const auto convertedStr = (Settings.isMovit() || Settings.isVulkan()) ? tr("Converted for GPU")
-                                                                          : tr("Converted for CPU");
+    const auto convertedStr = Settings.isVulkan()  ? tr("Converted for Vulkan")
+                              : Settings.isMovit() ? tr("Converted for OpenGL")
+                                                   : tr("Converted for CPU");
     auto filename = QStringLiteral("%1/%2 - %3.%4")
                         .arg(fi.path(), fi.completeBaseName(), convertedStr, fi.suffix());
     auto caption = tr("Save Converted XML");

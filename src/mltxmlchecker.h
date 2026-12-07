@@ -40,7 +40,9 @@ public:
     MltXmlChecker();
     QXmlStreamReader::Error check(const QString &fileName);
     QString errorString() const;
-    bool needsGPU() const { return m_needsGPU; }
+    bool needsGPU() const { return m_needsMovit || m_needsVulkan; }
+    bool needsMovit() const { return m_needsMovit; }
+    bool needsVulkan() const { return m_needsVulkan; }
     bool needsCPU() const { return m_needsCPU; }
     bool hasEffects() const { return m_hasEffects; }
     bool isConverted() const { return m_isConverted; }
@@ -59,7 +61,7 @@ private:
     bool checkNumericString(QString &value);
     bool fixWebVfxPath(QString &resource);
     bool readResourceProperty(const QString &name, QString &value);
-    void checkGpuEffects(const QString &mlt_service);
+    void checkGpuEffects(const QString &mlt_service, const QVector<MltProperty> &properties);
     void checkCpuEffects(const QString &mlt_service);
     void checkUnlinkedFile(const QString &mlt_service);
     bool fixUnlinkedFile(QString &value);
@@ -71,13 +73,17 @@ private:
     void checkAudioGain(const QString &mlt_service, QVector<MltProperty> &properties);
     void replaceWebVfxCropFilters(QString &mlt_service, QVector<MltProperty> &properties);
     void replaceWebVfxChoppyFilter(QString &mlt_service, QVector<MltProperty> &properties);
-    void replaceMovitServices(QString &mlt_service, QVector<MltProperty> &properties);
+    void replaceGpuServices(QString &mlt_service, QVector<MltProperty> &properties);
+    void replaceWithVulkan(QString &mlt_service, QVector<MltProperty> &properties);
+    void replaceVulkanWithMovit(QString &mlt_service, QVector<MltProperty> &properties);
+    void replaceMovitWithCpu(QString &mlt_service, QVector<MltProperty> &properties);
     void checkForProxy(const QString &mlt_service, QVector<MltProperty> &properties);
     bool checkMltVersion();
 
     QXmlStreamReader m_xml;
     QXmlStreamWriter m_newXml;
-    bool m_needsGPU;
+    bool m_needsMovit;
+    bool m_needsVulkan;
     bool m_needsCPU;
     bool m_hasEffects;
     bool m_isConverted;

@@ -100,8 +100,50 @@ static int cairoBlendModeToCompositing(QString mode, bool *isExact = nullptr)
     return 0;
 }
 
+static void applyServiceReplacement(QString &mlt_service,
+                                    const QString &new_mlt_service,
+                                    QVector<QPair<QString, QString>> &properties,
+                                    const QString &newFilterName,
+                                    bool &isConverted)
+{
+    if (new_mlt_service == mlt_service)
+        return;
+    bool hasFilterProp = false;
+    for (auto &p : properties) {
+        if (p.first == "mlt_service") {
+            p.second = new_mlt_service;
+            isConverted = true;
+        } else if (p.first == kShotcutFilterProperty) {
+            p.second = newFilterName;
+            hasFilterProp = true;
+        }
+    }
+    if (!hasFilterProp && !newFilterName.isEmpty())
+        properties << QPair<QString, QString>(kShotcutFilterProperty, newFilterName);
+    mlt_service = new_mlt_service;
+}
+
+static void prefixProperties(QVector<QPair<QString, QString>> &properties,
+                             const QStringList &names,
+                             const QString &prefix)
+{
+    for (auto &p : properties) {
+        if (names.contains(p.first))
+            p.first.prepend(prefix);
+    }
+}
+
+static void stripPropertyPrefix(QVector<QPair<QString, QString>> &properties, const QString &prefix)
+{
+    for (auto &p : properties) {
+        if (p.first.startsWith(prefix))
+            p.first.remove(0, prefix.size());
+    }
+}
+
 MltXmlChecker::MltXmlChecker()
-    : m_needsGPU(false)
+    : m_needsMovit(false)
+    , m_needsVulkan(false)
     , m_needsCPU(false)
     , m_hasEffects(false)
     , m_isConverted(false)
@@ -239,10 +281,16 @@ void MltXmlChecker::readMlt()
             const auto element = m_xml.name().toString();
             if (element != "property") {
                 if (!m_isTractorTransition && element == "tractor") {
-                    if (m_isConverted) {
+                    const bool needsConversion = m_isConverted
+                                                 || (m_needsCPU
+                                                     && (Settings.isMovit() || Settings.isVulkan()))
+                                                 || (m_needsMovit && !Settings.isMovit())
+                                                 || (m_needsVulkan && !Settings.isVulkan());
+                    if (needsConversion) {
                         m_newXml.writeStartElement("property");
                         m_newXml.writeAttribute("name", kShotcutProjectProcessingMode);
-                        m_newXml.writeCharacters(m_needsGPU ? "Native8Cpu" : "Linear10GpuCpu");
+                        m_newXml.writeCharacters(
+                            Settings.processingModeStr(Settings.processingMode()));
                         m_newXml.writeEndElement();
 
                     } else if (!m_processingMode.isEmpty()) {
@@ -308,7 +356,7 @@ void MltXmlChecker::processProperties()
 
     if (mlt_class == "filter" || mlt_class == "transition" || mlt_class == "producer"
         || mlt_class == "chain" || mlt_class == "link") {
-        checkGpuEffects(mlt_service);
+        checkGpuEffects(mlt_service, newProperties);
         checkCpuEffects(mlt_service);
         checkUnlinkedFile(mlt_service);
         checkIncludesSelf(newProperties);
@@ -317,7 +365,7 @@ void MltXmlChecker::processProperties()
         checkAudioGain(mlt_service, newProperties);
         replaceWebVfxCropFilters(mlt_service, newProperties);
         replaceWebVfxChoppyFilter(mlt_service, newProperties);
-        replaceMovitServices(mlt_service, newProperties);
+        replaceGpuServices(mlt_service, newProperties);
         bool proxyEnabled = Settings.proxyEnabled();
         if (proxyEnabled)
             checkForProxy(mlt_service, newProperties);
@@ -496,19 +544,34 @@ bool MltXmlChecker::readResourceProperty(const QString &name, QString &value)
     return false;
 }
 
-void MltXmlChecker::checkGpuEffects(const QString &mlt_service)
+void MltXmlChecker::checkGpuEffects(const QString &mlt_service,
+                                    const QVector<MltProperty> &properties)
 {
     // Check for GPU effects.
     if (!MLT.isAudioFilter(mlt_service))
         m_hasEffects = true;
-    if (MLT.isGpuFilter(mlt_service))
-        m_needsGPU = true;
+    if (MLT.isVulkanFilter(mlt_service)) {
+        m_needsVulkan = true;
+    } else if (MLT.isGpuFilter(mlt_service)) {
+        m_needsMovit = true;
+    } else if (mlt_service == "crop") {
+        for (const auto &p : properties) {
+            if (p.first == kShotcutFilterProperty) {
+                if (p.second == "placebo.crop")
+                    m_needsVulkan = true;
+                else if (p.second == "movit.crop")
+                    m_needsMovit = true;
+                break;
+            }
+        }
+    }
 }
 
 void MltXmlChecker::checkCpuEffects(const QString &mlt_service)
 {
     const bool isCpuOnlyService = mlt_service.startsWith("qtblend")
                                   || mlt_service.startsWith("frei0r.cairoblend")
+                                  || mlt_service == "cairoblend_mode" || mlt_service == "luma"
                                   || mlt_service.startsWith("choppy");
     if (!isCpuOnlyService)
         return;
@@ -652,13 +715,16 @@ void MltXmlChecker::checkAudioGain(const QString &mlt_service, QVector<MltProper
     }
 }
 
-void MltXmlChecker::replaceMovitServices(QString &mlt_service, QVector<MltProperty> &properties)
+void MltXmlChecker::replaceGpuServices(QString &mlt_service, QVector<MltProperty> &properties)
 {
-    auto new_mlt_service = mlt_service;
-    QString newFilterName;
-    if (Settings.isMovit()) {
-        // Only convert the transitions (including track blenders).
-        // CPU filters still work in GPU mode, and the user can chooose to replace them.
+    if (Settings.isVulkan()) {
+        replaceWithVulkan(mlt_service, properties);
+    } else if (Settings.isMovit()) {
+        replaceVulkanWithMovit(mlt_service, properties);
+        // Only convert the transitions (including track blenders) and blend_mode from CPU.
+        // CPU filters still work in GPU mode, and the user can choose to replace them.
+        auto new_mlt_service = mlt_service;
+        QString newFilterName;
         if (mlt_service == "luma") {
             new_mlt_service = "movit.luma_mix";
         } else if (mlt_service == "qtblend") {
@@ -677,176 +743,474 @@ void MltXmlChecker::replaceMovitServices(QString &mlt_service, QVector<MltProper
                     p.second = QString::number(compositing);
                 }
             }
+        } else if (mlt_service == "qtblend_mode") {
+            new_mlt_service = "movit.overlay_mode";
+            newFilterName = "movitBlendMode";
+        } else if (mlt_service == "cairoblend_mode") {
+            new_mlt_service = "movit.overlay_mode";
+            newFilterName = "movitBlendMode";
+            for (auto &p : properties) {
+                if (p.first == "mode") {
+                    bool isExact = false;
+                    const int compositing = cairoBlendModeToCompositing(p.second, &isExact);
+                    if (!isExact) {
+                        LOG_WARNING() << "Approximating cairoblend_mode blend mode" << p.second
+                                      << "to movit.overlay_mode mode" << compositing;
+                    }
+                    p.second = QString::number(compositing);
+                }
+            }
+        }
+        applyServiceReplacement(mlt_service,
+                                new_mlt_service,
+                                properties,
+                                newFilterName,
+                                m_isConverted);
+    } else {
+        replaceVulkanWithMovit(mlt_service, properties);
+        replaceMovitWithCpu(mlt_service, properties);
+    }
+}
+
+void MltXmlChecker::replaceWithVulkan(QString &mlt_service, QVector<MltProperty> &properties)
+{
+    auto new_mlt_service = mlt_service;
+    QString newFilterName;
+    if (mlt_service == "luma" || mlt_service == "movit.luma_mix") {
+        new_mlt_service = "placebo.luma_mix";
+    } else if (mlt_service == "qtblend" || mlt_service == "movit.overlay") {
+        new_mlt_service = "placebo.blend";
+        for (auto &p : properties) {
+            if (p.first == "compositing") {
+                p.first = "mode";
+                break;
+            }
+        }
+    } else if (mlt_service == "frei0r.cairoblend") {
+        new_mlt_service = "placebo.blend";
+        for (auto &p : properties) {
+            if (p.first == "1") {
+                bool isExact = false;
+                const int compositing = cairoBlendModeToCompositing(p.second, &isExact);
+                if (!isExact) {
+                    LOG_WARNING() << "Approximating frei0r.cairoblend blend mode" << p.second
+                                  << "to placebo.blend mode" << compositing;
+                }
+                p.first = "mode";
+                p.second = QString::number(compositing);
+            }
+        }
+    } else if (mlt_service == "qtblend_mode" || mlt_service == "movit.overlay_mode") {
+        new_mlt_service = "placebo.blend_mode";
+        newFilterName = "vulkanBlendMode";
+    } else if (mlt_service == "cairoblend_mode") {
+        new_mlt_service = "placebo.blend_mode";
+        newFilterName = "vulkanBlendMode";
+        for (auto &p : properties) {
+            if (p.first == "mode") {
+                bool isExact = false;
+                const int compositing = cairoBlendModeToCompositing(p.second, &isExact);
+                if (!isExact) {
+                    LOG_WARNING() << "Approximating cairoblend_mode blend mode" << p.second
+                                  << "to placebo.blend_mode mode" << compositing;
+                }
+                p.second = QString::number(compositing);
+            }
+        }
+    } else if (mlt_service == "movit.blur") {
+        new_mlt_service = "placebo.movit.blur";
+        prefixProperties(properties, {QStringLiteral("radius")}, QStringLiteral("param."));
+    } else if (mlt_service == "crop") {
+        for (auto &p : properties) {
+            if (p.first == kShotcutFilterProperty && p.second == "movit.crop") {
+                p.second = "placebo.crop";
+                m_isConverted = true;
+                break;
+            }
+        }
+    } else if (mlt_service == "movit.diffusion") {
+        new_mlt_service = "placebo.movit.diffusion";
+        for (auto &p : properties) {
+            if (p.first == "radius") {
+                p.first = "param.radius";
+            } else if (p.first == "mix") {
+                p.first = "param.mix_amount";
+            }
+        }
+    } else if (mlt_service == "movit.flip") {
+        new_mlt_service = "avfilter.vflip_vulkan";
+    } else if (mlt_service == "movit.glow") {
+        new_mlt_service = "placebo.movit.glow";
+        prefixProperties(properties,
+                         {QStringLiteral("radius"),
+                          QStringLiteral("blur_mix"),
+                          QStringLiteral("highlight_cutoff")},
+                         QStringLiteral("param."));
+    } else if (mlt_service == "movit.lift_gamma_gain") {
+        new_mlt_service = "placebo.movit.lift_gamma_gain";
+        for (auto &p : properties) {
+            if (p.first == kShotcutFilterProperty && p.second == "movitContrast") {
+                newFilterName = "vulkanContrast";
+                break;
+            }
+        }
+        prefixProperties(properties,
+                         {QStringLiteral("lift_r"),
+                          QStringLiteral("lift_g"),
+                          QStringLiteral("lift_b"),
+                          QStringLiteral("gamma_r"),
+                          QStringLiteral("gamma_g"),
+                          QStringLiteral("gamma_b"),
+                          QStringLiteral("gain_r"),
+                          QStringLiteral("gain_g"),
+                          QStringLiteral("gain_b")},
+                         QStringLiteral("param."));
+    } else if (mlt_service == "movit.mirror") {
+        new_mlt_service = "avfilter.hflip_vulkan";
+    } else if (mlt_service == "movit.opacity") {
+        new_mlt_service = "placebo.movit.opacity";
+        bool isMovitOpacity = false;
+        for (auto &p : properties) {
+            if (p.first == kShotcutFilterProperty) {
+                if (p.second == "fadeInMovit") {
+                    newFilterName = "fadeInVulkan";
+                } else if (p.second == "fadeOutMovit") {
+                    newFilterName = "fadeOutVulkan";
+                } else if (p.second == "movitOpacity") {
+                    newFilterName = "placeboOpacity";
+                    isMovitOpacity = true;
+                } else if (p.second == "movitBrightness") {
+                    newFilterName = "vulkanBrightness";
+                }
+                break;
+            }
+        }
+        if (isMovitOpacity) {
+            properties.removeIf([](const auto &prop) { return prop.first == "alpha"; });
+            prefixProperties(properties, {QStringLiteral("opacity")}, QStringLiteral("param."));
+        } else {
+            prefixProperties(properties,
+                             {QStringLiteral("opacity"), QStringLiteral("alpha")},
+                             QStringLiteral("param."));
+        }
+    } else if (mlt_service == "movit.rect") {
+        new_mlt_service = "placebo.rect";
+        newFilterName = "vulkanSizePosition";
+    } else if (mlt_service == "movit.saturation") {
+        new_mlt_service = "placebo.movit.saturation";
+        prefixProperties(properties, {QStringLiteral("saturation")}, QStringLiteral("param."));
+    } else if (mlt_service == "movit.sharpen") {
+        new_mlt_service = "placebo.movit.sharpen";
+        prefixProperties(properties,
+                         {QStringLiteral("matrix_size"),
+                          QStringLiteral("circle_radius"),
+                          QStringLiteral("gaussian_radius"),
+                          QStringLiteral("correlation"),
+                          QStringLiteral("noise")},
+                         QStringLiteral("param."));
+    } else if (mlt_service == "movit.vignette") {
+        new_mlt_service = "placebo.movit.vignette";
+        prefixProperties(properties,
+                         {QStringLiteral("radius"), QStringLiteral("inner_radius")},
+                         QStringLiteral("param."));
+    } else if (mlt_service == "movit.white_balance") {
+        new_mlt_service = "placebo.movit.white_balance";
+        prefixProperties(properties,
+                         {QStringLiteral("neutral_color"), QStringLiteral("color_temperature")},
+                         QStringLiteral("param."));
+    } else {
+        properties.removeIf([](const auto &prop) { return prop.first.startsWith("movit."); });
+    }
+    applyServiceReplacement(mlt_service, new_mlt_service, properties, newFilterName, m_isConverted);
+}
+
+void MltXmlChecker::replaceVulkanWithMovit(QString &mlt_service, QVector<MltProperty> &properties)
+{
+    auto new_mlt_service = mlt_service;
+    QString newFilterName;
+    if (mlt_service == "placebo.luma_mix") {
+        new_mlt_service = "movit.luma_mix";
+    } else if (mlt_service == "placebo.blend") {
+        new_mlt_service = "movit.overlay";
+        for (auto &p : properties) {
+            if (p.first == "mode") {
+                p.first = "compositing";
+                break;
+            }
+        }
+    } else if (mlt_service == "placebo.blend_mode") {
+        new_mlt_service = "movit.overlay_mode";
+        newFilterName = "movitBlendMode";
+    } else if (mlt_service == "placebo.movit.blur") {
+        new_mlt_service = "movit.blur";
+        stripPropertyPrefix(properties, QStringLiteral("param."));
+    } else if (mlt_service == "crop") {
+        for (auto &p : properties) {
+            if (p.first == kShotcutFilterProperty && p.second == "placebo.crop") {
+                p.second = "movit.crop";
+                m_isConverted = true;
+                break;
+            }
+        }
+    } else if (mlt_service == "placebo.movit.diffusion") {
+        new_mlt_service = "movit.diffusion";
+        for (auto &p : properties) {
+            if (p.first == "param.mix_amount") {
+                p.first = "mix";
+            }
+        }
+        stripPropertyPrefix(properties, QStringLiteral("param."));
+    } else if (mlt_service == "avfilter.vflip_vulkan") {
+        new_mlt_service = "movit.flip";
+    } else if (mlt_service == "placebo.movit.glow") {
+        new_mlt_service = "movit.glow";
+        stripPropertyPrefix(properties, QStringLiteral("param."));
+    } else if (mlt_service == "placebo.movit.lift_gamma_gain") {
+        new_mlt_service = "movit.lift_gamma_gain";
+        for (auto &p : properties) {
+            if (p.first == kShotcutFilterProperty && p.second == "vulkanContrast") {
+                newFilterName = "movitContrast";
+                break;
+            }
+        }
+        stripPropertyPrefix(properties, QStringLiteral("param."));
+    } else if (mlt_service == "avfilter.hflip_vulkan") {
+        new_mlt_service = "movit.mirror";
+    } else if (mlt_service == "placebo.movit.opacity") {
+        new_mlt_service = "movit.opacity";
+        bool isPlaceboOpacity = false;
+        for (auto &p : properties) {
+            if (p.first == kShotcutFilterProperty) {
+                if (p.second == "fadeInVulkan") {
+                    newFilterName = "fadeInMovit";
+                } else if (p.second == "fadeOutVulkan") {
+                    newFilterName = "fadeOutMovit";
+                } else if (p.second == "placeboOpacity") {
+                    newFilterName = "movitOpacity";
+                    isPlaceboOpacity = true;
+                } else if (p.second == "vulkanBrightness") {
+                    newFilterName = "movitBrightness";
+                }
+                break;
+            }
+        }
+        stripPropertyPrefix(properties, QStringLiteral("param."));
+        if (isPlaceboOpacity) {
+            QString opacityValue;
+            bool hasAlpha = false;
+            for (const auto &p : properties) {
+                if (p.first == "opacity")
+                    opacityValue = p.second;
+                else if (p.first == "alpha")
+                    hasAlpha = true;
+            }
+            if (!hasAlpha && !opacityValue.isEmpty())
+                properties << MltProperty("alpha", opacityValue);
+        }
+    } else if (mlt_service == "placebo.rect") {
+        new_mlt_service = "movit.rect";
+        newFilterName = "movitSizePosition";
+    } else if (mlt_service == "placebo.movit.saturation") {
+        new_mlt_service = "movit.saturation";
+        stripPropertyPrefix(properties, QStringLiteral("param."));
+    } else if (mlt_service == "placebo.movit.sharpen") {
+        new_mlt_service = "movit.sharpen";
+        stripPropertyPrefix(properties, QStringLiteral("param."));
+    } else if (mlt_service == "placebo.movit.vignette") {
+        new_mlt_service = "movit.vignette";
+        properties.removeIf([](const auto &prop) { return prop.first == "param.channels"; });
+        stripPropertyPrefix(properties, QStringLiteral("param."));
+    } else if (mlt_service == "placebo.movit.white_balance") {
+        new_mlt_service = "movit.white_balance";
+        stripPropertyPrefix(properties, QStringLiteral("param."));
+    } else if (mlt_service == "avfilter.avgblur_vulkan") {
+        new_mlt_service = "box_blur";
+        properties.removeIf([](const auto &prop) { return prop.first == "av.planes"; });
+        for (auto &p : properties) {
+            if (p.first == "av.sizeX") {
+                p.first = "hradius";
+            } else if (p.first == "av.sizeY") {
+                p.first = "vradius";
+            }
+        }
+    } else if (mlt_service == "placebo.garamond13.unsharp_mask") {
+        properties.removeIf([](const auto &prop) { return prop.first.startsWith("param."); });
+        if (Settings.isMovit()) {
+            new_mlt_service = "movit.sharpen";
+        } else {
+            new_mlt_service = "frei0r.sharpness";
+            properties << MltProperty("0", "0.5");
+            properties << MltProperty("1", "0.5");
+        }
+    }
+    applyServiceReplacement(mlt_service, new_mlt_service, properties, newFilterName, m_isConverted);
+}
+
+void MltXmlChecker::replaceMovitWithCpu(QString &mlt_service, QVector<MltProperty> &properties)
+{
+    auto new_mlt_service = mlt_service;
+    QString newFilterName;
+    if (mlt_service == "movit.blur") {
+        new_mlt_service = "avfilter.gblur";
+        newFilterName = "blur_gaussian_av";
+        for (auto &p : properties) {
+            if (p.first == "radius") {
+                p.first = "av.sigma";
+                properties << MltProperty("av.sigmaV", p.second);
+                break;
+            }
+        }
+    } else if (mlt_service == "crop") {
+        for (auto &p : properties) {
+            if (p.first == kShotcutFilterProperty
+                && (p.second == "movit.crop" || p.second == "placebo.crop")) {
+                properties.removeOne(p);
+                m_isConverted = true;
+                break;
+            }
+        }
+    } else if (mlt_service == "movit.diffusion") {
+        new_mlt_service = "avfilter.smartblur";
+        // not really convertible, but replace with smartblur's defaults
+        for (auto &p : properties) {
+            if (p.first == "radius") {
+                p.first = "av.luma_radius";
+                p.second = "2.5";
+            } else if (p.first == "mix") {
+                p.first = "av.luma_strength";
+                p.second = "0.5";
+            }
+        }
+        properties << MltProperty("av.chroma_radius", "2.5");
+        properties << MltProperty("av.chroma_strength", "0.5");
+        properties << MltProperty("av.luma_threshold", "3");
+        properties << MltProperty("av.chroma_threshold", "3");
+    } else if (mlt_service == "movit.flip") {
+        new_mlt_service = "avfilter.vflip";
+    } else if (mlt_service == "movit.glow") {
+        new_mlt_service = "frei0r.glow";
+        for (auto &p : properties) {
+            if (p.first == "radius") {
+                p.first = "0";
+                p.second = QString::number(p.second.toFloat() / 100.0);
+                break;
+            }
+        }
+    } else if (mlt_service == "movit.lift_gamma_gain") {
+        new_mlt_service = "lift_gamma_gain";
+        for (auto &p : properties) {
+            if (p.first == kShotcutFilterProperty && p.second == "movitContrast") {
+                newFilterName = "contrast";
+                break;
+            }
+        }
+    } else if (mlt_service == "movit.luma_mix") {
+        new_mlt_service = "luma";
+    } else if (mlt_service == "movit.mirror") {
+        new_mlt_service = "avfilter.hflip";
+    } else if (mlt_service == "movit.opacity") {
+        new_mlt_service = "brightness";
+        QString alpha;
+        for (auto &p : properties) {
+            if (p.first == kShotcutFilterProperty) {
+                if (p.second == "fadeInMovit" || p.second == "fadeOutMovit") {
+                    newFilterName = p.second;
+                    newFilterName.replace("Movit", "Brightness");
+                    for (auto &p2 : properties) {
+                        if (p2.first == "alpha") {
+                            alpha = p2.second;
+                            if (alpha == "-1")
+                                p2.first = "level";
+                            p2.second = "1";
+                            break;
+                        }
+                    }
+                } else if (p.second == "movitOpacity") {
+                    newFilterName = "brightnessOpacity";
+                } else {
+                    // Brightness filter, cause "opacity" to be converted to "level" below
+                    alpha = "1";
+                }
+                break;
+            }
+        }
+        if (alpha == "-1") {
+            // Fade opacity
+            for (auto &p : properties) {
+                if (p.first == "opacity") {
+                    p.first = "alpha";
+                    break;
+                }
+            }
+        } else if (!alpha.isEmpty()) {
+            // Fade with black
+            for (auto &p : properties) {
+                if (p.first == "opacity") {
+                    p.first = "level";
+                    break;
+                }
+            }
+        }
+    } else if (mlt_service == "movit.overlay") {
+        new_mlt_service = "qtblend";
+    } else if (mlt_service == "movit.overlay_mode") {
+        new_mlt_service = "qtblend_mode";
+        newFilterName = "qtBlendMode";
+    } else if (mlt_service == "movit.rect") {
+        new_mlt_service = "affine";
+        newFilterName = "affineSizePosition";
+        for (auto &p : properties) {
+            if (p.first == "fill" || p.first == "distort" || p.first == "rect"
+                || p.first == "valign" || p.first == "halign")
+                p.first.prepend("transition.");
+        }
+    } else if (mlt_service == "movit.saturation") {
+        new_mlt_service = "frei0r.saturat0r";
+        for (auto &p : properties) {
+            if (p.first == "saturation") {
+                p.first = "0";
+                p.second = QString::number(p.second.toFloat() / 3.0 * 0.375);
+                break;
+            }
+        }
+    } else if (mlt_service == "movit.sharpen") {
+        new_mlt_service = "frei0r.sharpness";
+        // not really convertible; setting to frei0r filter's default values
+        for (auto &p : properties) {
+            if (p.first == "circle_radius") {
+                p.first = "0";
+                p.second = "0.5";
+            } else if (p.first == "gaussian_radius") {
+                p.first = "1";
+                p.second = "0.5";
+            }
+        }
+    } else if (mlt_service == "movit.vignette") {
+        new_mlt_service = "vignette";
+        // not really convertible; setting to frei0r filter's default values
+        for (auto &p : properties) {
+            if (p.first == "radius") {
+                p.first = "0";
+                p.second = "0.5";
+            } else if (p.first == "inner_radius") {
+                p.first = "1";
+                p.second = "0.5";
+            }
+        }
+    } else if (mlt_service == "movit.white_balance") {
+        new_mlt_service = "frei0r.colgate";
+        for (auto &p : properties) {
+            if (p.first == "neutral_color") {
+                p.first = "0";
+            } else if (p.first == "color_temperature") {
+                p.first = "1";
+                p.second = QString::number(p.second.toFloat() / 15000.0);
+            }
         }
     } else {
-        if (mlt_service == "movit.blur") {
-            new_mlt_service = "avfilter.gblur";
-            newFilterName = "blur_gaussian_av";
-            for (auto &p : properties) {
-                if (p.first == "radius") {
-                    p.first = "av.sigma";
-                    properties << MltProperty("av.sigmaV", p.second);
-                    break;
-                }
-            }
-            properties << MltProperty(kShotcutFilterProperty, newFilterName);
-        } else if (mlt_service == "crop") {
-            new_mlt_service = "crop";
-            for (auto &p : properties) {
-                if (p.first == kShotcutFilterProperty) {
-                    properties.removeOne(p);
-                    break;
-                }
-            }
-        } else if (mlt_service == "movit.diffusion") {
-            new_mlt_service = "avfilter.smartblur";
-            // not really convertible, but replace with smartblur's defaults
-            for (auto &p : properties) {
-                if (p.first == "radius") {
-                    p.first = "av.luma_radius";
-                    p.second = "2.5";
-                } else if (p.first == "mix") {
-                    p.first = "av.luma_strength";
-                    p.second = "0.5";
-                }
-            }
-            properties << MltProperty("av.chroma_radius", "2.5");
-            properties << MltProperty("av.chroma_strength", "0.5");
-            properties << MltProperty("av.luma_threshold", "3");
-            properties << MltProperty("av.chroma_threshold", "3");
-        } else if (mlt_service == "movit.flip") {
-            new_mlt_service = "avfilter.vflip";
-        } else if (mlt_service == "movit.glow") {
-            new_mlt_service = "frei0r.glow";
-            for (auto &p : properties) {
-                if (p.first == "radius") {
-                    p.first = "0";
-                    p.second = QString::number(p.second.toFloat() / 100.0);
-                    break;
-                }
-            }
-        } else if (mlt_service == "movit.lift_gamma_gain") {
-            new_mlt_service = "lift_gamma_gain";
-            for (auto &p : properties) {
-                if (p.first == kShotcutFilterProperty && p.second == "movitContrast") {
-                    newFilterName = "contrast";
-                    break;
-                }
-            }
-        } else if (mlt_service == "movit.luma_mix") {
-            new_mlt_service = "luma";
-        } else if (mlt_service == "movit.mirror") {
-            new_mlt_service = "avfilter.hflip";
-        } else if (mlt_service == "movit.opacity") {
-            new_mlt_service = "brightness";
-            QString alpha;
-            for (auto &p : properties) {
-                if (p.first == kShotcutFilterProperty) {
-                    if (p.second == "fadeInMovit" || p.second == "fadeOutMovit") {
-                        newFilterName = p.second;
-                        newFilterName.replace("Movit", "Brightness");
-                        for (auto &p2 : properties) {
-                            if (p2.first == "alpha") {
-                                alpha = p2.second;
-                                if (alpha == "-1")
-                                    p2.first = "level";
-                                p2.second = "1";
-                                break;
-                            }
-                        }
-                    } else if (p.second == "movitOpacity") {
-                        newFilterName = "brightnessOpacity";
-                    } else {
-                        // Brightness filter, cause "opacity" to be converted to "level" below
-                        alpha = "1";
-                    }
-                    break;
-                }
-            }
-            if (alpha == "-1") {
-                // Fade opacity
-                for (auto &p : properties) {
-                    if (p.first == "opacity") {
-                        p.first = "alpha";
-                        break;
-                    }
-                }
-            } else if (!alpha.isEmpty()) {
-                // Fade with black
-                for (auto &p : properties) {
-                    if (p.first == "opacity") {
-                        p.first = "level";
-                        break;
-                    }
-                }
-            }
-        } else if (mlt_service == "movit.overlay") {
-            new_mlt_service = "qtblend";
-        } else if (mlt_service == "movit.rect") {
-            new_mlt_service = "affine";
-            newFilterName = "affineSizePosition";
-            for (auto &p : properties) {
-                if (p.first == "fill" || p.first == "distort" || p.first == "rect"
-                    || p.first == "valign" || p.first == "halign")
-                    p.first.prepend("transition.");
-            }
-        } else if (mlt_service == "movit.saturation") {
-            new_mlt_service = "frei0r.saturat0r";
-            for (auto &p : properties) {
-                if (p.first == "saturation") {
-                    p.first = "0";
-                    p.second = QString::number(p.second.toFloat() / 3.0 * 0.375);
-                    break;
-                }
-            }
-        } else if (mlt_service == "movit.sharpen") {
-            new_mlt_service = "frei0r.sharpness";
-            // not really convertible; setting to frei0r filter's default values
-            for (auto &p : properties) {
-                if (p.first == "circle_radius") {
-                    p.first = "0";
-                    p.second = "0.5";
-                } else if (p.first == "gaussian_radius") {
-                    p.first = "1";
-                    p.second = "0.5";
-                }
-            }
-        } else if (mlt_service == "movit.vignette") {
-            new_mlt_service = "vignette";
-            // not really convertible; setting to frei0r filter's default values
-            for (auto &p : properties) {
-                if (p.first == "radius") {
-                    p.first = "0";
-                    p.second = "0.5";
-                } else if (p.first == "inner_radius") {
-                    p.first = "1";
-                    p.second = "0.5";
-                }
-            }
-        } else if (mlt_service == "movit.white_balance") {
-            new_mlt_service = "frei0r.colgate";
-            for (auto &p : properties) {
-                if (p.first == "neutral_color") {
-                    p.first = "0";
-                } else if (p.first == "color_temperature") {
-                    p.first = "1";
-                    p.second = QString::number(p.second.toFloat() / 15000.0);
-                }
-            }
-        } else {
-            properties.removeIf([](const auto &prop) { return prop.first.startsWith("movit."); });
-        }
+        properties.removeIf([](const auto &prop) { return prop.first.startsWith("movit."); });
     }
-    if (new_mlt_service != mlt_service) {
-        for (auto &p : properties) {
-            if (p.first == "mlt_service") {
-                p.second = new_mlt_service;
-                m_isConverted = true;
-            } else if (p.first == kShotcutFilterProperty) {
-                p.second = newFilterName;
-            }
-        }
-    }
+    applyServiceReplacement(mlt_service, new_mlt_service, properties, newFilterName, m_isConverted);
 }
 
 void MltXmlChecker::checkLumaAlphaOver(const QString &mlt_service,
