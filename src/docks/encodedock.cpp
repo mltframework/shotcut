@@ -1479,10 +1479,11 @@ MeltJob *EncodeDock::convertReframe(Mlt::Producer *service,
             Mlt::Filter affine;
             auto rectPropertyName("rect");
             // TODO: GPU filters on the tractor do not work yet
-            if (Settings.isMovit()) {
-                affine = Mlt::Filter(reframeProfile, "movit.rect");
+            if (Settings.isVulkan() || Settings.isMovit()) {
+                affine = Mlt::Filter(reframeProfile,
+                                     Settings.isVulkan() ? "placebo.rect" : "movit.rect");
                 affine.set("valign", "middle");
-                filter.set("halign", "center");
+                affine.set("halign", "center");
             } else {
                 affine = Mlt::Filter(reframeProfile, "affine");
                 affine.set("transition.valign", "middle");

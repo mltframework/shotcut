@@ -393,15 +393,19 @@ void SlideshowGeneratorWidget::attachAffineFilter(SlideshowConfig &config,
         beginRect.h = beginRect.h + (beginScale * beginRect.h);
     }
 
-    Mlt::Filter filter(MLT.profile(), Settings.isMovit() ? "movit.rect" : "affine");
-    if (Settings.isMovit()) {
+    Mlt::Filter filter(MLT.profile(),
+                       Settings.isVulkan()  ? "placebo.rect"
+                       : Settings.isMovit() ? "movit.rect"
+                                            : "affine");
+    if (Settings.isVulkan() || Settings.isMovit()) {
         filter.anim_set("rect", beginRect, 0);
         filter.anim_set("rect", endRect, endPosition);
         filter.set("fill", 1);
         filter.set("distort", 0);
         filter.set("valign", "middle");
         filter.set("halign", "center");
-        filter.set(kShotcutFilterProperty, "movitSizePosition");
+        filter.set(kShotcutFilterProperty,
+                   Settings.isVulkan() ? "vulkanSizePosition" : "movitSizePosition");
     } else {
         filter.anim_set("transition.rect", beginRect, 0);
         filter.anim_set("transition.rect", endRect, endPosition);
