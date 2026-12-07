@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Meltytech, LLC
+ * Copyright (c) 2014-2026 Meltytech, LLC
  * Inspiration: KDENLIVE colorpickerwidget.cpp by Till Theato (root@ttill.de)
  * Inspiration: QColorDialog.cpp
  *
@@ -35,7 +35,8 @@ ScreenSelector::ScreenSelector(QWidget *parent)
 {
     setFrameStyle(QFrame::Box | QFrame::Plain);
     setWindowOpacity(0.5);
-    setWindowFlags(Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint | Qt::Tool);
+    setWindowFlags(Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint | Qt::Tool
+                   | Qt::X11BypassWindowManagerHint);
     hide();
     setCursor(Qt::CrossCursor);
 }
@@ -122,9 +123,9 @@ bool ScreenSelector::onMousePressEvent(QMouseEvent *event)
 {
     if (event->button() == Qt::LeftButton && !m_selectionInProgress) {
         m_selectionInProgress = true;
-        show();
         m_selectionRect = QRect(event->globalPosition().toPoint(), QSize(1, 1));
         lockGeometry(m_selectionRect.normalized());
+        show();
     }
     return true;
 }
@@ -192,9 +193,9 @@ bool ScreenSelector::onKeyPressEvent(QKeyEvent *event)
 
 void ScreenSelector::lockGeometry(const QRect &rect)
 {
-    setGeometry(rect);
     setMinimumSize(rect.size());
     setMaximumSize(rect.size());
+    setGeometry(rect);
 }
 
 void ScreenSelector::release()

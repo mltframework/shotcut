@@ -19,6 +19,8 @@
 
 #include "colorpickeritem.h"
 #include "Logger.h"
+#include "mltcontroller.h"
+#include "videowidget.h"
 
 #include <QApplication>
 #include <QGuiApplication>
@@ -63,28 +65,70 @@ void ColorPickerItem::screenSelected(const QRect &rect)
 
 void ColorPickerItem::grabColor()
 {
-    QScreen *screen = QGuiApplication::screenAt(m_selectedRect.topLeft());
-    QPixmap screenGrab = screen->grabWindow(0,
-                                            m_selectedRect.x() - screen->geometry().x(),
-                                            m_selectedRect.y() - screen->geometry().y(),
-                                            m_selectedRect.width(),
-                                            m_selectedRect.height());
-    QImage image = screenGrab.toImage();
-    int numPixel = qMax(image.width() * image.height(), 1);
-    int sumR = 0;
-    int sumG = 0;
-    int sumB = 0;
+    const QRect selectedRect = m_selectedRect.normalized();
+    QImage image;
+
+    // Grab directly from the video preview framebuffer when the selection
+    // overlaps the player (needed for Vulkan/XWayland where root-window
+    // capture cannot read the Vulkan swapchain).
+    if (auto *videoWidget = qobject_cast<Mlt::VideoWidget *>(MLT.videoWidget());
+        videoWidget && videoWidget->isVisible()) {
+        const QRect widgetGlobalRect(videoWidget->mapToGlobal(QPoint(0, 0)), videoWidget->size());
+        const QRect overlap = selectedRect.intersected(widgetGlobalRect);
+        if (!overlap.isEmpty()
+            && QApplication::topLevelAt(overlap.center()) == videoWidget->window()) {
+            const QImage framebuffer = videoWidget->grabFramebuffer();
+            if (!framebuffer.isNull()) {
+                const qreal dpr = videoWidget->devicePixelRatio() > 0
+                                      ? videoWidget->devicePixelRatio()
+                                      : 1.0;
+                const QPoint topLeft = videoWidget->mapFromGlobal(overlap.topLeft());
+                const QRect fbRect(qRound(topLeft.x() * dpr),
+                                   qRound(topLeft.y() * dpr),
+                                   qMax(1, qRound(overlap.width() * dpr)),
+                                   qMax(1, qRound(overlap.height() * dpr)));
+                const QRect clipped = fbRect.intersected(framebuffer.rect());
+                if (!clipped.isEmpty()) {
+                    image = framebuffer.copy(clipped);
+                }
+            }
+        }
+    }
+
+    if (image.isNull()) {
+        QScreen *screen = QGuiApplication::screenAt(selectedRect.topLeft());
+        if (!screen) {
+            emit cancelled();
+            return;
+        }
+        QPixmap screenGrab = screen->grabWindow(0,
+                                                selectedRect.x() - screen->geometry().x(),
+                                                selectedRect.y() - screen->geometry().y(),
+                                                selectedRect.width(),
+                                                selectedRect.height());
+        image = screenGrab.toImage();
+    }
+
+    if (image.isNull()) {
+        emit cancelled();
+        return;
+    }
+
+    qint64 numPixel = qMax<qint64>(qint64(image.width()) * image.height(), 1);
+    qint64 sumR = 0;
+    qint64 sumG = 0;
+    qint64 sumB = 0;
 
     for (int x = 0; x < image.width(); ++x) {
         for (int y = 0; y < image.height(); ++y) {
-            QColor color = image.pixel(x, y);
+            QColor color = image.pixelColor(x, y);
             sumR += color.red();
             sumG += color.green();
             sumB += color.blue();
         }
     }
 
-    QColor avgColor(sumR / numPixel, sumG / numPixel, sumB / numPixel);
+    QColor avgColor(int(sumR / numPixel), int(sumG / numPixel), int(sumB / numPixel));
     emit colorPicked(avgColor);
 }
 
@@ -131,22 +175,27 @@ void ColorPickerItem::grabColorDBus()
                                          QLatin1String("PickColor"));
     message << QLatin1String("x11:") << QVariantMap{};
     QDBusPendingCall pendingCall = QDBusConnection::sessionBus().asyncCall(message);
-    QDBusPendingCallWatcher *watcher = new QDBusPendingCallWatcher(pendingCall);
-    connect(watcher, &QDBusPendingCallWatcher::finished, [=](QDBusPendingCallWatcher *watcher) {
-        QDBusPendingReply<QDBusObjectPath> reply = *watcher;
-        if (reply.isError()) {
-            LOG_WARNING() << "Unable to get DBus reply: " << reply.error().message();
-        } else {
-            m_requestPath = reply.value().path();
-            QDBusConnection::sessionBus().connect(QString(),
-                                                  m_requestPath,
-                                                  QLatin1String("org.freedesktop.portal.Request"),
-                                                  QLatin1String("Response"),
-                                                  this,
-                                                  SLOT(gotColorResponse(uint, QVariantMap)));
-        }
-        watcher->deleteLater();
-    });
+    QDBusPendingCallWatcher *watcher = new QDBusPendingCallWatcher(pendingCall, this);
+    connect(watcher,
+            &QDBusPendingCallWatcher::finished,
+            this,
+            [this](QDBusPendingCallWatcher *watcher) {
+                QDBusPendingReply<QDBusObjectPath> reply = *watcher;
+                if (reply.isError()) {
+                    LOG_WARNING() << "Unable to get DBus reply: " << reply.error().message();
+                    emit cancelled();
+                } else {
+                    m_requestPath = reply.value().path();
+                    QDBusConnection::sessionBus().connect(QString(),
+                                                          m_requestPath,
+                                                          QLatin1String(
+                                                              "org.freedesktop.portal.Request"),
+                                                          QLatin1String("Response"),
+                                                          this,
+                                                          SLOT(gotColorResponse(uint, QVariantMap)));
+                }
+                watcher->deleteLater();
+            });
 }
 
 void ColorPickerItem::gotColorResponse(uint response, const QVariantMap &results)
@@ -166,9 +215,12 @@ void ColorPickerItem::gotColorResponse(uint response, const QVariantMap &results
             const QColor color = qdbus_cast<QColor>(results.value(QLatin1String("color")));
             LOG_DEBUG() << "picked" << color;
             emit colorPicked(color);
+        } else {
+            emit cancelled();
         }
     } else {
         LOG_WARNING() << "Failed to grab screen" << response << results;
+        emit cancelled();
     }
 }
 
