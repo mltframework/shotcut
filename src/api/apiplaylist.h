@@ -44,12 +44,26 @@ public:
     Q_CLASSINFO("doc.items",
                 "Lists playlist items with index, name, resource, media type, bin, in, out, "
                 "and duration in frames.")
-    Q_INVOKABLE QVariantList items() const;
+    Q_CLASSINFO("arg.items.selectedOnly",
+                "boolean|Restrict to currently selected items. Defaults to false.")
+    Q_INVOKABLE QVariantList items(const QVariantMap &options = {}) const;
 
     Q_CLASSINFO("mcp.item", "read")
     Q_CLASSINFO("doc.item", "Returns one playlist item.")
     Q_CLASSINFO("arg.item.index", "Playlist index, starting at 0.")
     Q_INVOKABLE QVariant item(int index) const;
+
+    Q_CLASSINFO("mcp.selection", "read")
+    Q_CLASSINFO("doc.selection", "Lists the items selected in the playlist.")
+    Q_INVOKABLE QVariantList selection() const;
+
+    Q_CLASSINFO("mcp.setSelection", "action")
+    Q_CLASSINFO("doc.setSelection",
+                "Selects playlist items, replacing the selection, and returns the new selection. "
+                "An empty list clears it. Items hidden by the current bin or search cannot be "
+                "selected.")
+    Q_CLASSINFO("arg.setSelection.indexes", "array|Complete-playlist indexes, starting at 0.")
+    Q_INVOKABLE QVariant setSelection(const QVariantList &indexes);
 
     Q_CLASSINFO("mcp.addItem", "edit")
     Q_CLASSINFO("doc.addItem",
@@ -89,6 +103,7 @@ public:
 
 signals:
     void changed();
+    void selectionChanged();
 
 private:
     PlaylistModel *model() const;

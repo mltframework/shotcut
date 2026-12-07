@@ -38,6 +38,7 @@
 #include "widgets/playlistlistview.h"
 #include "widgets/playlisttable.h"
 
+#include <algorithm>
 #include <set>
 #include <QActionGroup>
 #include <QClipboard>
@@ -1214,6 +1215,39 @@ void PlaylistDock::setupActions()
         m_searchField->setFocus();
     });
     Actions.add("playlistSearch", action, m_mainMenu->title());
+}
+
+QList<int> PlaylistDock::selection() const
+{
+    QList<int> result;
+    if (!m_selectionModel)
+        return result;
+    for (const auto &index : m_selectionModel->selectedIndexes()) {
+        const auto sourceIndex = m_proxyModel->mapToSource(index);
+        if (sourceIndex.isValid() && !result.contains(sourceIndex.row()))
+            result.append(sourceIndex.row());
+    }
+    std::sort(result.begin(), result.end());
+    return result;
+}
+
+bool PlaylistDock::setSelection(const QList<int> &indexes)
+{
+    QItemSelection selection;
+    QModelIndex current;
+    for (const int index : indexes) {
+        const auto sourceIndex = m_model.index(index, 0);
+        const auto proxyIndex = m_proxyModel->mapFromSource(sourceIndex);
+        if (!proxyIndex.isValid())
+            return false;
+        selection.select(proxyIndex, proxyIndex);
+        if (!current.isValid())
+            current = proxyIndex;
+    }
+    m_selectionModel->select(selection,
+                             QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+    m_selectionModel->setCurrentIndex(current, QItemSelectionModel::NoUpdate);
+    return true;
 }
 
 int PlaylistDock::position()
