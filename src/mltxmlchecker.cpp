@@ -1033,6 +1033,17 @@ void MltXmlChecker::replaceVulkanWithMovit(QString &mlt_service, QVector<MltProp
                 p.first = "vradius";
             }
         }
+    } else if (mlt_service == "placebo.lut3d") {
+        new_mlt_service = "avfilter.lut3d";
+        properties.removeIf(
+            [](const auto &prop) { return prop.first == "lut_type" || prop.first == "intensity"; });
+        for (auto &p : properties) {
+            if (p.first == "resource") {
+                p.first = "av.file";
+                break;
+            }
+        }
+        properties << MltProperty("av.interp", "tetrahedral");
     } else if (mlt_service == "placebo.garamond13.unsharp_mask") {
         properties.removeIf([](const auto &prop) { return prop.first.startsWith("param."); });
         if (Settings.isMovit()) {
