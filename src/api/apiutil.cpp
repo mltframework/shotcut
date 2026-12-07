@@ -28,6 +28,10 @@
 #include <Mlt.h>
 #include <QCoreApplication>
 #include <QFileInfo>
+#include <QVariant>
+
+#include <cmath>
+#include <limits>
 
 namespace Shotcut {
 namespace Api {
@@ -56,14 +60,16 @@ std::unique_ptr<Mlt::Producer> prepareMedia(const QVariantMap &options,
         return std::unique_ptr<Mlt::Producer>();
     };
     auto tr = [](const char *text) { return QCoreApplication::translate("ApiMedia", text); };
-    if (options.contains("resource") == options.contains("playlistIndex"))
-        return fail(ErrorCode::InvalidArgument, tr("Give exactly one resource or playlistIndex."));
+    if (options.contains("resource") == options.contains("playlistClipId"))
+        return fail(ErrorCode::InvalidArgument, tr("Give exactly one resource or playlistClipId."));
     std::unique_ptr<Mlt::Producer> producer;
-    if (options.contains("playlistIndex")) {
+    if (options.contains("playlistClipId")) {
         auto playlist = MAIN.playlistDock()->model()->playlist();
-        const int index = options.value("playlistIndex").toInt();
+        const int index = playlistClipIndex(options.value("playlistClipId").toString());
         if (!playlist || index < 0 || index >= playlist->count())
-            return fail(ErrorCode::NotFound, tr("Playlist item %1 does not exist.").arg(index));
+            return fail(ErrorCode::NotFound,
+                        tr("Playlist clip %1 does not exist.")
+                            .arg(options.value("playlistClipId").toString()));
         std::unique_ptr<Mlt::ClipInfo> info(playlist->clip_info(index));
         if (!info || !info->producer || !info->producer->is_valid())
             return fail(ErrorCode::Unavailable, tr("The playlist item cannot be read."));
@@ -127,6 +133,164 @@ QVariantMap producerSnapshot(Mlt::Producer *producer)
     result["out"] = producer->get_out();
     result["duration"] = producer->get_playtime();
     result["length"] = producer->get_length();
+    result["speed"] = Util::GetSpeedFromProducer(&named);
+    return result;
+}
+
+int playlistClipIndex(const QString &id)
+{
+    const QUuid uuid = QUuid::fromString(id);
+    if (uuid.isNull())
+        return -1;
+    auto playlist = MAIN.playlistDock()->model()->playlist();
+    if (!playlist)
+        return -1;
+    for (int index = 0; index < playlist->count(); ++index) {
+        std::unique_ptr<Mlt::ClipInfo> info(playlist->clip_info(index));
+        if (info && info->producer) {
+            Mlt::Producer named(info->producer->is_cut() ? info->producer->parent()
+                                                         : Mlt::Producer(*info->producer));
+            if (producerId(named) == id)
+                return index;
+        }
+    }
+    return -1;
+}
+
+QVariantMap producerProperties(Mlt::Producer *producer)
+{
+    QVariantMap result;
+    if (!producer || !producer->is_valid())
+        return result;
+    Mlt::Producer value(producer->is_cut() ? producer->parent() : Mlt::Producer(*producer));
+    for (int i = 0; i < value.count(); ++i) {
+        const QString name = QString::fromUtf8(value.get_name(i));
+        if (name.isEmpty() || name.startsWith('_') || name.startsWith("meta.") || name == "id"
+            || name == "in" || name == "out" || name == "length" || name == "disable"
+            || value.get_data(name.toUtf8().constData()))
+            continue;
+        if (const char *text = value.get(name.toUtf8().constData()))
+            result.insert(name, QString::fromUtf8(text));
+    }
+    return result;
+}
+
+bool applyProducerProperties(Mlt::Producer &producer,
+                             const QVariantMap &properties,
+                             QString &errorMessage)
+{
+    Mlt::Producer target(producer.is_cut() ? producer.parent() : Mlt::Producer(producer));
+    const auto supported = producerProperties(&producer);
+    for (auto it = properties.cbegin(); it != properties.cend(); ++it) {
+        if (!supported.contains(it.key())) {
+            errorMessage
+                = QCoreApplication::translate("ApiClip",
+                                              "Property \"%1\" is not present on this clip.")
+                      .arg(it.key());
+            return false;
+        }
+        QString value;
+        if (it.value().typeId() == QMetaType::Bool)
+            value = it.value().toBool() ? QStringLiteral("1") : QStringLiteral("0");
+        else
+            value = it.value().toString();
+        if (target.set_string(it.key().toUtf8().constData(), value.toUtf8().constData()) != 0) {
+            errorMessage = QCoreApplication::translate("ApiClip",
+                                                       "Property \"%1\" could not be set.")
+                               .arg(it.key());
+            return false;
+        }
+        if (QString::fromUtf8(target.get(it.key().toUtf8().constData())) != value) {
+            errorMessage
+                = QCoreApplication::translate("ApiClip",
+                                              "Property \"%1\" did not accept the requested value.")
+                      .arg(it.key());
+            return false;
+        }
+    }
+    return true;
+}
+
+std::unique_ptr<Mlt::Producer> changeProducerSpeed(Mlt::Producer &producer,
+                                                   double speed,
+                                                   QString &errorMessage)
+{
+    if (!std::isfinite(speed) || speed < 0.0025 || speed > 50.0) {
+        errorMessage
+            = QCoreApplication::translate("ApiClip",
+                                          "Speed must be a finite number between 0.0025 and 50.");
+        return {};
+    }
+    Mlt::Producer source(producer.is_cut() ? producer.parent() : Mlt::Producer(producer));
+    const QString service = QString::fromUtf8(source.get("mlt_service"));
+    const QString shotcutProducer = QString::fromUtf8(source.get(kShotcutProducerProperty));
+    if (service != "timewarp" && !service.startsWith("avformat") && shotcutProducer != "avformat") {
+        errorMessage = QCoreApplication::translate("ApiClip",
+                                                   "Speed is not supported by this producer type.");
+        return {};
+    }
+    const double oldSpeed = Util::GetSpeedFromProducer(&source);
+    if (qAbs(oldSpeed - speed) < 0.000001)
+        return std::make_unique<Mlt::Producer>(MLT.profile(),
+                                               "xml-string",
+                                               MLT.XML(&producer).toUtf8().constData());
+
+    const QString filename = Util::GetFilenameFromProducer(&source, false);
+    std::unique_ptr<Mlt::Producer> result;
+    if (qAbs(speed - 1.0) < 0.000001) {
+        result = std::make_unique<Mlt::Chain>(MLT.profile(), filename.toUtf8().constData());
+    } else {
+        Mlt::Properties temp;
+        temp.set("speed", speed);
+        const QString resource
+            = QStringLiteral("timewarp:%1:%2").arg(QString::fromUtf8(temp.get("speed")), filename);
+        result = std::make_unique<Mlt::Producer>(MLT.profile(), resource.toUtf8().constData());
+        if (result->is_valid())
+            result->set(kShotcutProducerProperty, "avformat");
+    }
+    if (!result || !result->is_valid()) {
+        errorMessage = QCoreApplication::translate(
+            "ApiClip", "The producer could not be recreated at the requested speed.");
+        return {};
+    }
+    Util::passProducerProperties(&source, result.get());
+    result->pass_list(source, kShotcutBinsProperty);
+    Util::updateCaption(result.get());
+    Mlt::Controller::copyFilters(source, *result, false, MLT.FILTER_INDEX_ALL);
+
+    const double ratio = oldSpeed / speed;
+    if (producer.get_length() * ratio > std::numeric_limits<int>::max()) {
+        errorMessage
+            = QCoreApplication::translate("ApiClip",
+                                          "The requested speed produces a clip that is too long.");
+        return {};
+    }
+    const int length = qRound(producer.get_length() * ratio);
+    const int in = qMin(qRound(producer.get_in() * ratio), length - 1);
+    const int out = qMin(qRound(producer.get_out() * ratio), length - 1);
+    result->set("length", result->frames_to_time(length, mlt_time_clock));
+    result->set_in_and_out(in, out);
+    for (int i = 0; i < result->filter_count(); ++i) {
+        std::unique_ptr<Mlt::Filter> filter(result->filter(i));
+        if (!filter || !filter->is_valid())
+            continue;
+        const int filterIn = qRound(filter->get_in() * ratio);
+        const int filterOut = qMin(qRound(filter->get_out() * ratio), length - 1);
+        filter->set_in_and_out(filterIn, filterOut);
+        for (const char *property : {kShotcutAnimInProperty, kShotcutAnimOutProperty}) {
+            if (filter->property_exists(property))
+                filter->set(property, qRound(filter->get_int(property) * ratio));
+        }
+        for (int p = 0; p < filter->count(); ++p) {
+            Mlt::Animation animation = filter->get_animation(filter->get_name(p));
+            if (animation.is_valid())
+                animation.set_length(filter->get_length());
+        }
+    }
+    Mlt::Producer identity(producer.is_cut() ? producer.parent() : Mlt::Producer(producer));
+    const auto uuid = MLT.ensureHasUuid(identity);
+    MLT.setUuid(*result, uuid);
+    MLT.setUuid(result->parent(), uuid);
     return result;
 }
 

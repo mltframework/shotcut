@@ -85,7 +85,7 @@ Item {
         try {
             // findClip returns the current location or a missing result. A
             // cached start frame could now point at a different clip.
-            const clip = shotcut.timeline.findClip(id);
+            const clip = shotcut.timeline.clip(id);
             if (!clip) {
                 refresh();
                 message = qsTr("This clip is no longer in the timeline.");

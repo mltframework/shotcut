@@ -73,18 +73,19 @@ The reference uses JSON type names: <code>integer</code>, <code>number</code>,
 An optional positional argument is shown with <code>?</code>.</p>
 
 <h2 id="qml">QML usage</h2>
-<p>Playlist edits use indexes into the complete source bin, not its current UI filter.
-<code>playlist.addItem({resource, index?, in?, out?})</code> imports a local media file
-or MLT virtual clip; the default is to append. <code>removeItem(index)</code>,
-<code>moveItem(index, toIndex)</code>, and <code>trimItem(index, {in?, out?})</code>
+<p>Playlist edits use stable clip IDs returned by clips and selection queries. Inserting
+uses an index into the complete source bin, not its current UI filter.
+<code>playlist.addClip({resource, index?, in?, out?})</code> imports a local media file
+or MLT virtual clip; the default is to append. <code>removeClip(clipId)</code>,
+<code>moveClip(clipId, toIndex)</code>, and <code>trimClip(clipId, {in?, out?})</code>
 remove, reorder, and set inclusive source ranges. These edits do not alter existing
-timeline clips or delete media files. Re-read indexes after removal or reordering.
+timeline clips or delete media files. Re-read positional indexes after reordering.
 Import follows Shotcut's image-duration and proxy settings; background proxy jobs
 are not canceled by undo or batch rollback.</p>
 <p><code>timeline.appendClip(options)</code>, <code>insertClip(options)</code>, and
 <code>overwriteClip(options)</code> place new independent clips on an explicit
 <code>trackIndex</code>. Give exactly one <code>resource</code> (local file) or
-<code>playlistIndex</code> (complete source-bin index), and optional inclusive
+<code>playlistClipId</code> (source-bin clip id), and optional inclusive
 <code>in</code>/<code>out</code>. A playlist source is copied with its filters and
 does not change when the timeline copy is edited. Append uses the track end; insert
 and overwrite require a nonnegative <code>position</code> in timeline frames.
@@ -112,6 +113,19 @@ edit methods enforce locks. Blanks and transitions are always excluded from
 <code>timeline.clips()</code>; it also accepts <code>includeBlanks</code> (default false)
 and <code>includeTransitions</code> (default true, preserving existing behavior).
 Resolve track names through <code>timeline.tracks()</code>; names need not be unique.</p>
+<p>The playlist mirrors these selectors with
+<code>playlist.clipIds({selectedOnly?})</code> and
+<code>playlist.clips({selectedOnly?})</code>. Both objects also expose
+<code>selection()</code> and <code>setSelection(clipIds)</code>; selection is never
+required before editing a clip by id.</p>
+<p>Call <code>properties(clipId)</code> to inspect the existing mutable scalar
+producer properties. Pass changes as <code>updateClip(clipId, {properties:
+{name: value}})</code>. A direct property must already exist on that producer;
+otherwise the whole transaction fails. The semantic <code>speed</code> option is
+handled separately when the producer supports retiming. Timeline duration changes
+use no ripple by default and fail rather than overlapping another clip. Set
+<code>ripple: true</code> explicitly to shift following footage, optionally with
+<code>rippleAllTracks: true</code>.</p>
 <pre><code>const ids = shotcut.timeline.clipIds({
     trackIndex: 0, selectedOnly: true, start: 100, end: 250
 })

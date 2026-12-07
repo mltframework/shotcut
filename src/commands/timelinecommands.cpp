@@ -2608,8 +2608,6 @@ UpdateCommand::UpdateCommand(
 void UpdateCommand::setXmlAfter(const QString &xml)
 {
     m_xmlAfter = xml;
-    m_ripple = Settings.timelineRipple();
-    m_rippleAllTracks = Settings.timelineRippleAllTracks();
 }
 
 void UpdateCommand::setPosition(int trackIndex, int clipIndex, int position)
@@ -2623,9 +2621,11 @@ void UpdateCommand::setPosition(int trackIndex, int clipIndex, int position)
     m_undoHelper.recordBeforeState(m_rippleAllTracks ? QSet<int>() : QSet<int>{m_trackIndex});
 }
 
-void UpdateCommand::setRippleAllTracks(bool ripple)
+void UpdateCommand::setRipple(bool ripple, bool rippleAllTracks)
 {
-    m_rippleAllTracks = ripple;
+    m_ripple = ripple;
+    m_rippleAllTracks = rippleAllTracks;
+    m_undoHelper.recordBeforeState(m_rippleAllTracks ? QSet<int>() : QSet<int>{m_trackIndex});
 }
 
 void UpdateCommand::redo()
