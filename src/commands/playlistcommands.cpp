@@ -93,24 +93,26 @@ UpdateCommand::UpdateCommand(PlaylistModel &model, const QString &xml, int row, 
     QScopedPointer<Mlt::ClipInfo> info(m_model.playlist()->clip_info(row));
     info->producer->set_in_and_out(info->frame_in, info->frame_out);
     m_oldXml = MLT.XML(info->producer);
+    Mlt::Producer source(info->producer->is_cut() ? info->producer->parent()
+                                                  : Mlt::Producer(*info->producer));
+    m_uuid = MLT.ensureHasUuid(source);
 }
 
 void UpdateCommand::redo()
 {
     LOG_DEBUG() << "row" << m_row;
     Mlt::Producer producer(MLT.profile(), "xml-string", m_newXml.toUtf8().constData());
+    MLT.setUuid(producer, m_uuid);
+    MLT.setUuid(producer.parent(), m_uuid);
     m_model.update(m_row, producer);
-    if (m_uuid.isNull()) {
-        m_uuid = MLT.ensureHasUuid(producer);
-    } else {
-        MLT.setUuid(producer, m_uuid);
-    }
 }
 
 void UpdateCommand::undo()
 {
     LOG_DEBUG() << "row" << m_row;
     Mlt::Producer producer(MLT.profile(), "xml-string", m_oldXml.toUtf8().constData());
+    MLT.setUuid(producer, m_uuid);
+    MLT.setUuid(producer.parent(), m_uuid);
     m_model.update(m_row, producer);
 }
 

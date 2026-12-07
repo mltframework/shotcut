@@ -173,7 +173,7 @@ QStringList ApiTimeline::clipIds(const QVariantMap &options) const
     return result;
 }
 
-QVariant ApiTimeline::clip(int trackIndex, int clipIndex) const
+QVariant ApiTimeline::clipAtIndex(int trackIndex, int clipIndex) const
 {
     if (!isValidTrack(trackIndex))
         return fail(ErrorCode::NotFound, tr("Track %1 does not exist.").arg(trackIndex));
@@ -193,18 +193,37 @@ QVariant ApiTimeline::clipAt(int trackIndex, int position) const
     return clipSnapshot(trackIndex, clipIndex);
 }
 
-QVariant ApiTimeline::findClip(const QString &id) const
+QVariant ApiTimeline::clip(const QString &clipId) const
 {
-    const QUuid uuid = QUuid::fromString(id);
+    const QUuid uuid = QUuid::fromString(clipId);
     if (uuid.isNull())
-        return fail(ErrorCode::InvalidArgument, tr("Invalid clip id: %1").arg(id));
+        return fail(ErrorCode::InvalidArgument, tr("Invalid clip id: %1").arg(clipId));
     if (!exists())
         return QVariant();
     int trackIndex = -1;
     int clipIndex = -1;
     if (!model()->findClipByUuid(uuid, trackIndex, clipIndex))
-        return QVariant();
+        return fail(ErrorCode::NotFound, tr("Clip %1 is not in the timeline.").arg(clipId));
     return clipSnapshot(trackIndex, clipIndex);
+}
+
+QVariant ApiTimeline::properties(const QString &clipId) const
+{
+    const QUuid uuid = QUuid::fromString(clipId);
+    if (uuid.isNull())
+        return fail(ErrorCode::InvalidArgument, tr("Invalid clip id: %1").arg(clipId));
+    int trackIndex;
+    int clipIndex;
+    auto info = model()->findClipByUuid(uuid, trackIndex, clipIndex);
+    if (!info)
+        return fail(ErrorCode::NotFound, tr("Clip %1 is not in the timeline.").arg(clipId));
+    if (!info->producer || !info->producer->is_valid())
+        return fail(ErrorCode::Unavailable, tr("The timeline clip cannot be read."));
+    if (model()
+            ->data(model()->makeIndex(trackIndex, clipIndex), MultitrackModel::IsBlankRole)
+            .toBool())
+        return fail(ErrorCode::InvalidArgument, tr("Clip %1 is a gap, not a clip.").arg(clipId));
+    return producerProperties(info->producer);
 }
 
 QVariantList ApiTimeline::selection() const
@@ -499,31 +518,92 @@ QVariant ApiTimeline::updateClip(const QString &clipId, const QVariantMap &optio
         return QVariant();
     if (options.isEmpty())
         return fail(ErrorCode::InvalidArgument, tr("Nothing to change."));
+    const bool ripple = options.value("ripple", false).toBool();
+    const bool rippleAllTracks = options.value("rippleAllTracks", false).toBool();
+    if (rippleAllTracks && !ripple)
+        return fail(ErrorCode::InvalidArgument, tr("rippleAllTracks requires ripple=true."));
     int t, c;
     if (!findEditableClip(clipId, &t, &c))
         return QVariant();
     const auto index = model()->makeIndex(t, c);
     if (model()->data(index, MultitrackModel::IsTransitionRole).toBool())
-        return fail(ErrorCode::InvalidArgument, tr("Transitions do not have fades."));
+        return fail(ErrorCode::InvalidArgument, tr("Transitions cannot be updated as clips."));
     const int duration = model()->data(index, MultitrackModel::DurationRole).toInt();
+    int updatedDuration = duration;
+    std::unique_ptr<Mlt::Producer> updated;
+    if (options.contains("speed") || options.contains("properties")) {
+        auto info = model()->getClipInfo(t, c);
+        if (!info || !info->producer || !info->producer->is_valid())
+            return fail(ErrorCode::NotFound, tr("Clip %1 was not found.").arg(clipId));
+        updated = std::make_unique<Mlt::Producer>(MLT.profile(),
+                                                  "xml-string",
+                                                  MLT.XML(info->producer).toUtf8().constData());
+        if (options.contains("speed")) {
+            QString error;
+            updated = changeProducerSpeed(*updated, options.value("speed").toDouble(), error);
+            if (!updated)
+                return fail(ErrorCode::InvalidArgument, error);
+        }
+        if (options.contains("properties")) {
+            QString error;
+            if (!applyProducerProperties(*updated, options.value("properties").toMap(), error))
+                return fail(ErrorCode::InvalidArgument, error);
+        }
+        updatedDuration = updated->get_playtime();
+        if (updatedDuration != duration) {
+            if (c > 0
+                && model()
+                       ->data(model()->makeIndex(t, c - 1), MultitrackModel::IsTransitionRole)
+                       .toBool())
+                return fail(ErrorCode::Unavailable,
+                            tr("Changing this clip's duration would affect a transition."));
+            if (c + 1 < clipCount(t)
+                && model()
+                       ->data(model()->makeIndex(t, c + 1), MultitrackModel::IsTransitionRole)
+                       .toBool())
+                return fail(ErrorCode::Unavailable,
+                            tr("Changing this clip's duration would affect a transition."));
+            if (!ripple) {
+                const int start = model()->data(index, MultitrackModel::StartRole).toInt();
+                if (!checkClipFits(t, start, updatedDuration, c))
+                    return QVariant();
+            }
+        }
+    }
     for (const char *key : {"fadeIn", "fadeOut"}) {
         if (!options.contains(key))
             continue;
         const int frames = options.value(key).toInt();
-        if (frames < 0 || frames > duration)
+        if (frames < 0 || frames > updatedDuration)
             return fail(ErrorCode::InvalidArgument,
-                        tr("%1 must be from 0 to the clip duration (%2).")
+                        tr("%1 must be from 0 to the resulting clip duration (%2).")
                             .arg(QLatin1String(key))
-                            .arg(duration));
+                            .arg(updatedDuration));
     }
     Transaction::singleton().touch();
+    if (updated) {
+        auto before = model()->getClipInfo(t, c);
+        if (before && before->producer && MLT.XML(before->producer) == MLT.XML(updated.get()))
+            updated.reset();
+    }
+    if (updated) {
+        auto command
+            = new Timeline::UpdateCommand(*MAIN.timelineDock(),
+                                          t,
+                                          c,
+                                          model()->data(index, MultitrackModel::StartRole).toInt());
+        command->setXmlAfter(MLT.XML(updated.get()));
+        command->setRipple(ripple && updatedDuration != duration,
+                           rippleAllTracks && updatedDuration != duration);
+        MAIN.undoStack()->push(command);
+    }
     if (options.contains("fadeIn"))
         MAIN.undoStack()->push(
             new Timeline::FadeInCommand(*model(), t, c, options.value("fadeIn").toInt()));
     if (options.contains("fadeOut"))
         MAIN.undoStack()->push(
             new Timeline::FadeOutCommand(*model(), t, c, options.value("fadeOut").toInt()));
-    return clipSnapshot(t, c);
+    return clipSnapshotById(clipId);
 }
 
 QVariant ApiTimeline::addTrack(const QVariantMap &options)
