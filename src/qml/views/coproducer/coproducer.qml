@@ -17,6 +17,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Shotcut.Controls as Shotcut
 
 Rectangle {
     id: root
@@ -186,6 +187,16 @@ Rectangle {
                 id: transcriptView
                 property bool autoScrollToBottom: false
                 property bool finishScrollPending: false
+                property int selectionIndex: -1
+
+                function selectBubble(index) {
+                    if (selectionIndex === index)
+                        return;
+                    const previous = itemAtIndex(selectionIndex);
+                    if (previous)
+                        previous.clearSelection();
+                    selectionIndex = index;
+                }
 
                 model: coproducer.transcript
                 spacing: 8
@@ -194,8 +205,14 @@ Rectangle {
                     positionViewAtEnd()
                 onContentHeightChanged: if (count && autoScrollToBottom)
                     positionViewAtEnd()
-                onModelChanged: if (count && autoScrollToBottom)
-                    positionViewAtEnd()
+                onModelChanged: {
+                    const selected = itemAtIndex(selectionIndex);
+                    if (selected)
+                        selected.clearSelection();
+                    selectionIndex = -1;
+                    if (count && autoScrollToBottom)
+                        positionViewAtEnd();
+                }
 
                 Connections {
                     target: coproducer
@@ -217,10 +234,14 @@ Rectangle {
                 }
 
                 delegate: Item {
+                    property var item: modelData
+
+                    function clearSelection() {
+                        bubbleText.deselect();
+                    }
+
                     width: ListView.view.width
                     height: bubble.implicitHeight + 12
-
-                    property var item: modelData
 
                     Rectangle {
                         id: bubble
@@ -250,15 +271,20 @@ Rectangle {
                             selectedTextColor: item.role === "user" ? activePalette.highlight : activePalette.highlightedText
                             palette.link: item.role === "user" ? activePalette.highlightedText : "#4da3ff"
                             onLinkActivated: link => Qt.openUrlExternally(link)
+                            onSelectedTextChanged: {
+                                if (selectedText.length > 0)
+                                    transcriptView.selectBubble(index);
+                            }
                         }
 
                         MouseArea {
                             id: linkMouseArea
                             anchors.fill: bubbleText
-                            acceptedButtons: Qt.NoButton
+                            acceptedButtons: Qt.RightButton
                             hoverEnabled: true
                             property string hoveredLink: ""
                             cursorShape: bubbleText.linkAt(mouseX, mouseY) ? Qt.PointingHandCursor : Qt.IBeamCursor
+                            onClicked: contextMenu.popup()
                             onPositionChanged: mouse => {
                                 const link = bubbleText.linkAt(mouse.x, mouse.y);
                                 hoveredLink = link || "";
@@ -268,6 +294,12 @@ Rectangle {
                                 hoveredLink = "";
                                 cursorShape = Qt.IBeamCursor;
                             }
+                        }
+
+                        Shotcut.EditMenu {
+                            id: contextMenu
+                            control: bubbleText
+                            readOnly: true
                         }
 
                         ToolTip {
