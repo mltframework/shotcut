@@ -1411,11 +1411,23 @@ void QmlFilter::pasteParameters(const QStringList &propertyNames)
     }
     auto isChanged = false;
     for (const auto &name : propertyNames) {
-        if (producer.property_exists(name.toUtf8().constData())) {
-            LOG_DEBUG() << name << "=" << producer.get(name.toUtf8().constData());
-            m_service.pass_property(producer, name.toUtf8().constData());
+        const auto nameUtf8 = name.toUtf8();
+        if (producer.property_exists(nameUtf8.constData())) {
+            LOG_DEBUG() << name << "=" << producer.get(nameUtf8.constData());
+            m_service.pass_property(producer, nameUtf8.constData());
             isChanged = true;
             emit changed(name);
+        } else {
+            const auto altName = name.startsWith(QLatin1String("av."))
+                                     ? name.mid(3)
+                                     : QStringLiteral("av.").append(name);
+            const auto altNameUtf8 = altName.toUtf8();
+            if (producer.property_exists(altNameUtf8.constData())) {
+                LOG_DEBUG() << altName << "=" << producer.get(altNameUtf8.constData());
+                m_service.set_string(nameUtf8.constData(), producer.get(altNameUtf8.constData()));
+                isChanged = true;
+                emit changed(name);
+            }
         }
     }
     if (isChanged)
