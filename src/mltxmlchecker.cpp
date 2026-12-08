@@ -918,6 +918,15 @@ void MltXmlChecker::replaceWithVulkan(QString &mlt_service, QVector<MltProperty>
         prefixProperties(properties,
                          {QStringLiteral("neutral_color"), QStringLiteral("color_temperature")},
                          QStringLiteral("param."));
+    } else if (mlt_service == "avfilter.deband") {
+        new_mlt_service = "placebo.render";
+        newFilterName = "vulkanDeband";
+        properties.removeIf([](const auto &prop) {
+            return prop.first.startsWith("av.") || prop.first == "ui.link";
+        });
+        properties << MltProperty("deband", "1");
+        properties << MltProperty("deband_iterations", "1");
+        properties << MltProperty("dithering", "blue");
     } else {
         properties.removeIf([](const auto &prop) { return prop.first.startsWith("movit."); });
     }
@@ -1044,6 +1053,23 @@ void MltXmlChecker::replaceVulkanWithMovit(QString &mlt_service, QVector<MltProp
             }
         }
         properties << MltProperty("av.interp", "tetrahedral");
+    } else if (mlt_service == "placebo.render") {
+        new_mlt_service = "avfilter.deband";
+        newFilterName = "deband";
+        properties.removeIf([](const auto &prop) {
+            return prop.first == "preset" || prop.first == "upscaler" || prop.first == "downscaler"
+                   || prop.first == "deband" || prop.first == "deband_iterations"
+                   || prop.first == "dithering" || prop.first == "tonemapping";
+        });
+        properties << MltProperty("av.1thr", "0.0100294");
+        properties << MltProperty("av.2thr", "0.0100294");
+        properties << MltProperty("av.3thr", "0.0100294");
+        properties << MltProperty("av.4thr", "0.0100294");
+        properties << MltProperty("ui.link", "1");
+        properties << MltProperty("av.range", "23");
+        properties << MltProperty("av.direction", "6.28319");
+        properties << MltProperty("av.blur", "1");
+        properties << MltProperty("av.coupling", "0");
     } else if (mlt_service == "placebo.garamond13.unsharp_mask") {
         properties.removeIf([](const auto &prop) { return prop.first.startsWith("param."); });
         if (Settings.isMovit()) {
