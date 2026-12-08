@@ -2130,7 +2130,7 @@ bool AddOnQmlGenerator::generate(const AddOnFilterDescriptor &descriptor,
     return true;
 }
 
-static QString addOnKeywordsForMeta(const AddOnFilterDescriptor &descriptor)
+QString AddOnQmlGenerator::keywordsForDescriptor(const AddOnFilterDescriptor &descriptor)
 {
     QStringList keywords;
     keywords << descriptor.service << QStringLiteral("#addon");
@@ -2142,7 +2142,9 @@ static QString addOnKeywordsForMeta(const AddOnFilterDescriptor &descriptor)
                              || descriptor.imageFormats.contains(QStringLiteral("yuv422p16"))
                              || descriptor.imageFormats.contains(QStringLiteral("yuv420p10"))
                              || descriptor.imageFormats.contains(QStringLiteral("yuv444p10"));
-    const bool supportsTenBit = descriptor.imageFormats.contains(QStringLiteral("rgba64"))
+    const bool isVulkan = isVulkanDescriptor(descriptor);
+    const bool supportsTenBit = isVulkan
+                                || descriptor.imageFormats.contains(QStringLiteral("rgba64"))
                                 || descriptor.imageFormats.contains(QStringLiteral("yuv422p16"))
                                 || descriptor.imageFormats.contains(QStringLiteral("yuv420p10"))
                                 || descriptor.imageFormats.contains(QStringLiteral("yuv444p10"));
@@ -2153,7 +2155,7 @@ static QString addOnKeywordsForMeta(const AddOnFilterDescriptor &descriptor)
         keywords << QStringLiteral("#yuv");
     if (supportsTenBit)
         keywords << QStringLiteral("#10bit");
-    if (AddOnQmlGenerator::isVulkanService(descriptor.service))
+    if (isVulkan)
         keywords << QStringLiteral("#gpu");
 
     return keywords.join(QLatin1Char(' '));
@@ -2191,12 +2193,12 @@ bool AddOnQmlGenerator::generateMetaQml(const AddOnFilterDescriptor &descriptor,
            << quotedJsString(descriptor.title)
            << ")\n"
               "    keywords: "
-           << quotedJsString(addOnKeywordsForMeta(descriptor))
+           << quotedJsString(keywordsForDescriptor(descriptor))
            << "\n"
               "    mlt_service: "
            << quotedJsString(descriptor.service) << "\n";
 
-    if (AddOnQmlGenerator::isVulkanService(descriptor.service))
+    if (isVulkanDescriptor(descriptor))
         stream << "    needsGPU: true\n"
                   "    isVulkan: true\n";
 

@@ -32,6 +32,14 @@ public:
                || service.endsWith(QLatin1String("_vulkan"));
     }
 
+    static bool isVulkanDescriptor(const AddOnFilterDescriptor &descriptor)
+    {
+        return isVulkanService(descriptor.service)
+               || descriptor.imageFormats.contains(QStringLiteral("vulkan"));
+    }
+
+    static QString keywordsForDescriptor(const AddOnFilterDescriptor &descriptor);
+
     bool generate(const AddOnFilterDescriptor &descriptor,
                   const QDir &outputDir,
                   const QString &qmlFileName,

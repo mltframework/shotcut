@@ -145,9 +145,13 @@ void AddOnServiceModel::reload()
                            || format == QStringLiteral("yuv444p10")) {
                     item.supportsYuv = true;
                     item.supportsTenBit = true;
+                } else if (format == QStringLiteral("vulkan")) {
+                    item.supportsTenBit = true;
                 }
             }
         }
+        if (Mlt::Controller::isVulkanFilter(service))
+            item.supportsTenBit = true;
 
         m_items.push_back(item);
     }
