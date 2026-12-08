@@ -86,7 +86,8 @@ public:
                 "item. Defaults to appending the full clip (images use Shotcut's default "
                 "duration). Does not open the file in the player or change timeline clips. "
                 "Proxy generation follows Shotcut settings and is not undone.")
-    Q_CLASSINFO("arg.addClip.resource", "string!|Local file path; not a directory or live source.")
+    Q_CLASSINFO("arg.addClip.resource",
+                "string!|Local file path or finite MLT producer resource such as color:#000000.")
     Q_CLASSINFO("arg.addClip.index", "integer|Insert before this index; defaults to count.")
     Q_CLASSINFO("arg.addClip.in", "integer|Inclusive source in frame; defaults to the file's in.")
     Q_CLASSINFO("arg.addClip.out", "integer|Inclusive source out frame; defaults to the file's out.")
@@ -118,16 +119,17 @@ public:
 
     Q_CLASSINFO("mcp.properties", "read")
     Q_CLASSINFO("doc.properties",
-                "Lists scalar producer properties currently present on a playlist clip.")
+                "Lists producer properties supported by Shotcut for a playlist clip, including "
+                "current/default values, types, allowed ranges, and the update option to use.")
     Q_CLASSINFO("arg.properties.clipId", "Clip id.")
     Q_INVOKABLE QVariant properties(const QString &clipId) const;
 
     Q_CLASSINFO("mcp.updateClip", "edit")
     Q_CLASSINFO("doc.updateClip",
-                "Changes existing scalar producer properties or clip speed and returns the clip. "
-                "A direct property must already exist; absent properties are rejected.")
+                "Changes Shotcut-supported producer properties or clip speed and returns the "
+                "clip. Query properties(clipId) to see the capability descriptors for that clip.")
     Q_CLASSINFO("arg.updateClip.clipId", "Clip id.")
-    Q_CLASSINFO("arg.updateClip.properties", "object|Existing producer properties to set.")
+    Q_CLASSINFO("arg.updateClip.properties", "object|Supported producer properties to set.")
     Q_CLASSINFO("arg.updateClip.speed", "number|Playback speed, between 0.0025 and 50.")
     Q_INVOKABLE QVariant updateClip(const QString &clipId, const QVariantMap &options);
 

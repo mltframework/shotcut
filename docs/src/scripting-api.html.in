@@ -76,7 +76,10 @@ An optional positional argument is shown with <code>?</code>.</p>
 <p>Playlist edits use stable clip IDs returned by clips and selection queries. Inserting
 uses an index into the complete source bin, not its current UI filter.
 <code>playlist.addClip({resource, index?, in?, out?})</code> imports a local media file
-or MLT virtual clip; the default is to append. <code>removeClip(clipId)</code>,
+or finite MLT producer resource; the default is to append. For example,
+<code>playlist.addClip({resource: "color:#000000"})</code> adds a black color clip.
+Generated resources currently include color, tone, count, blipflash, noise, and
+Frei0r producers. <code>removeClip(clipId)</code>,
 <code>moveClip(clipId, toIndex)</code>, and <code>trimClip(clipId, {in?, out?})</code>
 remove, reorder, and set inclusive source ranges. These edits do not alter existing
 timeline clips or delete media files. Re-read positional indexes after reordering.
@@ -118,11 +121,13 @@ Resolve track names through <code>timeline.tracks()</code>; names need not be un
 <code>playlist.clips({selectedOnly?})</code>. Both objects also expose
 <code>selection()</code> and <code>setSelection(clipIds)</code>; selection is never
 required before editing a clip by id.</p>
-<p>Call <code>properties(clipId)</code> to inspect the existing mutable scalar
-producer properties. Pass changes as <code>updateClip(clipId, {properties:
-{name: value}})</code>. A direct property must already exist on that producer;
-otherwise the whole transaction fails. The semantic <code>speed</code> option is
-handled separately when the producer supports retiming. Timeline duration changes
+<p>Call <code>properties(clipId)</code> to inspect the producer parameters that
+Shotcut supports for that specific service. Each descriptor includes its current
+and default values, type, allowed range or values, and whether it changes
+duration. Pass normal descriptors as <code>updateClip(clipId, {properties:
+{name: value}})</code>. Semantic descriptors identify a separate option, such as
+the top-level <code>speed</code> option. An absent descriptor means that operation
+is unsupported for that producer. Timeline duration changes
 use no ripple by default and fail rather than overlapping another clip. Set
 <code>ripple: true</code> explicitly to shift following footage, optionally with
 <code>rippleAllTracks: true</code>.</p>

@@ -122,7 +122,8 @@ public:
 
     Q_CLASSINFO("mcp.properties", "read")
     Q_CLASSINFO("doc.properties",
-                "Lists scalar producer properties currently present on a timeline clip.")
+                "Lists producer properties supported by Shotcut for a timeline clip, including "
+                "current/default values, types, allowed ranges, and the update option to use.")
     Q_CLASSINFO("arg.properties.clipId", "Clip id.")
     Q_INVOKABLE QVariant properties(const QString &clipId) const;
 
@@ -138,7 +139,8 @@ public:
                 "Does not select or seek the clip, alter the playlist, or shift other tracks "
                 "or markers. Import/proxy settings match playlist.addClip.")
     Q_CLASSINFO("arg.appendClip.trackIndex", "integer!|Destination track index; must be unlocked.")
-    Q_CLASSINFO("arg.appendClip.resource", "string|Local media file or MLT virtual clip.")
+    Q_CLASSINFO("arg.appendClip.resource",
+                "string|Local media file or finite MLT producer resource.")
     Q_CLASSINFO("arg.appendClip.playlistClipId", "string|Source playlist clip id.")
     Q_CLASSINFO("arg.appendClip.in", "integer|Inclusive source in frame; defaults to source in.")
     Q_CLASSINFO("arg.appendClip.out", "integer|Inclusive source out frame; defaults to source out.")
@@ -155,7 +157,8 @@ public:
                 "Does not select or seek. Import/proxy settings match playlist.addClip.")
     Q_CLASSINFO("arg.insertClip.trackIndex", "integer!|Destination track index; must be unlocked.")
     Q_CLASSINFO("arg.insertClip.position", "integer!|Nonnegative timeline frame for the new start.")
-    Q_CLASSINFO("arg.insertClip.resource", "string|Local media file or MLT virtual clip.")
+    Q_CLASSINFO("arg.insertClip.resource",
+                "string|Local media file or finite MLT producer resource.")
     Q_CLASSINFO("arg.insertClip.playlistClipId", "string|Source playlist clip id.")
     Q_CLASSINFO("arg.insertClip.in", "integer|Inclusive source in frame; defaults to source in.")
     Q_CLASSINFO("arg.insertClip.out", "integer|Inclusive source out frame; defaults to source out.")
@@ -178,7 +181,8 @@ public:
                 "integer!|Destination track index; must be unlocked.")
     Q_CLASSINFO("arg.overwriteClip.position",
                 "integer!|Nonnegative timeline frame for the new start.")
-    Q_CLASSINFO("arg.overwriteClip.resource", "string|Local media file or MLT virtual clip.")
+    Q_CLASSINFO("arg.overwriteClip.resource",
+                "string|Local media file or finite MLT producer resource.")
     Q_CLASSINFO("arg.overwriteClip.playlistClipId", "string|Source playlist clip id.")
     Q_CLASSINFO("arg.overwriteClip.in", "integer|Inclusive source in frame; defaults to source in.")
     Q_CLASSINFO("arg.overwriteClip.out",
@@ -233,13 +237,13 @@ public:
 
     Q_CLASSINFO("mcp.updateClip", "edit")
     Q_CLASSINFO("doc.updateClip",
-                "Changes clip settings, existing scalar producer properties, or speed and returns "
-                "the clip. A direct property must already exist; absent properties are rejected. "
-                "Timeline ripple is disabled unless explicitly requested.")
+                "Changes clip settings, Shotcut-supported producer properties, or speed and "
+                "returns the clip. Query properties(clipId) to see the capabilities for that "
+                "clip. Timeline ripple is disabled unless explicitly requested.")
     Q_CLASSINFO("arg.updateClip.clipId", "Clip id.")
     Q_CLASSINFO("arg.updateClip.fadeIn", "integer|Fade in length in frames; 0 removes it.")
     Q_CLASSINFO("arg.updateClip.fadeOut", "integer|Fade out length in frames; 0 removes it.")
-    Q_CLASSINFO("arg.updateClip.properties", "object|Existing producer properties to set.")
+    Q_CLASSINFO("arg.updateClip.properties", "object|Supported producer properties to set.")
     Q_CLASSINFO("arg.updateClip.speed", "number|Playback speed, between 0.0025 and 50.")
     Q_CLASSINFO("arg.updateClip.ripple",
                 "boolean|Shift later clips for duration changes. Defaults to false.")
