@@ -564,6 +564,26 @@ void MltXmlChecker::checkGpuEffects(const QString &mlt_service,
                 break;
             }
         }
+    } else if (mlt_service == "mask_start") {
+        for (const auto &p : properties) {
+            if (p.first == "filter") {
+                if (MLT.isVulkanFilter(p.second))
+                    m_needsVulkan = true;
+                else if (MLT.isGpuFilter(p.second))
+                    m_needsMovit = true;
+                break;
+            }
+        }
+    } else if (mlt_service == "mask_apply") {
+        for (const auto &p : properties) {
+            if (p.first == "transition") {
+                if (MLT.isVulkanFilter(p.second))
+                    m_needsVulkan = true;
+                else if (MLT.isGpuFilter(p.second))
+                    m_needsMovit = true;
+                break;
+            }
+        }
     }
 }
 
@@ -691,8 +711,10 @@ void MltXmlChecker::updateMaskApply(const QString &mlt_service, QVector<MltPrope
     if (mlt_service == "mask_apply") {
         for (auto &p : properties) {
             if (p.first == "transition") {
-                p.second = "qtblend";
-                m_isUpdated = true;
+                if (p.second != "qtblend" && p.second != "placebo.blend") {
+                    p.second = "qtblend";
+                    m_isUpdated = true;
+                }
                 break;
             }
         }
@@ -918,6 +940,50 @@ void MltXmlChecker::replaceWithVulkan(QString &mlt_service, QVector<MltProperty>
         prefixProperties(properties,
                          {QStringLiteral("neutral_color"), QStringLiteral("color_temperature")},
                          QStringLiteral("param."));
+    } else if (mlt_service == "mask_apply") {
+        bool updatedTransition = false;
+        bool hasTransition = false;
+        bool isPlaceboBlend = false;
+        for (auto &p : properties) {
+            if (p.first == "transition") {
+                hasTransition = true;
+                if (p.second != "placebo.blend") {
+                    p.second = "placebo.blend";
+                    updatedTransition = true;
+                }
+                isPlaceboBlend = true;
+                break;
+            }
+        }
+        if (!hasTransition) {
+            properties << MltProperty("transition", "placebo.blend");
+            updatedTransition = true;
+            isPlaceboBlend = true;
+        }
+        if (updatedTransition || isPlaceboBlend) {
+            bool hasFilterProp = false;
+            bool updatedFilterProp = false;
+            for (auto &p : properties) {
+                if (p.first == kShotcutFilterProperty) {
+                    hasFilterProp = true;
+                    if (p.second != "vulkanMaskApply") {
+                        p.second = "vulkanMaskApply";
+                        updatedFilterProp = true;
+                    }
+                    break;
+                }
+            }
+            if (!hasFilterProp) {
+                properties << MltProperty(kShotcutFilterProperty, "vulkanMaskApply");
+                updatedFilterProp = true;
+            }
+            if (updatedTransition) {
+                properties.removeIf(
+                    [](const auto &prop) { return prop.first == "transition.threads"; });
+            }
+            if (updatedTransition || updatedFilterProp)
+                m_isConverted = true;
+        }
     } else if (mlt_service == "avfilter.deband") {
         new_mlt_service = "placebo.render";
         newFilterName = "vulkanDeband";
@@ -1070,6 +1136,53 @@ void MltXmlChecker::replaceVulkanWithMovit(QString &mlt_service, QVector<MltProp
         properties << MltProperty("av.direction", "6.28319");
         properties << MltProperty("av.blur", "1");
         properties << MltProperty("av.coupling", "0");
+    } else if (mlt_service == "mask_apply") {
+        bool updatedTransition = false;
+        for (auto &p : properties) {
+            if (p.first == "transition" && p.second == "placebo.blend") {
+                p.second = "qtblend";
+                updatedTransition = true;
+                break;
+            }
+        }
+        if (updatedTransition) {
+            properties.removeIf([](const auto &prop) {
+                return (prop.first == kShotcutFilterProperty && prop.second == "vulkanMaskApply")
+                       || (prop.first == "mlt_image_format"
+                           && (prop.second == "private" || prop.second == "vulkan"));
+            });
+            m_isConverted = true;
+        }
+    } else if (mlt_service == "mask_start") {
+        bool isVulkanVignette = false;
+        for (auto &p : properties) {
+            if (p.first == "filter" && p.second == "placebo.movit.vignette") {
+                p.second = "frei0r.alphaspot";
+                isVulkanVignette = true;
+                break;
+            }
+        }
+        if (isVulkanVignette) {
+            properties.removeIf([](const auto &prop) {
+                return prop.first.startsWith("filter.param.")
+                       || (prop.first == kShotcutFilterProperty && prop.second == "maskVignette")
+                       || prop.first == kShotcutAnimInProperty
+                       || prop.first == kShotcutAnimOutProperty
+                       || (prop.first == "mlt_image_format"
+                           && (prop.second == "private" || prop.second == "vulkan"));
+            });
+            properties << MltProperty(kShotcutFilterProperty, "maskSimpleShape");
+            properties << MltProperty("filter.0", QString::number(1.0 / 3.0));
+            properties << MltProperty("filter.1", "0.5");
+            properties << MltProperty("filter.2", "0.5");
+            properties << MltProperty("filter.3", "0.25");
+            properties << MltProperty("filter.4", "0.25");
+            properties << MltProperty("filter.5", "0.5");
+            properties << MltProperty("filter.6", "0.5");
+            properties << MltProperty("filter.9", "0");
+            properties << MltProperty("shotcut:rect", "25%/25%:50%x50%");
+            m_isConverted = true;
+        }
     } else if (mlt_service == "placebo.garamond13.unsharp_mask") {
         properties.removeIf([](const auto &prop) { return prop.first.startsWith("param."); });
         if (Settings.isMovit()) {

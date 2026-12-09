@@ -115,6 +115,7 @@ void FilterController::loadFilterMetadata()
     QScopedPointer<Mlt::Properties> mltFilters(MLT.repository()->filters());
     QScopedPointer<Mlt::Properties> mltLinks(MLT.repository()->links());
     QScopedPointer<Mlt::Properties> mltProducers(MLT.repository()->producers());
+    QScopedPointer<Mlt::Properties> mltTransitions(MLT.repository()->transitions());
     QList<QDir> dirs;
     auto dir = QmlUtilities::qmlDir();
     if (dir.cd("filters"))
@@ -150,6 +151,10 @@ void FilterController::loadFilterMetadata()
                         // Check if MLT glaxnimate producer is available if needed
                         ("maskGlaxnimate" != meta->objectName()
                          || mltProducers->get_data("glaxnimate"))
+                        && ("maskVignette" != meta->objectName()
+                            || mltFilters->get_data("placebo.movit.vignette"))
+                        && ("vulkanMaskApply" != meta->objectName()
+                            || mltTransitions->get_data("placebo.blend"))
                         && (version.isEmpty() || meta->isMltVersion(version))) {
                         LOG_DEBUG() << "added filter" << meta->name();
                         meta->loadSettings();
