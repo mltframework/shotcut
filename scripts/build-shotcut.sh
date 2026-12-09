@@ -1532,6 +1532,8 @@ function get_subproject {
                 MAIN_GIT_BRANCH=default
               elif [ "$1" = "bigsh0t" ]; then
                 MAIN_GIT_BRANCH=main
+              elif [ "$1" = "opencv" ]; then
+                MAIN_GIT_BRANCH=5.x
               else
                 MAIN_GIT_BRANCH=master
               fi
