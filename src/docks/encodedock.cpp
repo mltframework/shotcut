@@ -2626,13 +2626,13 @@ static QStringList codecs()
 {
     QStringList codecs;
 #if defined(Q_OS_WIN)
+    codecs << "h264_vulkan";
+    codecs << "hevc_vulkan";
+    codecs << "av1_vulkan";
 #if defined(Q_PROCESSOR_ARM)
     codecs << "h264_mf";
     codecs << "hevc_mf";
 #else
-    codecs << "h264_vulkan";
-    codecs << "hevc_vulkan";
-    codecs << "av1_vulkan";
     codecs << "h264_amf";
     codecs << "hevc_amf";
     codecs << "av1_amf";
