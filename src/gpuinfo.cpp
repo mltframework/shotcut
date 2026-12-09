@@ -21,12 +21,14 @@
 #include <QtGlobal>
 
 // Platform-independent: pick the hardware encoder matching the GPU vendor, with a
-// fallback to the first type-compatible encoder. Kept out of the Windows-only block
-// so it builds and is unit-testable everywhere.
+// fallback to the first type-compatible encoder. When preferVulkan is set, a configured
+// *_vulkan encoder of the same type wins over the vendor family. Kept out of the
+// Windows-only block so it builds and is unit-testable everywhere.
 QString preferredHardwareVcodec(const QStringList &hardwareCodecs,
                                 const QString &softwareVcodec,
                                 uint vendorId,
-                                bool is10bit)
+                                bool is10bit,
+                                bool preferVulkan)
 {
     auto matchesType = [&softwareVcodec, is10bit](const QString &hw) {
         // No known H.264 hardware encoder supports 10-bit, so skip it in that case.
@@ -39,6 +41,12 @@ QString preferredHardwareVcodec(const QStringList &hardwareCodecs,
                || (softwareVcodec == QLatin1String("libsvtav1")
                    && hw.startsWith(QLatin1String("av1")));
     };
+    if (preferVulkan) {
+        for (const QString &hw : hardwareCodecs) {
+            if (matchesType(hw) && hw.endsWith(QLatin1String("_vulkan")))
+                return hw;
+        }
+    }
     QString preferredSuffix;
     switch (vendorId) {
     case kGpuVendorNvidia:

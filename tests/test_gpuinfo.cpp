@@ -103,6 +103,29 @@ private slots:
         QCOMPARE(preferredHardwareVcodec(hw, "libx264", 0u, false), QString("h264_vaapi"));
     }
 
+    void prefersVulkanWhenRequested()
+    {
+        const QStringList hw{"h264_nvenc", "h264_vulkan", "hevc_nvenc", "hevc_vulkan", "h264_vaapi"};
+        // A configured Vulkan encoder wins over the vendor family.
+        QCOMPARE(preferredHardwareVcodec(hw, "libx264", kGpuVendorNvidia, false, true),
+                 QString("h264_vulkan"));
+        QCOMPARE(preferredHardwareVcodec(hw, "libx265", kGpuVendorNvidia, false, true),
+                 QString("hevc_vulkan"));
+        // Without the request, the vendor family still wins.
+        QCOMPARE(preferredHardwareVcodec(hw, "libx264", kGpuVendorNvidia, false, false),
+                 QString("h264_nvenc"));
+        // No Vulkan encoder of this type -> fall back to the vendor family.
+        QCOMPARE(preferredHardwareVcodec(QStringList{"hevc_nvenc", "h264_vulkan"},
+                                         "libx265",
+                                         kGpuVendorNvidia,
+                                         false,
+                                         true),
+                 QString("hevc_nvenc"));
+        // 10-bit still skips H.264, including h264_vulkan.
+        QVERIFY(preferredHardwareVcodec(QStringList{"h264_vulkan"}, "libx264", 0u, true, true)
+                    .isEmpty());
+    }
+
     void returnsEmptyWhenNoneCompatible()
     {
         const QStringList hw{"h264_nvenc", "hevc_nvenc"};

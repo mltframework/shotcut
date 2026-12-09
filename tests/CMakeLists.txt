@@ -58,6 +58,24 @@ target_include_directories(test_subtitles PRIVATE ${CMAKE_SOURCE_DIR}/src/models
 target_link_libraries(test_subtitles PRIVATE Qt6::Core Qt6::Test)
 add_test(NAME subtitles COMMAND test_subtitles)
 
+add_executable(test_hwdecoder_settings
+  test_hwdecoder_settings.cpp
+  ${CMAKE_SOURCE_DIR}/src/settings.cpp
+)
+target_include_directories(test_hwdecoder_settings PRIVATE
+  ${CMAKE_SOURCE_DIR}/src
+  ${CMAKE_SOURCE_DIR}/CuteLogger/include
+)
+target_link_libraries(test_hwdecoder_settings PRIVATE
+  Qt6::Core
+  Qt6::Multimedia
+  Qt6::Test
+  Qt6::Widgets
+  CuteLogger
+  PkgConfig::mlt++
+)
+add_test(NAME hwdecoder_settings COMMAND test_hwdecoder_settings)
+
 add_executable(test_mcpserver
   test_mcpserver.cpp
   ${CMAKE_SOURCE_DIR}/src/mcp/forumsearch.cpp
@@ -74,3 +92,11 @@ target_include_directories(test_mcpserver PRIVATE
 target_compile_definitions(test_mcpserver PRIVATE SHOTCUT_MCP_NO_DEFAULT_TOOLS=1)
 target_link_libraries(test_mcpserver PRIVATE Qt6::Core Qt6::Network Qt6::Test CuteLogger)
 add_test(NAME mcpserver COMMAND test_mcpserver)
+
+add_executable(test_util
+  test_util.cpp
+  ${CMAKE_SOURCE_DIR}/src/util_resource.cpp
+)
+target_include_directories(test_util PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_util PRIVATE Qt6::Core Qt6::Widgets Qt6::Test PkgConfig::mlt++)
+add_test(NAME util COMMAND test_util)

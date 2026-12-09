@@ -115,9 +115,6 @@ void AddOnFiltersDialog::populate()
         item->setText(3, supportsRgba ? QString(QChar(0x2713)) : QString());
         item->setText(4, supportsYuv ? QString(QChar(0x2713)) : QString());
         item->setText(5, supportsTenBit ? QString(QChar(0x2713)) : QString());
-        item->setTextAlignment(3, Qt::AlignCenter);
-        item->setTextAlignment(4, Qt::AlignCenter);
-        item->setTextAlignment(5, Qt::AlignCenter);
         item->setData(3, Qt::UserRole, supportsRgba ? 1 : 0);
         item->setData(4, Qt::UserRole, supportsYuv ? 1 : 0);
         item->setData(5, Qt::UserRole, supportsTenBit ? 1 : 0);

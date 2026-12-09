@@ -638,6 +638,14 @@
     <string>Linear 10-bit GPU/CPU (Experimental)</string>
    </property>
   </action>
+  <action name="actionLinearVulkan">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="text">
+    <string>Vulkan (New)</string>
+   </property>
+  </action>
   <action name="actionChannels1">
    <property name="checkable">
     <bool>true</bool>

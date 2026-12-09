@@ -54,6 +54,11 @@
 */
 
 /*!
+    \qmlproperty bool Metadata::isVulkan
+    \brief Whether this filter runs on the Vulkan GPU path rather than Movit.
+*/
+
+/*!
     \qmlproperty string Metadata::qml
     \brief The file name of the filter's User Interface (UI) parameter panel (relative to the filter directory).
 */
@@ -134,6 +139,7 @@ QmlMetadata::QmlMetadata(QObject *parent)
     : QObject(parent)
     , m_type(Filter)
     , m_needsGPU(false)
+    , m_isVulkan(false)
     , m_qmlFileName("")
     , m_vuiFileName("")
     , m_isAudio(false)
@@ -190,6 +196,14 @@ QString QmlMetadata::uniqueId() const
 void QmlMetadata::setNeedsGPU(bool needs)
 {
     m_needsGPU = needs;
+    emit changed();
+}
+
+void QmlMetadata::setIsVulkan(bool isVulkan)
+{
+    m_isVulkan = isVulkan;
+    if (isVulkan)
+        m_needsGPU = true;
     emit changed();
 }
 

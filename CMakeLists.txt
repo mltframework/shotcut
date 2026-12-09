@@ -23,7 +23,7 @@ endif()
 option(CLANG_FORMAT "Enable Clang Format" ON)
 option(BUILD_DOCS "Build QDoc API documentation" OFF)
 option(EXTERNAL_LAUNCHERS "Whether include features to launch external programs; for example, this should be off for Flatpak due to sandbox." ON)
-option(USE_VULKAN "Whether to use Vulkan for hardware video decoding" OFF)
+option(USE_VULKAN_DECODE "Whether to use Vulkan for hardware video decoding" ON)
 if (UNIX AND NOT APPLE)
   option(BUILD_MINIMAL_MEDIA_BACKEND "Whether to build the `minimal` Qt media backend for Linux/BSD" OFF)
 endif()
@@ -65,6 +65,33 @@ endif()
 
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(mlt++ REQUIRED IMPORTED_TARGET mlt++-7>=7.36.0)
+
+# The Vulkan preview imports frames through MLT's export API. That API is not
+# in every MLT tree (master omits it), so detect the header and image format
+# instead of comparing version numbers.
+include(CheckCXXSourceCompiles)
+get_target_property(MLT_INCLUDE_DIRS PkgConfig::mlt++ INTERFACE_INCLUDE_DIRECTORIES)
+set(CMAKE_REQUIRED_INCLUDES "${MLT_INCLUDE_DIRS}")
+# Re-run on every configure. Both MLT trees can share a version number, and
+# CMake would otherwise keep the previous result after the headers change.
+unset(SHOTCUT_MLT_VULKAN_EXPORT CACHE)
+check_cxx_source_compiles("
+#include <framework/mlt_vulkan_export.h>
+#include <framework/mlt_types.h>
+int main()
+{
+    mlt_vulkan_export_desc desc;
+    desc.size = (int) sizeof(desc);
+    mlt_image_format format = mlt_image_vulkan;
+    return desc.size > 0 && format != mlt_image_none ? 0 : 1;
+}
+" SHOTCUT_MLT_VULKAN_EXPORT)
+unset(CMAKE_REQUIRED_INCLUDES)
+if(SHOTCUT_MLT_VULKAN_EXPORT)
+  message(STATUS "MLT provides the Vulkan frame export API")
+else()
+  message(STATUS "MLT has no Vulkan frame export API; the Vulkan preview is disabled")
+endif()
 pkg_check_modules(FFTW IMPORTED_TARGET fftw3)
 if(NOT FFTW_FOUND)
   pkg_check_modules(FFTW REQUIRED IMPORTED_TARGET fftw)

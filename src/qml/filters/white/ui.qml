@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2024 Meltytech, LLC
+ * Copyright (c) 2014-2026 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -26,11 +26,25 @@ Item {
     property var defaultNeutral: "#7f7f7f"
     property var defaultTemp: 6500
     property var tempScale: 15000
+    property bool blockUpdate: true
+
+    function setControls() {
+        blockUpdate = true;
+        tempslider.value = filter.getDouble(tempParam) * tempScale;
+        tempspinner.value = tempslider.value;
+        colorPicker.value = filter.get(neutralParam);
+        blockUpdate = false;
+    }
 
     width: 350
     height: 100
     Component.onCompleted: {
-        if (filter.get("mlt_service").indexOf("movit.") == 0) {
+        if (filter.get("mlt_service") === "placebo.movit.white_balance") {
+            // Vulkan (libplacebo) filter
+            neutralParam = "param.neutral_color";
+            tempParam = "param.color_temperature";
+            tempScale = 1;
+        } else if (filter.get("mlt_service").indexOf("movit.") == 0) {
             // Movit filter
             neutralParam = "neutral_color";
             tempParam = "color_temperature";
@@ -50,9 +64,7 @@ Item {
             filter.set(tempParam, defaultTemp / tempScale);
             filter.savePreset(defaultParameters);
         }
-        tempslider.value = filter.getDouble(tempParam) * tempScale;
-        tempspinner.value = filter.getDouble(tempParam) * tempScale;
-        colorPicker.value = filter.get(neutralParam);
+        setControls();
     }
 
     GridLayout {
@@ -69,10 +81,7 @@ Item {
             id: presetItem
 
             Layout.columnSpan: 2
-            onPresetSelected: {
-                tempslider.value = filter.getDouble(tempParam) * tempScale;
-                colorPicker.value = filter.get(neutralParam);
-            }
+            onPresetSelected: setControls()
         }
 
         // Row 1
@@ -85,11 +94,8 @@ Item {
         Shotcut.ColorPicker {
             id: colorPicker
 
-            property bool isReady: false
-
-            Component.onCompleted: isReady = true
             onValueChanged: {
-                if (isReady) {
+                if (!blockUpdate) {
                     filter.startUndoParameterCommand(neutralColorLabel.text);
                     filter.set(neutralParam, "" + value);
                     filter.endUndoCommand();
@@ -116,16 +122,13 @@ Item {
             Slider {
                 id: tempslider
 
-                property bool isReady: false
-
                 Layout.fillWidth: true
                 implicitHeight: tempspinner.implicitHeight
                 padding: 0
                 from: 1000
                 to: 15000
-                Component.onCompleted: isReady = true
                 onValueChanged: {
-                    if (isReady) {
+                    if (!blockUpdate) {
                         filter.startUndoParameterCommand(temperatureLabel.text);
                         tempspinner.value = value;
                         filter.set(tempParam, value / tempScale);
@@ -192,5 +195,13 @@ Item {
         Item {
             Layout.fillHeight: true
         }
+    }
+
+    Connections {
+        function onPropertyChanged() {
+            setControls();
+        }
+
+        target: filter
     }
 }

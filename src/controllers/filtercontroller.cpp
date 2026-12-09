@@ -49,33 +49,6 @@ static QString addOnServiceFromObjectName(const QString &objectName)
     return objectName.mid(kPrefix.size());
 }
 
-static QString addOnKeywords(const AddOnFilterDescriptor &descriptor)
-{
-    QStringList keywords;
-    keywords << descriptor.service << QStringLiteral("#addon");
-
-    const bool supportsRgba = descriptor.imageFormats.contains(QStringLiteral("rgba"))
-                              || descriptor.imageFormats.contains(QStringLiteral("rgba64"));
-    const bool supportsYuv = descriptor.imageFormats.contains(QStringLiteral("yuv422"))
-                             || descriptor.imageFormats.contains(QStringLiteral("yuv420p"))
-                             || descriptor.imageFormats.contains(QStringLiteral("yuv422p16"))
-                             || descriptor.imageFormats.contains(QStringLiteral("yuv420p10"))
-                             || descriptor.imageFormats.contains(QStringLiteral("yuv444p10"));
-    const bool supportsTenBit = descriptor.imageFormats.contains(QStringLiteral("rgba64"))
-                                || descriptor.imageFormats.contains(QStringLiteral("yuv422p16"))
-                                || descriptor.imageFormats.contains(QStringLiteral("yuv420p10"))
-                                || descriptor.imageFormats.contains(QStringLiteral("yuv444p10"));
-
-    if (supportsRgba)
-        keywords << QStringLiteral("#rgba");
-    if (supportsYuv)
-        keywords << QStringLiteral("#yuv");
-    if (supportsTenBit)
-        keywords << QStringLiteral("#10bit");
-
-    return keywords.join(QLatin1Char(' '));
-}
-
 FilterController::FilterController(QObject *parent)
     : QObject(parent)
     , m_metadataModel(this)
@@ -243,9 +216,12 @@ void FilterController::loadAddOnFilterMetadata(Mlt::Properties *mltFilters)
         meta->setObjectName(QStringLiteral("addOn.%1").arg(service));
         meta->set_mlt_service(service);
         meta->setName(descriptor.title);
-        meta->setProperty("keywords", addOnKeywords(descriptor));
+        meta->setProperty("keywords", AddOnQmlGenerator::keywordsForDescriptor(descriptor));
         meta->loadSettings();
         meta->setIsAudio(descriptor.isAudio);
+        if (AddOnQmlGenerator::isVulkanDescriptor(descriptor)) {
+            meta->setIsVulkan(true);
+        }
 
         QStringList keyframeableProperties;
         QStringList simpleProperties;
@@ -725,17 +701,26 @@ void FilterController::setTrackTransitionService(const QString &service)
         m_metadataModel.setHidden("qtBlendMode", false);
         m_metadataModel.setHidden("blendMode", true);
         m_metadataModel.setHidden("movitBlendMode", true);
+        m_metadataModel.setHidden("vulkanBlendMode", true);
     } else if (service == QStringLiteral("frei0r.cairoblend")) {
         m_metadataModel.setHidden("qtBlendMode", true);
         m_metadataModel.setHidden("blendMode", false);
         m_metadataModel.setHidden("movitBlendMode", true);
+        m_metadataModel.setHidden("vulkanBlendMode", true);
     } else if (service == QStringLiteral("movit.overlay")) {
         m_metadataModel.setHidden("qtBlendMode", true);
         m_metadataModel.setHidden("blendMode", true);
         m_metadataModel.setHidden("movitBlendMode", false);
+        m_metadataModel.setHidden("vulkanBlendMode", true);
+    } else if (service == QStringLiteral("placebo.blend")) {
+        m_metadataModel.setHidden("qtBlendMode", true);
+        m_metadataModel.setHidden("blendMode", true);
+        m_metadataModel.setHidden("movitBlendMode", true);
+        m_metadataModel.setHidden("vulkanBlendMode", false);
     } else {
         m_metadataModel.setHidden("qtBlendMode", true);
         m_metadataModel.setHidden("blendMode", true);
         m_metadataModel.setHidden("movitBlendMode", true);
+        m_metadataModel.setHidden("vulkanBlendMode", true);
     }
 }

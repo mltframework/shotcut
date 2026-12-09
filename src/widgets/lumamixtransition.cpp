@@ -102,7 +102,7 @@ LumaMixTransition::LumaMixTransition(Mlt::Producer &producer, QWidget *parent)
     ui->previewCheckBox->setChecked(Settings.timelinePreviewTransition());
     m_preview = new ProducerPreviewWidget(MLT.profile().dar(), 180);
     m_preview->setLooping(false);
-    if (Settings.playerGPU())
+    if (Settings.isMovit())
         m_preview->showText(tr("Preview Not Available"));
     ui->horizontalLayout->addWidget(m_preview, 0, Qt::AlignCenter);
     connect(this, SIGNAL(modified()), this, SLOT(startPreview()), Qt::QueuedConnection);
@@ -207,6 +207,9 @@ Mlt::Transition *LumaMixTransition::getTransition(const QString &name)
         if (service->type() == mlt_service_transition_type) {
             Mlt::Transition transition(*service);
             if (name == transition.get("mlt_service"))
+                return new Mlt::Transition(transition);
+            else if (name == "luma"
+                     && QStringLiteral("placebo.luma_mix") == transition.get("mlt_service"))
                 return new Mlt::Transition(transition);
             else if (name == "luma"
                      && QStringLiteral("movit.luma_mix") == transition.get("mlt_service"))

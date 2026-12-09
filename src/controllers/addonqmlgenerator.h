@@ -26,6 +26,20 @@
 class AddOnQmlGenerator
 {
 public:
+    static bool isVulkanService(const QString &service)
+    {
+        return service.startsWith(QLatin1String("placebo."))
+               || service.endsWith(QLatin1String("_vulkan"));
+    }
+
+    static bool isVulkanDescriptor(const AddOnFilterDescriptor &descriptor)
+    {
+        return isVulkanService(descriptor.service)
+               || descriptor.imageFormats.contains(QStringLiteral("vulkan"));
+    }
+
+    static QString keywordsForDescriptor(const AddOnFilterDescriptor &descriptor);
+
     bool generate(const AddOnFilterDescriptor &descriptor,
                   const QDir &outputDir,
                   const QString &qmlFileName,

@@ -192,7 +192,7 @@ void AvformatProducerWidget::keyPressEvent(QKeyEvent *event)
 void AvformatProducerWidget::onProducerChanged(Mlt::Producer *producer)
 {
     if (producer->get_producer() == m_producer->get_producer()) {
-        if (Settings.playerGPU()) {
+        if (Settings.isMovit()) {
             QTimer::singleShot(50, this, &AvformatProducerWidget::reloadProducerValues);
         } else {
             auto task = new ProbeTask(producer);
@@ -309,7 +309,7 @@ void AvformatProducerWidget::recreateProducer(bool getFrame)
 
 void AvformatProducerWidget::reloadProducerValues()
 {
-    if (Settings.playerGPU())
+    if (Settings.isMovit())
         m_producer->probe();
     int tabIndex = ui->tabWidget->currentIndex();
     ui->tabWidget->setTabEnabled(0, false);

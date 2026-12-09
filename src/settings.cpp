@@ -41,6 +41,10 @@ static QString appDataForSession;
 static const int kMaximumTrackHeight = 125;
 static const QString kRecentKey("recent");
 static const QString kProjectsKey("projects");
+static const char kPreviewHardwareDecoderKey[] = "player/previewHardwareDecoder";
+static const char kPreviewHardwareDecoderVulkanKey[] = "player/vulkanPreviewHardwareDecoder";
+static const char kEncodeHardwareDecoderKey[] = "encode/hardwareDecoder";
+static const char kEncodeHardwareDecoderVulkanKey[] = "encode/vulkanHardwareDecoder";
 
 namespace {
 struct ModeMap
@@ -48,13 +52,12 @@ struct ModeMap
     ShotcutSettings::ProcessingMode id;
     const char *name;
 };
-static constexpr ModeMap kModeMap[] = {
-    {ShotcutSettings::Native8Cpu, "Native8Cpu"},
-    {ShotcutSettings::Linear8Cpu, "Linear8Cpu"},
-    {ShotcutSettings::Native10Cpu, "Native10Cpu"},
-    {ShotcutSettings::Linear10Cpu, "Linear10Cpu"},
-    {ShotcutSettings::Linear10GpuCpu, "Linear10GpuCpu"},
-};
+static constexpr ModeMap kModeMap[] = {{ShotcutSettings::Native8Cpu, "Native8Cpu"},
+                                       {ShotcutSettings::Linear8Cpu, "Linear8Cpu"},
+                                       {ShotcutSettings::Native10Cpu, "Native10Cpu"},
+                                       {ShotcutSettings::Linear10Cpu, "Linear10Cpu"},
+                                       {ShotcutSettings::Linear10GpuCpu, "Linear10GpuCpu"},
+                                       {ShotcutSettings::LinearVulkan, "LinearVulkan"}};
 } // anonymous namespace
 
 ShotcutSettings &ShotcutSettings::singleton()
@@ -155,7 +158,7 @@ void ShotcutSettings::log()
     LOG_INFO() << "language" << language();
     LOG_INFO() << "deinterlacer" << playerDeinterlacer();
     LOG_INFO() << "external monitor" << playerExternal();
-    LOG_INFO() << "GPU processing" << playerGPU();
+    LOG_INFO() << "GPU processing" << isMovit();
     LOG_INFO() << "interpolation" << playerInterpolation();
     LOG_INFO() << "video mode" << playerProfile();
     LOG_INFO() << "realtime" << playerRealtime();
@@ -568,12 +571,15 @@ void ShotcutSettings::setEncodeHardware(const QStringList &ls)
 
 bool ShotcutSettings::encodeHardwareDecoder() const
 {
-    return settings.value("encode/hardwareDecoder", false).toBool();
+    const bool vulkan = isVulkan();
+    return settings
+        .value(vulkan ? kEncodeHardwareDecoderVulkanKey : kEncodeHardwareDecoderKey, vulkan)
+        .toBool();
 }
 
 void ShotcutSettings::setEncodeHardwareDecoder(bool b)
 {
-    settings.setValue("encode/hardwareDecoder", b);
+    settings.setValue(isVulkan() ? kEncodeHardwareDecoderVulkanKey : kEncodeHardwareDecoderKey, b);
 }
 
 bool ShotcutSettings::encodeAdvanced() const
@@ -644,7 +650,7 @@ ShotcutSettings::ProcessingMode ShotcutSettings::processingModeId(const QString 
 bool ShotcutSettings::isHdrCompatibleProcessingMode()
 {
     const auto mode = processingMode();
-    return mode == Native10Cpu || mode == Linear10GpuCpu;
+    return mode == Native10Cpu || mode == Linear10GpuCpu || mode == LinearVulkan;
 }
 
 bool ShotcutSettings::showConvertClipDialog() const
@@ -735,11 +741,11 @@ void ShotcutSettings::setPlayerInterpolation(const QString &s)
 }
 
 /*!
-    \qmlproperty bool Settings::playerGPU
-    \brief Whether GPU processing (GLSL) is enabled for the video player.
+    \qmlproperty bool Settings::isMovit
+    \brief Whether Movit GPU processing is enabled for the video player.
 */
 
-bool ShotcutSettings::playerGPU() const
+bool ShotcutSettings::isMovit() const
 {
     // This is the legacy function for the old GPU mode.
     if (settings.contains("processingMode")) {
@@ -750,6 +756,18 @@ bool ShotcutSettings::playerGPU() const
         return settings.value("player/gpu2").toBool();
     }
     return false;
+}
+
+/*!
+    \qmlproperty bool Settings::isVulkan
+    \brief Whether Vulkan GPU processing is enabled for the video player.
+*/
+
+bool ShotcutSettings::isVulkan() const
+{
+    if (!settings.contains("processingMode"))
+        return false;
+    return (ProcessingMode) settings.value("processingMode").toInt() == LinearVulkan;
 }
 
 bool ShotcutSettings::playerWarnGPU() const
@@ -904,17 +922,20 @@ void ShotcutSettings::setPlayerPreviewScale(int i)
 
 bool ShotcutSettings::playerPreviewHardwareDecoder() const
 {
-    return settings.value("player/previewHardwareDecoder", true).toBool();
+    return settings
+        .value(isVulkan() ? kPreviewHardwareDecoderVulkanKey : kPreviewHardwareDecoderKey, true)
+        .toBool();
 }
 
 bool ShotcutSettings::playerPreviewHardwareDecoderIsSet() const
 {
-    return settings.contains("player/previewHardwareDecoder");
+    return settings.contains(isVulkan() ? kPreviewHardwareDecoderVulkanKey
+                                        : kPreviewHardwareDecoderKey);
 }
 
 void ShotcutSettings::setPlayerPreviewHardwareDecoder(bool b)
 {
-    settings.setValue("player/previewHardwareDecoder", b);
+    settings.setValue(isVulkan() ? kPreviewHardwareDecoderVulkanKey : kPreviewHardwareDecoderKey, b);
 }
 
 int ShotcutSettings::playerVideoDelayMs() const
@@ -968,6 +989,10 @@ void ShotcutSettings::setPlayerPauseAfterSeek(bool b)
 
 bool ShotcutSettings::playerOldVideoOutput() const
 {
+    // The old widget is OpenGL, Direct3D, or Metal. LinearVulkan always uses
+    // the new output. The saved choice comes back when that mode is left.
+    if (isVulkan())
+        return false;
     return settings.value("player/oldVideoOutput", false).toBool();
 }
 
