@@ -3570,9 +3570,8 @@ void MainWindow::closeEvent(QCloseEvent *event)
         if (m_exitCode != EXIT_RESET) {
             writeSettings();
         }
-        if (m_exitCode == EXIT_SUCCESS) {
-            MLT.stop();
-        } else {
+        MLT.stop();
+        if (m_exitCode != EXIT_SUCCESS) {
             if (multitrack())
                 m_timelineDock->model()->close();
             if (playlist())
@@ -3586,6 +3585,8 @@ void MainWindow::closeEvent(QCloseEvent *event)
         // _Exit() skips destructors, so stop the local model server explicitly.
         m_coproducerDock->shutdown();
         emit aboutToShutDown();
+        // _Exit() below skips ~Controller(), where this would otherwise run.
+        Mlt::Controller::savePlaceboCache();
         if (m_exitCode == EXIT_SUCCESS) {
             QApplication::quit();
             LOG_DEBUG() << "end";

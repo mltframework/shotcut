@@ -72,6 +72,8 @@ public:
     static Controller &singleton(QObject *parent = nullptr);
     virtual ~Controller();
     static void destroy();
+    /* Write the placebo shader cache. Normal quit uses _Exit() and skips ~Controller(). */
+    static void savePlaceboCache();
 
     virtual QObject *videoWidget() = 0;
     virtual int setProducer(Mlt::Producer *, bool isMulti = false);

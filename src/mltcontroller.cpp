@@ -39,6 +39,7 @@
 
 #include <Mlt.h>
 #include <QApplication>
+#include <QDir>
 #include <QFileInfo>
 #include <QMetaType>
 #include <QPalette>
@@ -70,6 +71,9 @@ Controller::Controller()
     if (!qEnvironmentVariableIsSet("MLT_REPOSITORY_DENY")) {
         setSafeMode();
     }
+    const QString cachePath
+        = QDir(Settings.appDataLocation()).filePath(QStringLiteral("placebo_shader_cache.bin"));
+    ::qputenv("MLT_PLACEBO_CACHE_PATH", QFile::encodeName(cachePath));
     m_repo = Mlt::Factory::init();
     m_processingMode = Settings.processingMode();
     if (Settings.isVulkan()) {
@@ -119,12 +123,20 @@ Controller::~Controller()
     LOG_DEBUG() << "begin";
     close();
     closeConsumer();
+    savePlaceboCache();
     LOG_DEBUG() << "end";
 }
 
 void Controller::destroy()
 {
     delete instance;
+}
+
+void Controller::savePlaceboCache()
+{
+    Mlt::Properties events(mlt_factory_event_object());
+    if (events.is_valid())
+        events.fire_event("placebo-save-cache");
 }
 
 int Controller::setProducer(Mlt::Producer *producer, bool)
