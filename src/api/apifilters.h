@@ -31,11 +31,12 @@ namespace Api {
 class ApiFilters : public ApiObject
 {
     Q_OBJECT
-    Q_CLASSINFO("doc",
-                "Filters, keyframes, and analysis on timeline clips, tracks, and main output. A "
-                "target is exactly "
-                "one of {clipId: string}, {trackIndex: integer}, or {output: true}. Indexes are "
-                "Filters panel rows, including links; re-read after add, remove, or move.")
+    Q_CLASSINFO(
+        "doc",
+        "Filters, keyframes, and analysis on playlist clips, timeline clips, tracks, and "
+        "main output. A target is exactly one of {playlistClipId: string}, {timelineClipId: "
+        "string}, {trackIndex: integer}, or {output: true}. Indexes are Filters panel rows, "
+        "including links; re-read after add, remove, or move.")
 
 public:
     explicit ApiFilters(QObject *parent = nullptr);
@@ -61,7 +62,8 @@ public:
                 "Lists regular user filters with index, metadataId, name, enabled, inclusive "
                 "source in/out, parameters, and readOnly. Excludes internal filters and links; "
                 "indexes still include user links. Track volume filters are read-only here.")
-    Q_CLASSINFO("arg.list.target", "Exactly one clipId, trackIndex, or output: true.")
+    Q_CLASSINFO("arg.list.target",
+                "Exactly one playlistClipId, timelineClipId, trackIndex, or output: true.")
     Q_INVOKABLE QVariantList list(const QVariantMap &target) const;
 
     Q_CLASSINFO("mcp.add", "edit")
@@ -74,7 +76,8 @@ public:
                 "and duplicate restrictions. Inserts in Shotcut's normal filter order. Clip "
                 "ranges include adjacent transition footage. If the target is displayed in the "
                 "Filters panel, the added filter is selected as with a normal UI addition.")
-    Q_CLASSINFO("arg.add.target", "Exactly one clipId, trackIndex, or output: true.")
+    Q_CLASSINFO("arg.add.target",
+                "Exactly one playlistClipId, timelineClipId, trackIndex, or output: true.")
     Q_CLASSINFO("arg.add.metadataId", "Shotcut metadata ID from available().")
     Q_CLASSINFO("arg.add.parameters",
                 "Native property names mapped to static values; defaults to {}.")
@@ -84,21 +87,24 @@ public:
 
     Q_CLASSINFO("mcp.remove", "edit")
     Q_CLASSINFO("doc.remove", "Removes one regular user filter and returns its previous snapshot.")
-    Q_CLASSINFO("arg.remove.target", "Exactly one clipId, trackIndex, or output: true.")
+    Q_CLASSINFO("arg.remove.target",
+                "Exactly one playlistClipId, timelineClipId, trackIndex, or output: true.")
     Q_CLASSINFO("arg.remove.index", "Filters panel row from list().")
     Q_INVOKABLE QVariant remove(const QVariantMap &target, int index);
 
     Q_CLASSINFO("mcp.move", "edit")
     Q_CLASSINFO("doc.move",
                 "Reorders a regular filter to another regular filter's row and returns it.")
-    Q_CLASSINFO("arg.move.target", "Exactly one clipId, trackIndex, or output: true.")
+    Q_CLASSINFO("arg.move.target",
+                "Exactly one playlistClipId, timelineClipId, trackIndex, or output: true.")
     Q_CLASSINFO("arg.move.index", "Current Filters panel row.")
     Q_CLASSINFO("arg.move.toIndex", "Final Filters panel row; cannot be a link or track volume row.")
     Q_INVOKABLE QVariant move(const QVariantMap &target, int index, int toIndex);
 
     Q_CLASSINFO("mcp.setEnabled", "edit")
     Q_CLASSINFO("doc.setEnabled", "Enables or disables a regular filter and returns its snapshot.")
-    Q_CLASSINFO("arg.setEnabled.target", "Exactly one clipId, trackIndex, or output: true.")
+    Q_CLASSINFO("arg.setEnabled.target",
+                "Exactly one playlistClipId, timelineClipId, trackIndex, or output: true.")
     Q_CLASSINFO("arg.setEnabled.index", "Filters panel row from list().")
     Q_CLASSINFO("arg.setEnabled.enabled", "True to enable, false to disable.")
     Q_INVOKABLE QVariant setEnabled(const QVariantMap &target, int index, bool enabled);
@@ -112,7 +118,8 @@ public:
         "are allowed; internal identity, timing, and enable properties are not. Cannot "
         "write animation strings or change already animated parameters; use setKeyframes. Omitted "
         "properties stay unchanged. Does not select the target or seek.")
-    Q_CLASSINFO("arg.setParameters.target", "Exactly one clipId, trackIndex, or output: true.")
+    Q_CLASSINFO("arg.setParameters.target",
+                "Exactly one playlistClipId, timelineClipId, trackIndex, or output: true.")
     Q_CLASSINFO("arg.setParameters.index", "Filters panel row from list().")
     Q_CLASSINFO("arg.setParameters.parameters",
                 "Native property names and static values, not UI percentages.")
@@ -126,7 +133,8 @@ public:
         "Returns {parameter, rectangle, duration, keys}. Keys have frame, value, "
         "and interpolation. Frames are relative to the filter start. Supports Shotcut-declared "
         "numeric and rectangle keyframe parameters, in native units; no UI scaling or ganging.")
-    Q_CLASSINFO("arg.keyframes.target", "Exactly one clipId, trackIndex, or output: true.")
+    Q_CLASSINFO("arg.keyframes.target",
+                "Exactly one playlistClipId, timelineClipId, trackIndex, or output: true.")
     Q_CLASSINFO("arg.keyframes.index", "Filters panel row from list().")
     Q_CLASSINFO("arg.keyframes.parameter",
                 "Keyframe property name from metadata().keyframeParameters.")
@@ -143,7 +151,8 @@ public:
         "Interpolation defaults to linear; see the guide for supported names. Disables simple "
         "animate-in/out mode; other parameter curves stay unchanged. Undoable; does not seek or "
         "select.")
-    Q_CLASSINFO("arg.setKeyframes.target", "Exactly one clipId, trackIndex, or output: true.")
+    Q_CLASSINFO("arg.setKeyframes.target",
+                "Exactly one playlistClipId, timelineClipId, trackIndex, or output: true.")
     Q_CLASSINFO("arg.setKeyframes.index", "Filters panel row.")
     Q_CLASSINFO("arg.setKeyframes.parameter", "Supported numeric or rectangle keyframe property.")
     Q_CLASSINFO("arg.setKeyframes.keys", "Array of structured keyframes in filter-relative frames.")
@@ -157,7 +166,8 @@ public:
                 "Removes keys at the supplied filter-relative frames and returns "
                 "keyframes(). Every requested frame must exist. Removing all keys leaves the "
                 "earliest key's value static. Undoable; disables simple animate-in/out mode.")
-    Q_CLASSINFO("arg.removeKeyframes.target", "Exactly one clipId, trackIndex, or output: true.")
+    Q_CLASSINFO("arg.removeKeyframes.target",
+                "Exactly one playlistClipId, timelineClipId, trackIndex, or output: true.")
     Q_CLASSINFO("arg.removeKeyframes.index", "Filters panel row.")
     Q_CLASSINFO("arg.removeKeyframes.parameter", "Supported numeric or rectangle keyframe property.")
     Q_CLASSINFO("arg.removeKeyframes.frames", "Array of unique existing integer keyframe positions.")
@@ -176,7 +186,8 @@ public:
         "including during active edit transactions. "
         "jobs.job reports analysisState and analysisError in addition to process status. "
         "Generated external files are not undone or deleted.")
-    Q_CLASSINFO("arg.analyze.target", "Exactly one clipId, trackIndex, or output: true.")
+    Q_CLASSINFO("arg.analyze.target",
+                "Exactly one playlistClipId, timelineClipId, trackIndex, or output: true.")
     Q_CLASSINFO("arg.analyze.index", "Filters panel row of a supported analysis filter.")
     Q_INVOKABLE QVariant analyze(const QVariantMap &target, int index);
 
@@ -189,6 +200,7 @@ private:
     {
         Mlt::Producer producer;
         QString kind;
+        int playlistIndex = -1;
         int in = 0;
         int out = 0;
     };
@@ -202,6 +214,7 @@ private:
                            Mlt::Properties &values) const;
     bool animationParameter(Mlt::Service &service, const QString &parameter, bool &rectangle) const;
     QVariant applyParameters(Target &target, int index, Mlt::Properties &values);
+    bool commitPlaylistTarget(Target &target);
     QVariant editFailed() const;
 };
 

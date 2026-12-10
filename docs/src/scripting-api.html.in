@@ -136,7 +136,7 @@ use no ripple by default and fail rather than overlapping another clip. Set
 })
 shotcut.undo.macro("Brightness on matching clips", function () {
     for (const id of ids)
-        shotcut.filters.add({clipId: id}, "brightness", {level: 1.2})
+        shotcut.filters.add({timelineClipId: id}, "brightness", {level: 1.2})
 })</code></pre>
 <p>MCP exposes <code>timeline_clip_ids</code> with the same named criteria.
 The result is an array of strings, not clip objects. It can also be used as a read
@@ -151,8 +151,11 @@ defaults. Native fields are strings exactly as declared, without UI conversions;
 missing fields remain absent. <code>metadataAvailable</code> indicates whether MLT
 provided metadata. These declarations can be incomplete and are not necessarily
 the defaults set by Shotcut's filter UI.</p>
-<p>Filter targets are exactly one of <code>{clipId: id}</code>,
-<code>{trackIndex: 0}</code>, or <code>{output: true}</code>.
+<p>Filter targets are exactly one of <code>{playlistClipId: id}</code>,
+<code>{timelineClipId: id}</code>, <code>{trackIndex: 0}</code>, or
+<code>{output: true}</code>.
+Playlist targets attach filters to that playlist entry's cut, using its trimmed source
+range. Existing timeline instances are not changed.
 <code>filters.list(target)</code> returns regular user filters and their parameters.
 Use <code>add(target, metadataId, parameters?)</code>,
 <code>remove(target, index)</code>, <code>move(target, index, toIndex)</code>,
@@ -179,7 +182,7 @@ target, including selecting added filters. A selected list row corresponds to th
 filter displayed in the parameter UI.
 Links, filter sets, blanks, transitions, locked tracks, and changes to built-in
 track volume filters are excluded from these writes.</p>
-<pre><code>const target = {clipId: shotcut.timeline.selection()[0].id}
+<pre><code>const target = {timelineClipId: shotcut.timeline.selection()[0].id}
 const meta = shotcut.filters.metadata("brightness")
 console.log(JSON.stringify(meta.mlt.parameters))
 const added = shotcut.filters.add(target, "brightness", {level: 1.2})
@@ -319,7 +322,7 @@ This applies equally to clip, track, and output filters.</p>
 first to preserve them. <code>removeKeyframes</code> removes specified existing frames;
 removing all keys keeps the earliest key's value as a static value. Both operations are undoable and disable the
 filter's simple animate-in/out mode without removing other parameter curves.</p>
-<pre><code>const target = {clipId: shotcut.timeline.clipIds({selectedOnly: true})[0]}
+<pre><code>const target = {timelineClipId: shotcut.timeline.clipIds({selectedOnly: true})[0]}
 shotcut.undo.macro("Animate brightness", function () {
     const filter = shotcut.filters.add(target, "brightness")
     shotcut.filters.setKeyframes(target, filter.index, "level", [
@@ -430,7 +433,7 @@ open, the explicit macro joins it; failure rolls back that entire group when it 
     const count = shotcut.undo.macro("Batch Brightness", function () {
         const clips = shotcut.timeline.selection()
         for (const clip of clips)
-            shotcut.filters.add({clipId: clip.id}, "brightness", {level: 1.2})
+            shotcut.filters.add({timelineClipId: clip.id}, "brightness", {level: 1.2})
         return clips.length
     })
 } catch (error) {

@@ -19,16 +19,20 @@
 
 #include "Logger.h"
 #include "api/apicatalog.h"
+#include "api/apiutil.h"
 #include "api/filteranimation.h"
 #include "api/transaction.h"
 #include "commands/filtercommands.h"
+#include "commands/playlistcommands.h"
 #include "controllers/filtercontroller.h"
+#include "docks/playlistdock.h"
 #include "docks/timelinedock.h"
 #include "jobqueue.h"
 #include "jobs/meltjob.h"
 #include "mainwindow.h"
 #include "mltcontroller.h"
 #include "models/multitrackmodel.h"
+#include "models/playlistmodel.h"
 #include "qmltypes/qmlfilter.h"
 #include "settings.h"
 #include "shotcut_mlt_properties.h"
@@ -296,18 +300,49 @@ bool ApiFilters::resolveTarget(const QVariantMap &target, Target &result, bool w
 {
     if (target.size() != 1) {
         fail(ErrorCode::InvalidArgument,
-             tr("Give exactly one clipId, trackIndex, or output: true."));
+             tr("Give exactly one playlistClipId, timelineClipId, trackIndex, or output: true."));
         return false;
     }
     auto dock = MAIN.timelineDock();
     auto model = dock->model();
-    if (!model->tractor()) {
+    if (!model->tractor() && !target.contains("playlistClipId")) {
         fail(ErrorCode::Unavailable, tr("A timeline is required for filter targets."));
         return false;
     }
     int trackIndex = -1;
-    if (target.contains("clipId") && matchesJsonType(target.value("clipId"), "string")) {
-        const auto id = QUuid::fromString(target.value("clipId").toString());
+    if (target.contains("playlistClipId")
+        && matchesJsonType(target.value("playlistClipId"), "string")) {
+        const auto id = QUuid::fromString(target.value("playlistClipId").toString());
+        const int index = playlistClipIndex(target.value("playlistClipId").toString());
+        auto playlist = MAIN.playlistDock()->model()->playlist();
+        if (id.isNull()) {
+            fail(ErrorCode::InvalidArgument, tr("Invalid playlist clip ID."));
+            return false;
+        }
+        if (!playlist || index < 0) {
+            fail(ErrorCode::NotFound, tr("The target playlist clip does not exist."));
+            return false;
+        }
+        std::unique_ptr<Mlt::ClipInfo> info(playlist->clip_info(index));
+        if (!info || !info->producer || !info->producer->is_valid() || info->cut->is_blank()) {
+            fail(ErrorCode::Unavailable, tr("The playlist filter target cannot be read."));
+            return false;
+        }
+        const bool displayed = MLT.isClip() && MLT.producer()
+                               && MLT.producer()->get_int(kPlaylistIndexProperty) == index + 1;
+        result.producer = displayed ? Mlt::Producer(MLT.producer())
+                                    : Mlt::Producer(MLT.profile(),
+                                                    "xml-string",
+                                                    MLT.XML(info->producer).toUtf8().constData());
+        if (!displayed)
+            result.producer.set_in_and_out(info->frame_in, info->frame_out);
+        result.playlistIndex = index;
+        result.in = info->frame_in;
+        result.out = info->frame_out;
+        result.kind = "clip";
+    } else if (target.contains("timelineClipId")
+               && matchesJsonType(target.value("timelineClipId"), "string")) {
+        const auto id = QUuid::fromString(target.value("timelineClipId").toString());
         if (id.isNull()) {
             fail(ErrorCode::InvalidArgument, tr("Invalid clip ID."));
             return false;
@@ -355,7 +390,9 @@ bool ApiFilters::resolveTarget(const QVariantMap &target, Target &result, bool w
         result.kind = "output";
     } else {
         fail(ErrorCode::InvalidArgument,
-             tr("Target must be clipId: string, trackIndex: integer, or output: true."));
+             tr("Target must be playlistClipId: string, timelineClipId: string, trackIndex: "
+                "integer, or "
+                "output: true."));
         return false;
     }
     if (!result.producer.is_valid()) {
@@ -538,6 +575,21 @@ QVariant ApiFilters::editFailed() const
     return fail(ErrorCode::Unavailable, message);
 }
 
+bool ApiFilters::commitPlaylistTarget(Target &target)
+{
+    if (target.playlistIndex < 0)
+        return true;
+    auto model = MAIN.playlistDock()->model();
+    if (!model->playlist() || target.playlistIndex >= model->playlist()->count()) {
+        fail(ErrorCode::NotFound, tr("The target playlist clip no longer exists."));
+        return false;
+    }
+    Transaction::singleton().touch(tr("Update playlist clip filters"));
+    MAIN.undoStack()->push(
+        new Playlist::UpdateCommand(*model, MLT.XML(&target.producer), target.playlistIndex));
+    return true;
+}
+
 QVariant ApiFilters::add(const QVariantMap &target,
                          const QString &metadataId,
                          const QVariantMap &parameters)
@@ -580,13 +632,18 @@ QVariant ApiFilters::add(const QVariantMap &target,
     const int count = model->serviceCount(resolved.producer);
     const int index = model->findInsertRow(resolved.producer, meta);
     Transaction::singleton().touch();
-    MAIN.undoStack()->push(
-        new Filter::AddCommand(*model, resolved.producer, meta->name(), filter, index));
+    if (resolved.playlistIndex >= 0)
+        model->doAddService(resolved.producer, filter, index);
+    else
+        MAIN.undoStack()->push(
+            new Filter::AddCommand(*model, resolved.producer, meta->name(), filter, index));
     if (model->serviceCount(resolved.producer) != count + 1)
         return editFailed();
     const auto result = filterSnapshot(resolved.producer, index);
     if (result.value("metadataId") != metadataId)
         return editFailed();
+    if (!commitPlaylistTarget(resolved))
+        return {};
     return result;
 }
 
@@ -602,13 +659,18 @@ QVariant ApiFilters::remove(const QVariantMap &target, int index)
     auto model = MAIN.filterController()->attachedModel();
     const int count = model->serviceCount(resolved.producer);
     Transaction::singleton().touch();
-    MAIN.undoStack()->push(new Filter::RemoveCommand(*model,
-                                                     resolved.producer,
-                                                     result.value("name").toString(),
-                                                     service,
-                                                     index));
+    if (resolved.playlistIndex >= 0)
+        model->doRemoveService(resolved.producer, index);
+    else
+        MAIN.undoStack()->push(new Filter::RemoveCommand(*model,
+                                                         resolved.producer,
+                                                         result.value("name").toString(),
+                                                         service,
+                                                         index));
     if (model->serviceCount(resolved.producer) != count - 1)
         return editFailed();
+    if (!commitPlaylistTarget(resolved))
+        return {};
     return result;
 }
 
@@ -625,14 +687,19 @@ QVariant ApiFilters::move(const QVariantMap &target, int index, int toIndex)
     if (index != toIndex) {
         auto model = MAIN.filterController()->attachedModel();
         Transaction::singleton().touch();
-        MAIN.undoStack()->push(new Filter::MoveCommand(*model,
-                                                       resolved.producer,
-                                                       result.value("name").toString(),
-                                                       index,
-                                                       toIndex));
+        if (resolved.playlistIndex >= 0)
+            model->doMoveService(resolved.producer, index, toIndex);
+        else
+            MAIN.undoStack()->push(new Filter::MoveCommand(*model,
+                                                           resolved.producer,
+                                                           result.value("name").toString(),
+                                                           index,
+                                                           toIndex));
         auto moved = model->doGetService(resolved.producer, toIndex);
         if (moved.get_service() != service.get_service())
             return editFailed();
+        if (!commitPlaylistTarget(resolved))
+            return {};
     }
     return filterSnapshot(resolved.producer, toIndex);
 }
@@ -647,15 +714,21 @@ QVariant ApiFilters::setEnabled(const QVariantMap &target, int index, bool enabl
         return {};
     if ((service.get_int("disable") == 0) != enabled) {
         Transaction::singleton().touch();
-        MAIN.undoStack()->push(new Filter::DisableCommand(*MAIN.filterController()->attachedModel(),
-                                                          resolved.producer,
-                                                          filterSnapshot(resolved.producer, index)
-                                                              .value("name")
-                                                              .toString(),
-                                                          index,
-                                                          !enabled));
+        if (resolved.playlistIndex >= 0)
+            MAIN.filterController()->attachedModel()->doSetDisabled(resolved.producer,
+                                                                    index,
+                                                                    !enabled);
+        else
+            MAIN.undoStack()->push(new Filter::DisableCommand(
+                *MAIN.filterController()->attachedModel(),
+                resolved.producer,
+                filterSnapshot(resolved.producer, index).value("name").toString(),
+                index,
+                !enabled));
         if ((service.get_int("disable") == 0) != enabled)
             return editFailed();
+        if (!commitPlaylistTarget(resolved))
+            return {};
     }
     return filterSnapshot(resolved.producer, index);
 }
@@ -687,17 +760,23 @@ QVariant ApiFilters::applyParameters(Target &resolved, int index, Mlt::Propertie
     }
     if (changed) {
         Transaction::singleton().touch();
-        MAIN.undoStack()->push(new Filter::SetParametersCommand(
-            *MAIN.filterController()->attachedModel(),
-            resolved.producer,
-            filterSnapshot(resolved.producer, index).value("name").toString(),
-            index,
-            values));
+        if (resolved.playlistIndex >= 0) {
+            service.inherit(values);
+        } else {
+            MAIN.undoStack()->push(new Filter::SetParametersCommand(
+                *MAIN.filterController()->attachedModel(),
+                resolved.producer,
+                filterSnapshot(resolved.producer, index).value("name").toString(),
+                index,
+                values));
+        }
         for (int i = 0; i < values.count(); ++i) {
             const char *name = values.get_name(i);
             if (QString::fromUtf8(service.get(name)) != QString::fromUtf8(values.get(name)))
                 return editFailed();
         }
+        if (!commitPlaylistTarget(resolved))
+            return {};
     }
     return filterSnapshot(resolved.producer, index);
 }
@@ -834,6 +913,8 @@ QVariant ApiFilters::analyze(const QVariantMap &target, int index)
     if (!resolveTarget(target, resolved, true)
         || !checkFilter(resolved.producer, index, service, true))
         return {};
+    if (resolved.playlistIndex >= 0)
+        return fail(ErrorCode::Unavailable, tr("Analysis is not yet available for playlist clips."));
     const QString native = QString::fromUtf8(service.get("mlt_service"));
     if (!supportsAnalysis(native))
         return fail(ErrorCode::Unavailable,
