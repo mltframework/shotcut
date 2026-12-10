@@ -23,7 +23,7 @@ import QtQuick.Layouts
  *
  * "shotcut" is supplied by the Scripts panel. Read methods return snapshots;
  * edit methods use Shotcut's undoable commands and throw JavaScript errors on
- * failure. A target such as {clipId: id} identifies a clip independently of
+ * failure. A target such as {timelineClipId: id} identifies a clip independently of
  * its current row. Filter indexes, in contrast, belong to the queried target
  * and should be read again before a later edit.
  *
