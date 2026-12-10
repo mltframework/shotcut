@@ -135,6 +135,15 @@ Rectangle {
                         target: coproducer
                     }
                 }
+                ToolButton {
+                    visible: coproducer.scriptWarning.length > 0
+                    icon.name: "dialog-warning"
+                    icon.source: "qrc:///icons/oxygen/32x32/status/task-attempt.png"
+                    Accessible.name: qsTr("Script compatibility warning")
+                    ToolTip.text: coproducer.scriptWarning
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 200
+                }
                 Button {
                     text: qsTr("Reload")
                     enabled: !shotcut.undo.running
