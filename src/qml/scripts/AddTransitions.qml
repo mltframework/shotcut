@@ -34,6 +34,8 @@ import QtQuick.Layouts
 Item {
     id: root
 
+    property string targetApiVersion: "0.1"
+
     property int selectedCount: 0
     property string summary: ""
     property bool applying: false

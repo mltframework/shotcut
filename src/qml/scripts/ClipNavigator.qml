@@ -32,6 +32,8 @@ import QtQuick.Layouts
 Item {
     id: root
 
+    property string targetApiVersion: "0.1"
+
     property var matches: []
     property string nameFilter: ""
     property int minimumSeconds: 0

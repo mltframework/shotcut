@@ -37,6 +37,8 @@ import QtQuick.Dialogs
 Item {
     id: root
 
+    property string targetApiVersion: "0.1"
+
     property var presets: []
     property var jobs: []
     property string message: ""

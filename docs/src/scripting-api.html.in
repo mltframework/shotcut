@@ -73,6 +73,11 @@ The reference uses JSON type names: <code>integer</code>, <code>number</code>,
 An optional positional argument is shown with <code>?</code>.</p>
 
 <h2 id="qml">QML usage</h2>
+<p>Scripts declare the API contract they were written against with a top-level
+<code>property string targetApiVersion: "0.1"</code>. Minor updates are intended to
+be backward compatible. If the target major differs or its minor is newer than
+the installed API, Shotcut shows a nonfatal compatibility warning and still
+tries to run the script.</p>
 <p>Playlist edits use stable clip IDs returned by clips and selection queries. Inserting
 uses an index into the complete source bin, not its current UI filter.
 <code>playlist.addClip({resource, index?, in?, out?})</code> imports a local media file

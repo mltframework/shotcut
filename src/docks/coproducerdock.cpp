@@ -39,6 +39,7 @@
 #include <QRegularExpression>
 #include <QTimer>
 #include <QUrl>
+#include <QVersionNumber>
 
 namespace {
 
@@ -147,7 +148,7 @@ CoproducerDock::CoproducerDock(quint16 mcpServerPort, QWidget *parent)
         for (const auto &error : errors)
             messages.append(error.toString());
         // Qt already logs engine warnings; retain them in the panel without logging twice.
-        setScriptError(messages.join('\n'), false);
+        setScriptError(tr("Script error:\n%1").arg(messages.join('\n')), false);
     });
     discoverScripts(m_mode == Mode::Scripts);
 
@@ -285,6 +286,7 @@ void CoproducerDock::setMode(int value)
     m_selectedScript.clear();
     m_scriptSource = QUrl();
     emit scriptSourceChanged();
+    setScriptWarning(QString());
     setScriptError(QString());
     if (m_mode == Mode::Scripts)
         discoverScripts(true);
@@ -314,6 +316,50 @@ void CoproducerDock::setScriptError(const QString &error, bool logError)
     if (logError && !m_scriptError.isEmpty())
         LOG_WARNING() << "Coproducer Scripts:" << m_scriptError;
     emit scriptErrorChanged();
+}
+
+void CoproducerDock::setScriptWarning(const QString &warning)
+{
+    if (m_scriptWarning == warning)
+        return;
+    m_scriptWarning = warning;
+    emit scriptWarningChanged();
+}
+
+void CoproducerDock::checkScriptVersion(const QString &path)
+{
+    QFile script(path);
+    if (!script.open(QIODevice::ReadOnly)) {
+        setScriptWarning(QString());
+        return;
+    }
+    static const QRegularExpression targetExpression(
+        QStringLiteral(R"(\btargetApiVersion\s*:\s*[\"'](\d+)\.(\d+)[\"'])"));
+    const auto match = targetExpression.match(QString::fromUtf8(script.readAll()));
+    if (!match.hasMatch()) {
+        setScriptWarning(
+            tr("Compatibility warning: This script does not declare targetApiVersion. "
+               "It will still run, but add a target version to clarify API compatibility."));
+        return;
+    }
+    const auto target = QVersionNumber(match.captured(1).toInt(), match.captured(2).toInt());
+    const auto current = QVersionNumber::fromString(
+        Shotcut::Api::ShotcutApi::singleton().apiVersion());
+    if (current.isNull() || current.segmentCount() < 2)
+        return;
+    if (target.majorVersion() != current.majorVersion()) {
+        setScriptWarning(
+            tr("Compatibility warning: This script targets API %1, but Shotcut provides API %2. "
+               "The script may not work as expected, but Shotcut will still try to run it.")
+                .arg(target.toString(), current.toString()));
+    } else if (target.minorVersion() > current.minorVersion()) {
+        setScriptWarning(
+            tr("Compatibility warning: This script targets API %1, but Shotcut provides API %2. "
+               "The script will still run, but it may use newer features.")
+                .arg(target.toString(), current.toString()));
+    } else {
+        setScriptWarning(QString());
+    }
 }
 
 bool CoproducerDock::discoverScripts(bool copyExamples)
@@ -358,11 +404,15 @@ void CoproducerDock::loadSelectedScript()
 {
     if (m_mode != Mode::Scripts)
         return;
-    m_scriptSource
-        = m_selectedScript.isEmpty()
-              ? QUrl()
-              : QUrl::fromLocalFile(
-                  QDir(Settings.appDataLocation()).filePath("scripts/" + m_selectedScript));
+    if (m_selectedScript.isEmpty()) {
+        m_scriptSource = QUrl();
+        setScriptWarning(QString());
+    } else {
+        const QString path
+            = QDir(Settings.appDataLocation()).filePath("scripts/" + m_selectedScript);
+        checkScriptVersion(path);
+        m_scriptSource = QUrl::fromLocalFile(path);
+    }
     emit scriptSourceChanged();
 }
 
@@ -381,6 +431,7 @@ void CoproducerDock::reloadScripts()
     m_scriptSource = QUrl();
     emit scriptSourceChanged();
     setScriptError(QString());
+    setScriptWarning(QString());
     QTimer::singleShot(0, this, [this]() {
         m_qview->engine()->clearComponentCache();
         if (discoverScripts(m_mode == Mode::Scripts))

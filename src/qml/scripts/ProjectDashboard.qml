@@ -34,6 +34,7 @@ import QtQuick.Layouts
 Item {
     id: root
 
+    property string targetApiVersion: "0.1"
     property int clipCount: 0
     property int selectedCount: 0
 
