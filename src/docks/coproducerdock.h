@@ -41,6 +41,7 @@ class CoproducerDock : public QDockWidget
     Q_PROPERTY(QStringList scripts READ scripts NOTIFY scriptsChanged)
     Q_PROPERTY(int scriptIndex READ scriptIndex NOTIFY scriptsChanged)
     Q_PROPERTY(QUrl scriptSource READ scriptSource NOTIFY scriptSourceChanged)
+    Q_PROPERTY(QString scriptWarning READ scriptWarning NOTIFY scriptWarningChanged)
     Q_PROPERTY(QString scriptError READ scriptError NOTIFY scriptErrorChanged)
 
 signals:
@@ -51,6 +52,7 @@ signals:
     void modeChanged();
     void scriptsChanged();
     void scriptSourceChanged();
+    void scriptWarningChanged();
     void scriptErrorChanged();
 
 public:
@@ -67,6 +69,7 @@ public:
     QStringList scripts() const { return m_scripts; }
     int scriptIndex() const { return m_scripts.indexOf(m_selectedScript); }
     QUrl scriptSource() const { return m_scriptSource; }
+    QString scriptWarning() const { return m_scriptWarning; }
     QString scriptError() const { return m_scriptError; }
     Q_INVOKABLE void selectScript(int index);
     Q_INVOKABLE void reloadScripts();
@@ -100,6 +103,8 @@ private:
     enum class Mode { AiChat, SearchUserGuide, Scripts };
 
     bool discoverScripts(bool copyExamples);
+    void checkScriptVersion(const QString &path);
+    void setScriptWarning(const QString &warning);
     void setScriptError(const QString &error, bool logError = true);
     void loadSelectedScript();
 
@@ -127,6 +132,7 @@ private:
     QStringList m_scripts;
     QString m_selectedScript;
     QUrl m_scriptSource;
+    QString m_scriptWarning;
     QString m_scriptError;
     QVariantList m_transcriptData;
     QString m_promptText;
