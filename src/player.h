@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2012-2025 Meltytech, LLC
+ * Copyright (c) 2012-2026 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -62,6 +62,7 @@ public:
     void moveVideoToScreen(int screen = -1);
     void setPauseAfterOpen(bool pause);
     TabIndex tabIndex() const;
+    const QList<QAction *> &speedActions() const { return m_speedActions; }
 
 signals:
     void endOfStream();
@@ -101,6 +102,8 @@ public slots:
     void onCaptureStateChanged(bool);
     void rewind(bool forceChangeDirection = true);
     void fastForward(bool forceChangeDirection = true);
+    void slower();
+    void faster();
     void showPaused();
     void showPlaying();
     void switchToTab(TabIndex index);
@@ -123,6 +126,7 @@ protected:
 
 private:
     void setupActions();
+    void stepSpeed(int direction);
     void adjustScrollBars(float horizontal, float vertical);
     double setVolume(int volume);
     void setLoopRange(int start, int end);
@@ -176,6 +180,7 @@ private:
     QHBoxLayout *m_toolRow1;
     QHBoxLayout *m_toolRow2;
     int m_requestedPosition{0};
+    QList<QAction *> m_speedActions;
 
 private slots:
     void updateSelection();

@@ -278,8 +278,16 @@ void Controller::play(double speed)
         else
             stopJack();
     }
-    if (m_producer)
+    if (m_producer) {
+        if (speed < 0.0 && m_producer->is_valid()
+            && m_producer->position() >= m_producer->get_length() - 1)
+            m_producer->seek(qMax(0, m_producer->get_length() - 2));
+        bool wasPlaying = !isPaused();
+        double oldSpeed = m_producer->get_speed();
         m_producer->set_speed(speed);
+        if (m_consumer && m_consumer->is_valid() && wasPlaying && oldSpeed != speed)
+            m_consumer->purge();
+    }
     if (m_consumer) {
         m_consumer->start();
         refreshConsumer(Settings.playerScrubAudio());
