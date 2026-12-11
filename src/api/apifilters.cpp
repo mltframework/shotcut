@@ -601,11 +601,13 @@ QVariant ApiFilters::add(const QVariantMap &target,
     auto meta = filterMetadata(metadataId);
     if (!meta)
         return {};
+    const bool gpuMode = Settings.isMovit() || Settings.isVulkan();
+    const bool wrongGpuMode = meta->isVulkan() ? !Settings.isVulkan()
+                                               : meta->needsGPU() && !Settings.isMovit();
     if ((meta->isClipOnly() && resolved.kind != "clip")
         || (meta->isTrackOnly() && resolved.kind != "track")
-        || (meta->isOutputOnly() && resolved.kind != "output")
-        || (meta->needsGPU() && !Settings.playerGPU())
-        || (!meta->isGpuCompatible() && Settings.playerGPU()) || meta->isHidden()) {
+        || (meta->isOutputOnly() && resolved.kind != "output") || wrongGpuMode
+        || (!meta->isGpuCompatible() && gpuMode) || meta->isHidden()) {
         return fail(ErrorCode::Unavailable,
                     tr("This filter is not available for the target or current GPU mode."));
     }
