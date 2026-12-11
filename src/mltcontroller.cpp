@@ -289,7 +289,7 @@ void Controller::play(double speed)
 
 bool Controller::isPaused() const
 {
-    return m_producer && qAbs(m_producer->get_speed()) < 0.1;
+    return m_producer && qAbs(m_producer->get_speed()) < 1e-6;
 }
 
 static void fire_jack_seek_event(mlt_properties jack, int position)
