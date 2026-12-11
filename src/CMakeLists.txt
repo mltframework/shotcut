@@ -11,6 +11,7 @@ add_executable(shotcut WIN32 MACOSX_BUNDLE
   api/apiinvoker.cpp api/apiinvoker.h
   api/apijobs.cpp api/apijobs.h
   api/apimarkers.cpp api/apimarkers.h
+  api/apisubtitles.cpp api/apisubtitles.h
   api/apiobject.cpp api/apiobject.h
   api/apiplayer.cpp api/apiplayer.h
   api/apiplaylist.cpp api/apiplaylist.h

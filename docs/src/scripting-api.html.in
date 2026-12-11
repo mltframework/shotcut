@@ -73,6 +73,17 @@ The reference uses JSON type names: <code>integer</code>, <code>number</code>,
 An optional positional argument is shown with <code>?</code>.</p>
 
 <h2 id="qml">QML usage</h2>
+<p>Subtitle tracks and items are available through <code>subtitles.tracks()</code>,
+<code>subtitles.items()</code>, and <code>subtitles.selection()</code>. Track and
+item mutations use the indexes returned in snapshots. An item is addressed by
+the pair <code>trackIndex</code> and <code>index</code>. Re-read indexes after
+mutations that can insert, remove, or reorder entries. The API supports undoable
+track CRUD and subtitle add, update, and remove operations. Times are
+returned as explicit <code>startMs</code>, <code>endMs</code>, and
+<code>durationMs</code> values. Fixed <code>HH:MM:SS.mmm</code> display strings
+are also returned as <code>startTime</code>, <code>endTime</code>, and
+<code>durationTime</code>. Add and update options also use <code>startMs</code>
+and <code>endMs</code>.</p>
 <p>Scripts declare the API contract they were written against with a top-level
 <code>property string targetApiVersion: "0.1"</code>. Minor updates are intended to
 be backward compatible. If the target major differs or its minor is newer than

@@ -25,6 +25,7 @@
 #include "api/apiplayer.h"
 #include "api/apiplaylist.h"
 #include "api/apiproject.h"
+#include "api/apisubtitles.h"
 #include "api/apitimeline.h"
 #include "api/apiundo.h"
 
@@ -48,6 +49,7 @@ class ShotcutApi : public ApiObject
     Q_CLASSINFO("doc.timeline", "Timeline tracks, clips, selection, and edits.")
     Q_CLASSINFO("doc.playlist", "The project source bin.")
     Q_CLASSINFO("doc.markers", "Timeline point and range markers.")
+    Q_CLASSINFO("doc.subtitles", "Subtitle tracks, items, selection, and edits.")
     Q_CLASSINFO(
         "doc.filters",
         "Filter metadata, parameter/keyframe edits, and analysis on clips, tracks, and output.")
@@ -61,6 +63,7 @@ class ShotcutApi : public ApiObject
     Q_PROPERTY(Shotcut::Api::ApiTimeline *timeline READ timeline CONSTANT)
     Q_PROPERTY(Shotcut::Api::ApiPlaylist *playlist READ playlist CONSTANT)
     Q_PROPERTY(Shotcut::Api::ApiMarkers *markers READ markers CONSTANT)
+    Q_PROPERTY(Shotcut::Api::ApiSubtitles *subtitles READ subtitles CONSTANT)
     Q_PROPERTY(Shotcut::Api::ApiFilters *filters READ filters CONSTANT)
     Q_PROPERTY(Shotcut::Api::ApiUndo *undo READ undo CONSTANT)
     Q_PROPERTY(Shotcut::Api::ApiJobs *jobs READ jobs CONSTANT)
@@ -76,6 +79,7 @@ public:
     ApiTimeline *timeline() const { return m_timeline; }
     ApiPlaylist *playlist() const { return m_playlist; }
     ApiMarkers *markers() const { return m_markers; }
+    ApiSubtitles *subtitles() const { return m_subtitles; }
     ApiFilters *filters() const { return m_filters; }
     ApiUndo *undo() const { return m_undo; }
     ApiJobs *jobs() const { return m_jobs; }
@@ -101,6 +105,7 @@ private:
     ApiTimeline *m_timeline;
     ApiPlaylist *m_playlist;
     ApiMarkers *m_markers;
+    ApiSubtitles *m_subtitles;
     ApiFilters *m_filters;
     ApiUndo *m_undo;
     ApiJobs *m_jobs;
