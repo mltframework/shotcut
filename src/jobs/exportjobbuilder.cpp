@@ -148,10 +148,11 @@ static MeltJob *convertReframe(Mlt::Producer *service,
                                (QStringLiteral("xml:%1").arg(tmp->fileName())).toUtf8().constData());
         Mlt::Filter affine;
         auto rectPropertyName("rect");
-        if (Settings.playerGPU()) {
-            affine = Mlt::Filter(reframeProfile, "movit.rect");
+        if (Settings.isVulkan() || Settings.isMovit()) {
+            affine = Mlt::Filter(reframeProfile,
+                                 Settings.isVulkan() ? "placebo.rect" : "movit.rect");
             affine.set("valign", "middle");
-            filter.set("halign", "center");
+            affine.set("halign", "center");
         } else {
             affine = Mlt::Filter(reframeProfile, "affine");
             affine.set("transition.valign", "middle");

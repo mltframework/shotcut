@@ -1325,9 +1325,9 @@ void EncodeDock::addProcessingProperties(Mlt::Properties &properties)
         }
         if (Settings.isVulkan()) {
             // A software encoder cannot take a Vulkan frame. rgba64 is the linear download.
-            const QString vcodec = QString::fromLatin1(p->get("vcodec"));
-            node.setAttribute("mlt_image_format", isVulkanEncoder(vcodec) ? "vulkan" : "rgba64");
-            node.setAttribute("mlt_color_trc", "linear");
+            const QString vcodec = QString::fromLatin1(properties.get("vcodec"));
+            properties.set("mlt_image_format", isVulkanEncoder(vcodec) ? "vulkan" : "rgba64");
+            properties.set("mlt_color_trc", "linear");
         }
     }
     if ((processingMode == ShotcutSettings::Linear10Cpu
