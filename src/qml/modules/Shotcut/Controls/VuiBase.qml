@@ -216,6 +216,33 @@ DropArea {
         }
     }
 
+    Rectangle {
+        id: speedIndicator
+
+        z: 1000
+        enabled: false
+        visible: Math.abs(video.speed) > 1e-6 && Math.abs(video.speed - 1.0) > 1e-6
+        anchors.top: parent.top
+        anchors.right: parent.right
+        anchors.margins: 8
+        width: speedText.implicitWidth + 16
+        height: speedText.implicitHeight + 8
+        radius: 4
+        color: Qt.rgba(0, 0, 0, 0.65)
+        border.color: Qt.rgba(1, 1, 1, 0.2)
+        border.width: 1
+
+        Text {
+            id: speedText
+
+            anchors.centerIn: parent
+            text: Number(video.speed.toFixed(2)) + 'x'
+            color: 'white'
+            font.bold: true
+            font.pixelSize: 14
+        }
+    }
+
     Connections {
         function onRectChanged() {
             grid.requestPaint();
