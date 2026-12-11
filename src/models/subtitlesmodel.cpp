@@ -97,6 +97,7 @@ SubtitlesModel::~SubtitlesModel() {}
 
 void SubtitlesModel::load(Mlt::Producer *producer)
 {
+    flushCommits();
     beginResetModel();
     m_producer = producer;
     m_items.clear();
@@ -121,6 +122,15 @@ void SubtitlesModel::load(Mlt::Producer *producer)
     }
     endResetModel();
     emit tracksChanged(m_tracks.size());
+}
+
+void SubtitlesModel::flushCommits()
+{
+    if (m_commitTrack < 0)
+        return;
+    m_commitTimer->stop();
+    commitToFeed(m_commitTrack);
+    m_commitTrack = -1;
 }
 
 bool SubtitlesModel::isValid() const
@@ -560,6 +570,7 @@ bool SubtitlesModel::validateMove(const QModelIndexList &items, int64_t msTime)
 
 void SubtitlesModel::doInsertTrack(const SubtitlesModel::SubtitleTrack &track, int trackIndex)
 {
+    flushCommits();
     if (trackIndex < 0 || trackIndex > m_tracks.size()) {
         LOG_ERROR() << "Invalid index" << trackIndex;
     }
@@ -591,6 +602,7 @@ void SubtitlesModel::doInsertTrack(const SubtitlesModel::SubtitleTrack &track, i
 
 void SubtitlesModel::doRemoveTrack(int trackIndex)
 {
+    flushCommits();
     LOG_DEBUG() << trackIndex;
     if (trackIndex < 0 || trackIndex >= m_tracks.size()) {
         LOG_ERROR() << "Invalid index" << trackIndex;

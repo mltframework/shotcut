@@ -15,17 +15,20 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-#ifndef SHOTCUT_MCP_PROJECTINSPECTOR_H
-#define SHOTCUT_MCP_PROJECTINSPECTOR_H
+#ifndef SHOTCUT_MCP_MCPEDITTOOL_H
+#define SHOTCUT_MCP_MCPEDITTOOL_H
 
-#include <QJsonObject>
+#include "mcp/tooldefinition.h"
 
 namespace Shotcut {
 namespace Mcp {
 
-QJsonObject inspectProject();
+// shotcut_edit: runs a batch of API method calls as one undoable transaction.
+// Any failure rolls back the whole batch. Each op may name its result with "as"
+// so later ops can refer to it as "$name" or "$name.field".
+ToolDefinition makeEditTool();
 
 } // namespace Mcp
 } // namespace Shotcut
 
-#endif // SHOTCUT_MCP_PROJECTINSPECTOR_H
+#endif // SHOTCUT_MCP_MCPEDITTOOL_H

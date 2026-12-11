@@ -31,7 +31,8 @@ public:
             const QString &xml,
             int frameRateNum,
             int frameRateDen,
-            QThread::Priority priority = Settings.jobPriority());
+            QThread::Priority priority = Settings.jobPriority(),
+            bool useHardwareDecoder = Settings.encodeHardwareDecoder());
     MeltJob(const QString &name, const QStringList &args, int frameRateNum, int frameRateDen);
     MeltJob(const QString &name,
             const QString &xml,
@@ -68,6 +69,7 @@ private:
     Mlt::Profile m_profile;
     bool m_useMultiConsumer;
     bool m_attachPlacebo;
+    bool m_useHardwareDecoder;
     int m_in{-1};
     int m_out{-1};
 };

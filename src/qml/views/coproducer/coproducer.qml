@@ -17,6 +17,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Shotcut.Controls as Shotcut
 
 Rectangle {
     id: root
@@ -62,7 +63,7 @@ Rectangle {
 
             Label {
                 Layout.fillWidth: true
-                text: coproducer.statusText
+                text: coproducer.mode === 2 ? qsTr("Scripts") : coproducer.statusText
                 elide: Text.ElideRight
                 color: activePalette.text
                 opacity: 0.85
@@ -70,7 +71,8 @@ Rectangle {
 
             ComboBox {
                 id: modeCombo
-                model: [root.chatModeLabel, qsTr("Search User Guide")]
+                enabled: !shotcut.undo.running
+                model: [root.chatModeLabel, qsTr("Search User Guide"), qsTr("Scripts")]
                 currentIndex: coproducer.mode
                 // Only a user-initiated change persists the mode setting.
                 onActivated: index => coproducer.selectMode(index)
@@ -88,6 +90,7 @@ Rectangle {
             }
 
             ToolButton {
+                visible: coproducer.mode !== 2
                 icon.name: "edit-clear"
                 icon.source: "qrc:///icons/oxygen/32x32/actions/edit-clear.png"
                 enabled: !coproducer.busy
@@ -99,6 +102,7 @@ Rectangle {
             }
 
             ToolButton {
+                visible: coproducer.mode !== 2
                 icon.name: "run-build"
                 icon.source: "qrc:///icons/oxygen/32x32/actions/run-build.png"
                 Accessible.name: qsTr("Coproducer settings")
@@ -109,7 +113,81 @@ Rectangle {
             }
         }
 
+        ColumnLayout {
+            visible: coproducer.mode === 2
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+
+            RowLayout {
+                Layout.fillWidth: true
+                ComboBox {
+                    id: scriptCombo
+                    enabled: !shotcut.undo.running
+                    model: coproducer.scripts
+                    currentIndex: coproducer.scriptIndex
+                    displayText: currentIndex < 0 ? qsTr("Select a script to run") : currentText
+                    Layout.fillWidth: true
+                    onActivated: index => coproducer.selectScript(index)
+                    Connections {
+                        function onScriptsChanged() {
+                            scriptCombo.currentIndex = coproducer.scriptIndex;
+                        }
+                        target: coproducer
+                    }
+                }
+                ToolButton {
+                    visible: coproducer.scriptWarning.length > 0
+                    icon.name: "dialog-warning"
+                    icon.source: "qrc:///icons/oxygen/32x32/status/task-attempt.png"
+                    Accessible.name: qsTr("Script compatibility warning")
+                    ToolTip.text: coproducer.scriptWarning
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 200
+                }
+                Button {
+                    text: qsTr("Reload")
+                    enabled: !shotcut.undo.running
+                    onClicked: coproducer.reloadScripts()
+                }
+                Button {
+                    text: qsTr("Open Folder")
+                    onClicked: coproducer.openScriptsFolder()
+                }
+            }
+            Label {
+                visible: coproducer.scripts.length === 0
+                text: qsTr("Add QML files to the scripts folder, then click Reload.")
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            Label {
+                visible: coproducer.scriptIndex < 0 && coproducer.scripts.length > 0
+                text: qsTr("Select a script to run")
+                horizontalAlignment: Text.AlignHCenter
+                Layout.fillWidth: true
+            }
+            Loader {
+                id: scriptLoader
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                active: coproducer.mode === 2
+                source: coproducer.scriptSource
+            }
+            ScrollView {
+                visible: coproducer.scriptError.length > 0
+                Layout.fillWidth: true
+                Layout.preferredHeight: 100
+                TextArea {
+                    text: coproducer.scriptError
+                    readOnly: true
+                    wrapMode: TextEdit.Wrap
+                    selectByMouse: true
+                }
+            }
+        }
+
         ScrollView {
+            visible: coproducer.mode !== 2
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
@@ -118,6 +196,16 @@ Rectangle {
                 id: transcriptView
                 property bool autoScrollToBottom: false
                 property bool finishScrollPending: false
+                property int selectionIndex: -1
+
+                function selectBubble(index) {
+                    if (selectionIndex === index)
+                        return;
+                    const previous = itemAtIndex(selectionIndex);
+                    if (previous)
+                        previous.clearSelection();
+                    selectionIndex = index;
+                }
 
                 model: coproducer.transcript
                 spacing: 8
@@ -126,8 +214,14 @@ Rectangle {
                     positionViewAtEnd()
                 onContentHeightChanged: if (count && autoScrollToBottom)
                     positionViewAtEnd()
-                onModelChanged: if (count && autoScrollToBottom)
-                    positionViewAtEnd()
+                onModelChanged: {
+                    const selected = itemAtIndex(selectionIndex);
+                    if (selected)
+                        selected.clearSelection();
+                    selectionIndex = -1;
+                    if (count && autoScrollToBottom)
+                        positionViewAtEnd();
+                }
 
                 Connections {
                     target: coproducer
@@ -149,10 +243,14 @@ Rectangle {
                 }
 
                 delegate: Item {
+                    property var item: modelData
+
+                    function clearSelection() {
+                        bubbleText.deselect();
+                    }
+
                     width: ListView.view.width
                     height: bubble.implicitHeight + 12
-
-                    property var item: modelData
 
                     Rectangle {
                         id: bubble
@@ -178,19 +276,24 @@ Rectangle {
                             persistentSelection: true
                             font.pointSize: Math.max(8, Qt.application.font.pointSize - 2)
                             color: item.role === "user" ? activePalette.highlightedText : activePalette.text
-                            selectionColor: activePalette.highlight
-                            selectedTextColor: activePalette.highlightedText
+                            selectionColor: item.role === "user" ? activePalette.highlightedText : activePalette.highlight
+                            selectedTextColor: item.role === "user" ? activePalette.highlight : activePalette.highlightedText
                             palette.link: item.role === "user" ? activePalette.highlightedText : "#4da3ff"
                             onLinkActivated: link => Qt.openUrlExternally(link)
+                            onSelectedTextChanged: {
+                                if (selectedText.length > 0)
+                                    transcriptView.selectBubble(index);
+                            }
                         }
 
                         MouseArea {
                             id: linkMouseArea
                             anchors.fill: bubbleText
-                            acceptedButtons: Qt.NoButton
+                            acceptedButtons: Qt.RightButton
                             hoverEnabled: true
                             property string hoveredLink: ""
                             cursorShape: bubbleText.linkAt(mouseX, mouseY) ? Qt.PointingHandCursor : Qt.IBeamCursor
+                            onClicked: contextMenu.popup()
                             onPositionChanged: mouse => {
                                 const link = bubbleText.linkAt(mouse.x, mouse.y);
                                 hoveredLink = link || "";
@@ -200,6 +303,12 @@ Rectangle {
                                 hoveredLink = "";
                                 cursorShape = Qt.IBeamCursor;
                             }
+                        }
+
+                        Shotcut.EditMenu {
+                            id: contextMenu
+                            control: bubbleText
+                            readOnly: true
                         }
 
                         ToolTip {
@@ -214,6 +323,7 @@ Rectangle {
         }
 
         RowLayout {
+            visible: coproducer.mode !== 2
             Layout.fillWidth: true
             spacing: 8
 
