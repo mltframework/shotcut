@@ -364,6 +364,8 @@ void MainWindow::setupAndConnectPlayerWidget()
     ui->menuPlayer->addMenu(loopRangeMenu);
     ui->menuPlayer->addAction(Actions["playerFastForwardAction"]);
     ui->menuPlayer->addAction(Actions["playerRewindAction"]);
+    ui->menuPlayer->addAction(Actions["playerFasterAction"]);
+    ui->menuPlayer->addAction(Actions["playerSlowerAction"]);
     ui->menuPlayer->addAction(Actions["playerSkipNextAction"]);
     ui->menuPlayer->addAction(Actions["playerSkipPreviousAction"]);
     ui->menuPlayer->addAction(Actions["playerSeekStartAction"]);
@@ -3017,6 +3019,9 @@ void MainWindow::setupActions()
     addAction(Actions["keyframesRemoveAction"]);
     addAction(Actions["filesSearch"]);
     addAction(Actions["playlistSearch"]);
+    addAction(Actions["playerPauseAction"]);
+    for (QAction *action : m_player->speedActions())
+        addAction(action);
 
     Actions.initializeShortcuts();
     mirrorViewActionShortcuts();
@@ -3262,10 +3267,14 @@ void MainWindow::keyPressEvent(QKeyEvent *event)
 
     switch (event->key()) {
     case Qt::Key_J:
-        if (m_isKKeyPressed)
-            m_player->previousFrame();
-        else
-            m_player->rewind(false);
+        if (event->modifiers() == Qt::NoModifier) {
+            if (m_isKKeyPressed)
+                m_player->previousFrame();
+            else
+                m_player->rewind(false);
+        } else {
+            handled = false;
+        }
         break;
     case Qt::Key_K:
         m_player->pause();
@@ -4682,17 +4691,6 @@ void MainWindow::onGpuNotSupported()
     ui->actionLinear10bitGpuCpu->setDisabled(true);
     LOG_WARNING() << "";
     QMessageBox::critical(this, qApp->applicationName(), tr("GPU processing is not supported"));
-}
-
-void MainWindow::onShuttle(float x)
-{
-    if (x == 0) {
-        m_player->pause();
-    } else if (x > 0) {
-        m_player->play(10.0 * x);
-    } else {
-        m_player->play(20.0 * x);
-    }
 }
 
 void MainWindow::showUpgradePrompt()

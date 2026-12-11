@@ -266,7 +266,6 @@ public slots:
     QWidget *loadProducerWidget(Mlt::Producer *producer);
     void onProducerOpened(bool withReopen = true);
     void onGpuNotSupported();
-    void onShuttle(float x);
     void onPropertiesDockTriggered(bool checked = true);
     void onFiltersDockTriggered(bool checked = true);
     void onElementsDockTriggered(bool checked = true);

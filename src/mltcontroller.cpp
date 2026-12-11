@@ -278,8 +278,16 @@ void Controller::play(double speed)
         else
             stopJack();
     }
-    if (m_producer)
+    if (m_producer) {
+        if (speed < 0.0 && m_producer->is_valid()
+            && m_producer->position() >= m_producer->get_length() - 1)
+            m_producer->seek(qMax(0, m_producer->get_length() - 2));
+        bool wasPlaying = !isPaused();
+        double oldSpeed = m_producer->get_speed();
         m_producer->set_speed(speed);
+        if (m_consumer && m_consumer->is_valid() && wasPlaying && oldSpeed != speed)
+            m_consumer->purge();
+    }
     if (m_consumer) {
         m_consumer->start();
         refreshConsumer(Settings.playerScrubAudio());
@@ -289,7 +297,7 @@ void Controller::play(double speed)
 
 bool Controller::isPaused() const
 {
-    return m_producer && qAbs(m_producer->get_speed()) < 0.1;
+    return m_producer && qAbs(m_producer->get_speed()) < 1e-6;
 }
 
 static void fire_jack_seek_event(mlt_properties jack, int position)
