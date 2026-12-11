@@ -564,6 +564,26 @@ void MltXmlChecker::checkGpuEffects(const QString &mlt_service,
                 break;
             }
         }
+    } else if (mlt_service == "mask_start") {
+        for (const auto &p : properties) {
+            if (p.first == "filter") {
+                if (MLT.isVulkanFilter(p.second))
+                    m_needsVulkan = true;
+                else if (MLT.isGpuFilter(p.second))
+                    m_needsMovit = true;
+                break;
+            }
+        }
+    } else if (mlt_service == "mask_apply") {
+        for (const auto &p : properties) {
+            if (p.first == "transition") {
+                if (MLT.isVulkanFilter(p.second))
+                    m_needsVulkan = true;
+                else if (MLT.isGpuFilter(p.second))
+                    m_needsMovit = true;
+                break;
+            }
+        }
     }
 }
 
@@ -595,7 +615,7 @@ void MltXmlChecker::checkUnlinkedFile(const QString &mlt_service)
     if (!mlt_service.isEmpty() && mlt_service != "color" && mlt_service != "colour")
         // not a builtin luma wipe file
         if ((mlt_service != "luma" && mlt_service != "movit.luma_mix"
-             && mlt_service != "placebo.luma_mix")
+             && mlt_service != "placebo.luma_mix" && mlt_service != "placebo.source_matte")
             || !fileName.startsWith('%'))
             // not a Stabilize filter without Analyze results
             if (fileName != "vidstab.trf")
@@ -691,8 +711,10 @@ void MltXmlChecker::updateMaskApply(const QString &mlt_service, QVector<MltPrope
     if (mlt_service == "mask_apply") {
         for (auto &p : properties) {
             if (p.first == "transition") {
-                p.second = "qtblend";
-                m_isUpdated = true;
+                if (p.second != "qtblend" && p.second != "placebo.blend") {
+                    p.second = "qtblend";
+                    m_isUpdated = true;
+                }
                 break;
             }
         }
@@ -918,6 +940,175 @@ void MltXmlChecker::replaceWithVulkan(QString &mlt_service, QVector<MltProperty>
         prefixProperties(properties,
                          {QStringLiteral("neutral_color"), QStringLiteral("color_temperature")},
                          QStringLiteral("param."));
+    } else if (mlt_service == "qtcrop") {
+        bool isCircle = false;
+        for (const auto &p : properties) {
+            if (p.first == "circle" && p.second == "1") {
+                isCircle = true;
+                break;
+            }
+        }
+        new_mlt_service = "placebo.matte";
+        newFilterName = isCircle ? "vulkanCropCircle" : "vulkanCropRectangle";
+        properties.removeIf([](const auto &prop) { return prop.first == "circle"; });
+        properties << MltProperty("shape", isCircle ? "circle" : "rectangle");
+        properties << MltProperty("operation", "fill");
+    } else if (mlt_service == "mask_start") {
+        QString innerFilter;
+        for (const auto &p : properties) {
+            if (p.first == "filter") {
+                innerFilter = p.second;
+                break;
+            }
+        }
+        if (innerFilter == "shape") {
+            bool isGlaxnimate = false;
+            bool hasInvertMask = false;
+            QString legacyReverse;
+            for (auto &p : properties) {
+                if (p.first == "filter") {
+                    p.second = "placebo.source_matte";
+                } else if (p.first == "filter.alpha_operation") {
+                    p.first = "filter.operation";
+                } else if (p.first == "filter.invert_mask") {
+                    hasInvertMask = true;
+                } else if (p.first == "filter.reverse") {
+                    legacyReverse = p.second;
+                } else if (p.first == kShotcutFilterProperty) {
+                    if (p.second == "maskGlaxnimate") {
+                        p.second = "vulkanMaskGlaxnimate";
+                        isGlaxnimate = true;
+                    } else if (p.second == "maskFromFile") {
+                        p.second = "vulkanMaskFromFile";
+                    }
+                }
+            }
+            properties.removeIf([](const auto &prop) {
+                return prop.first == "filter.audio_match" || prop.first == "filter.reverse";
+            });
+            if (!hasInvertMask && !legacyReverse.isEmpty())
+                properties << MltProperty("filter.invert_mask", legacyReverse);
+            bool hasFilterProp = false;
+            for (const auto &p : properties) {
+                if (p.first == kShotcutFilterProperty) {
+                    hasFilterProp = true;
+                    break;
+                }
+            }
+            if (!hasFilterProp)
+                properties << MltProperty(kShotcutFilterProperty,
+                                          isGlaxnimate ? "vulkanMaskGlaxnimate"
+                                                       : "vulkanMaskFromFile");
+            m_isConverted = true;
+        } else if (innerFilter == "frei0r.alphaspot") {
+            QString shape = "rectangle";
+            QString operation = "overwrite";
+            QString rect = "40%/40%:20%x20%";
+            QString softness = "0.2";
+            QString rotation = "0";
+            bool rotationWasAnimated = false;
+            for (const auto &p : properties) {
+                if (p.first == "filter.0") {
+                    int idx = qRound(p.second.toDouble() * 3.0);
+                    if (idx == 1)
+                        shape = "ellipse";
+                    else if (idx == 2)
+                        shape = "triangle";
+                    else if (idx == 3)
+                        shape = "diamond";
+                } else if (p.first == "filter.9") {
+                    int idx = qRound(p.second.toDouble() * 4.0);
+                    if (idx == 1)
+                        operation = "maximum";
+                    else if (idx == 2)
+                        operation = "minimum";
+                    else if (idx == 3)
+                        operation = "add";
+                    else if (idx == 4)
+                        operation = "subtract";
+                } else if (p.first == "shotcut:rect") {
+                    rect = p.second;
+                } else if (p.first == "filter.6") {
+                    softness = p.second;
+                } else if (p.first == "filter.5") {
+                    bool ok = false;
+                    double v = p.second.toDouble(&ok);
+                    if (ok)
+                        rotation = QString::number((v - 0.5) * 360.0);
+                    else
+                        rotationWasAnimated = true;
+                }
+            }
+            for (auto &p : properties) {
+                if (p.first == "filter")
+                    p.second = "placebo.matte";
+            }
+            properties.removeIf([rotationWasAnimated](const auto &prop) {
+                return prop.first == "filter.0" || prop.first == "filter.1"
+                       || prop.first == "filter.2" || prop.first == "filter.3"
+                       || prop.first == "filter.4" || prop.first == "filter.5"
+                       || prop.first == "filter.6" || prop.first == "filter.7"
+                       || prop.first == "filter.8" || prop.first == "filter.9"
+                       || prop.first == "shotcut:rect"
+                       || (rotationWasAnimated
+                           && (prop.first == kShotcutAnimInProperty
+                               || prop.first == kShotcutAnimOutProperty))
+                       || (prop.first == kShotcutFilterProperty && prop.second == "maskSimpleShape");
+            });
+            properties << MltProperty(kShotcutFilterProperty, "vulkanMaskSimpleShape");
+            properties << MltProperty("filter.shape", shape);
+            properties << MltProperty("filter.operation", operation);
+            properties << MltProperty("filter.rect", rect);
+            properties << MltProperty("filter.rotation", rotation);
+            properties << MltProperty("filter.softness", softness);
+            properties << MltProperty("filter.radius", "0");
+            properties << MltProperty("filter.invert", "0");
+            m_isConverted = true;
+        }
+    } else if (mlt_service == "mask_apply") {
+        bool updatedTransition = false;
+        bool hasTransition = false;
+        bool isPlaceboBlend = false;
+        for (auto &p : properties) {
+            if (p.first == "transition") {
+                hasTransition = true;
+                if (p.second != "placebo.blend") {
+                    p.second = "placebo.blend";
+                    updatedTransition = true;
+                }
+                isPlaceboBlend = true;
+                break;
+            }
+        }
+        if (!hasTransition) {
+            properties << MltProperty("transition", "placebo.blend");
+            updatedTransition = true;
+            isPlaceboBlend = true;
+        }
+        if (updatedTransition || isPlaceboBlend) {
+            bool hasFilterProp = false;
+            bool updatedFilterProp = false;
+            for (auto &p : properties) {
+                if (p.first == kShotcutFilterProperty) {
+                    hasFilterProp = true;
+                    if (p.second != "vulkanMaskApply") {
+                        p.second = "vulkanMaskApply";
+                        updatedFilterProp = true;
+                    }
+                    break;
+                }
+            }
+            if (!hasFilterProp) {
+                properties << MltProperty(kShotcutFilterProperty, "vulkanMaskApply");
+                updatedFilterProp = true;
+            }
+            if (updatedTransition) {
+                properties.removeIf(
+                    [](const auto &prop) { return prop.first == "transition.threads"; });
+            }
+            if (updatedTransition || updatedFilterProp)
+                m_isConverted = true;
+        }
     } else if (mlt_service == "avfilter.deband") {
         new_mlt_service = "placebo.render";
         newFilterName = "vulkanDeband";
@@ -1070,6 +1261,154 @@ void MltXmlChecker::replaceVulkanWithMovit(QString &mlt_service, QVector<MltProp
         properties << MltProperty("av.direction", "6.28319");
         properties << MltProperty("av.blur", "1");
         properties << MltProperty("av.coupling", "0");
+    } else if (mlt_service == "mask_apply") {
+        bool updatedTransition = false;
+        for (auto &p : properties) {
+            if (p.first == "transition" && p.second == "placebo.blend") {
+                p.second = "qtblend";
+                updatedTransition = true;
+                break;
+            }
+        }
+        if (updatedTransition) {
+            properties.removeIf([](const auto &prop) {
+                return (prop.first == kShotcutFilterProperty && prop.second == "vulkanMaskApply")
+                       || (prop.first == "mlt_image_format"
+                           && (prop.second == "private" || prop.second == "vulkan"));
+            });
+            m_isConverted = true;
+        }
+    } else if (mlt_service == "placebo.matte") {
+        bool isCircle = false;
+        for (const auto &p : properties) {
+            if (p.first == "shape" && p.second == "circle") {
+                isCircle = true;
+                break;
+            }
+        }
+        new_mlt_service = "qtcrop";
+        newFilterName = isCircle ? "cropCircle" : "cropRectangle";
+        properties.removeIf([](const auto &prop) {
+            return prop.first == "shape" || prop.first == "operation" || prop.first == "rotation"
+                   || prop.first == "softness" || prop.first == "invert"
+                   || (prop.first == "mlt_image_format"
+                       && (prop.second == "private" || prop.second == "vulkan"));
+        });
+        properties << MltProperty("circle", isCircle ? "1" : "0");
+    } else if (mlt_service == "mask_start") {
+        QString innerFilter;
+        for (const auto &p : properties) {
+            if (p.first == "filter") {
+                innerFilter = p.second;
+                break;
+            }
+        }
+        if (innerFilter == "placebo.source_matte") {
+            for (auto &p : properties) {
+                if (p.first == "filter") {
+                    p.second = "shape";
+                } else if (p.first == "filter.operation") {
+                    p.first = "filter.alpha_operation";
+                } else if (p.first == kShotcutFilterProperty) {
+                    if (p.second == "vulkanMaskGlaxnimate")
+                        p.second = "maskGlaxnimate";
+                    else if (p.second == "vulkanMaskFromFile")
+                        p.second = "maskFromFile";
+                }
+            }
+            properties.removeIf([](const auto &prop) {
+                return prop.first == "mlt_image_format"
+                       && (prop.second == "private" || prop.second == "vulkan");
+            });
+            m_isConverted = true;
+        } else if (innerFilter == "placebo.matte") {
+            QString shapeVal = "0";
+            QString opVal = "0";
+            QString softVal = "0.2";
+            QString rotVal = "0.5";
+            QString rectVal = "40%/40%:20%x20%";
+            for (const auto &p : properties) {
+                if (p.first == "filter.shape") {
+                    if (p.second == "ellipse" || p.second == "circle"
+                        || p.second == "radial_gradient")
+                        shapeVal = QString::number(1.0 / 3.0);
+                    else if (p.second == "triangle")
+                        shapeVal = QString::number(2.0 / 3.0);
+                    else if (p.second == "diamond")
+                        shapeVal = "1";
+                } else if (p.first == "filter.operation") {
+                    if (p.second == "maximum")
+                        opVal = "0.25";
+                    else if (p.second == "minimum")
+                        opVal = "0.5";
+                    else if (p.second == "add")
+                        opVal = "0.75";
+                    else if (p.second == "subtract")
+                        opVal = "1";
+                } else if (p.first == "filter.softness") {
+                    bool ok = false;
+                    p.second.toDouble(&ok);
+                    if (ok)
+                        softVal = p.second;
+                } else if (p.first == "filter.rotation") {
+                    bool ok = false;
+                    double deg = p.second.toDouble(&ok);
+                    if (ok)
+                        rotVal = QString::number(0.5 + deg / 360.0);
+                } else if (p.first == "filter.rect") {
+                    rectVal = p.second;
+                }
+            }
+            for (auto &p : properties) {
+                if (p.first == "filter") {
+                    p.second = "frei0r.alphaspot";
+                    break;
+                }
+            }
+            properties.removeIf([](const auto &prop) {
+                return prop.first == "filter.shape" || prop.first == "filter.operation"
+                       || prop.first == "filter.rect" || prop.first == "filter.rotation"
+                       || prop.first == "filter.softness" || prop.first == "filter.radius"
+                       || prop.first == "filter.invert" || prop.first == "filter.color"
+                       || prop.first == kShotcutAnimInProperty
+                       || prop.first == kShotcutAnimOutProperty
+                       || (prop.first == kShotcutFilterProperty
+                           && (prop.second == "vulkanMaskSimpleShape"
+                               || prop.second == "maskGradient"))
+                       || (prop.first == "mlt_image_format"
+                           && (prop.second == "private" || prop.second == "vulkan"));
+            });
+            QString cx = "0.5";
+            QString cy = "0.5";
+            QString hw = "0.1";
+            QString hh = "0.1";
+            static const QRegularExpression pctRectRe(
+                R"(^\s*([+-]?\d+(?:\.\d+)?)%/([+-]?\d+(?:\.\d+)?)%:([+-]?\d+(?:\.\d+)?)%x([+-]?\d+(?:\.\d+)?)%\s*$)");
+            auto match = pctRectRe.match(rectVal);
+            if (match.hasMatch()) {
+                double rx = match.captured(1).toDouble() / 100.0;
+                double ry = match.captured(2).toDouble() / 100.0;
+                double rw = match.captured(3).toDouble() / 100.0;
+                double rh = match.captured(4).toDouble() / 100.0;
+                cx = QString::number(rx + rw * 0.5);
+                cy = QString::number(ry + rh * 0.5);
+                hw = QString::number(rw * 0.5);
+                hh = QString::number(rh * 0.5);
+            } else {
+                rectVal = "40%/40%:20%x20%";
+            }
+            properties << MltProperty(kShotcutFilterProperty, "maskSimpleShape");
+            properties << MltProperty("filter.0", shapeVal);
+            properties << MltProperty("filter.1", cx);
+            properties << MltProperty("filter.2", cy);
+            properties << MltProperty("filter.3", hw);
+            properties << MltProperty("filter.4", hh);
+            properties << MltProperty("filter.5", rotVal);
+            properties << MltProperty("filter.6", softVal);
+            properties << MltProperty("filter.9", opVal);
+            properties << MltProperty("shotcut:rect", rectVal);
+            m_isConverted = true;
+        }
     } else if (mlt_service == "placebo.garamond13.unsharp_mask") {
         properties.removeIf([](const auto &prop) { return prop.first.startsWith("param."); });
         if (Settings.isMovit()) {
