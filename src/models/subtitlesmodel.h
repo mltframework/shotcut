@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024 Meltytech, LLC
+ * Copyright (c) 2024-2026 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -54,6 +54,7 @@ public:
     virtual ~SubtitlesModel();
 
     void load(Mlt::Producer *producer);
+    void flushCommits();
     bool isValid() const;
     int64_t maxTime() const;
 

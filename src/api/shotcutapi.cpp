@@ -54,6 +54,7 @@ ShotcutApi::ShotcutApi(QObject *parent)
     , m_timeline(new ApiTimeline(this))
     , m_playlist(new ApiPlaylist(this))
     , m_markers(new ApiMarkers(this))
+    , m_subtitles(new ApiSubtitles(this))
     , m_filters(new ApiFilters(this))
     , m_undo(new ApiUndo(this))
     , m_jobs(new ApiJobs(this))
@@ -72,6 +73,7 @@ ShotcutApi::ShotcutApi(QObject *parent)
     connect(m_timeline, &ApiTimeline::changed, this, &ShotcutApi::bumpRevision);
     connect(m_playlist, &ApiPlaylist::changed, this, &ShotcutApi::bumpRevision);
     connect(m_markers, &ApiMarkers::changed, this, &ShotcutApi::bumpRevision);
+    connect(m_subtitles, &ApiSubtitles::changed, this, &ShotcutApi::bumpRevision);
     connect(m_filters, &ApiFilters::changed, this, &ShotcutApi::bumpRevision);
     connect(m_filters, &ApiFilters::analysisChanged, m_jobs, &ApiJobs::changed);
     // Changes inside a transaction count only if it commits; a rollback leaves the project as it was.
