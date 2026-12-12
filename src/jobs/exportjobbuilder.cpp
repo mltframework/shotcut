@@ -190,7 +190,7 @@ static MeltJob *convertReframe(Mlt::Producer *service,
         consumer.start();
         QXmlStreamReader xmlReader(consumer.get("string"));
         QDomDocument dom;
-        dom.setContent(&xmlReader);
+        dom.setContent(&xmlReader, false);
         const auto fps = addConsumerElement(service, dom, target, properties, options);
         auto *job = new EncodeJob(QDir::toNativeSeparators(target),
                                   dom.toString(2),
@@ -277,11 +277,12 @@ MeltJob *ExportJobBuilder::create(Mlt::Producer *service,
     }
     QXmlStreamReader xmlReader(&input);
     QDomDocument dom(fileName);
-    const auto parsed = dom.setContent(&xmlReader);
+    QString parseError;
+    const bool parsed = dom.setContent(&xmlReader, false, &parseError);
     input.close();
     if (!parsed) {
         delete tmp;
-        return fail(QObject::tr("Invalid export XML: %1").arg(parsed.errorMessage), Logger::Error);
+        return fail(QObject::tr("Invalid export XML: %1").arg(parseError), Logger::Error);
     }
     if (options.validateProjectXml) {
         MltXmlChecker checker;
