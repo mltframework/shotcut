@@ -552,6 +552,7 @@ PlaylistDock::PlaylistDock(QWidget *parent)
     connect(&m_model, SIGNAL(created()), this, SLOT(onPlaylistCreated()));
     connect(&m_model, SIGNAL(loaded()), this, SLOT(onPlaylistLoaded()));
     connect(&m_model, SIGNAL(modified()), this, SLOT(onPlaylistModified()));
+    connect(&m_model, &QAbstractItemModel::dataChanged, this, &PlaylistDock::onItemUpdated);
     connect(&m_model,
             SIGNAL(dropped(const QMimeData *, int)),
             this,
@@ -1832,6 +1833,35 @@ void PlaylistDock::onPlaylistModified()
     bool nonEmptyModel = m_model.rowCount() > 0;
     Actions["playlistRemoveAllAction"]->setEnabled(nonEmptyModel);
     Actions["playlistSelectAllAction"]->setEnabled(nonEmptyModel);
+}
+
+void PlaylistDock::onItemUpdated(const QModelIndex &topLeft,
+                                 const QModelIndex &bottomRight,
+                                 const QVector<int> &)
+{
+    if (topLeft.row() != bottomRight.row() || topLeft.column() != 0
+        || bottomRight.column() != m_model.columnCount())
+        return;
+    const int row = topLeft.row();
+    if (!MLT.isClip() || !MLT.producer()
+        || MLT.producer()->get_int(kPlaylistIndexProperty) != row + 1)
+        return;
+    QScopedPointer<Mlt::ClipInfo> info(m_model.playlist()->clip_info(row));
+    if (!info || !info->producer || !info->producer->is_valid())
+        return;
+    Mlt::Producer displayed = MLT.producer()->is_cut() ? MLT.producer()->parent()
+                                                       : Mlt::Producer(*MLT.producer());
+    Mlt::Producer updated = info->producer->is_cut() ? info->producer->parent()
+                                                     : Mlt::Producer(*info->producer);
+    if (MLT.uuid(displayed) != MLT.uuid(updated))
+        return;
+    const int position = qBound(info->frame_in, MLT.producer()->position(), info->frame_out);
+    const bool play = !MLT.isPaused();
+    auto producer = new Mlt::Producer(info->producer);
+    producer->set_in_and_out(info->frame_in, info->frame_out);
+    producer->set(kPlaylistIndexProperty, row + 1);
+    MAIN.openCut(producer, play);
+    MLT.seek(position);
 }
 
 void PlaylistDock::onPlaylistCleared()

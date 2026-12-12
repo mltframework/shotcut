@@ -330,12 +330,14 @@ bool ApiFilters::resolveTarget(const QVariantMap &target, Target &result, bool w
         }
         const bool displayed = MLT.isClip() && MLT.producer()
                                && MLT.producer()->get_int(kPlaylistIndexProperty) == index + 1;
-        result.producer = displayed ? Mlt::Producer(MLT.producer())
-                                    : Mlt::Producer(MLT.profile(),
-                                                    "xml-string",
-                                                    MLT.XML(info->producer).toUtf8().constData());
-        if (!displayed)
+        if (displayed && !writable)
+            result.producer = Mlt::Producer(MLT.producer());
+        else {
+            result.producer = Mlt::Producer(MLT.profile(),
+                                            "xml-string",
+                                            MLT.XML(info->producer).toUtf8().constData());
             result.producer.set_in_and_out(info->frame_in, info->frame_out);
+        }
         result.playlistIndex = index;
         result.in = info->frame_in;
         result.out = info->frame_out;
