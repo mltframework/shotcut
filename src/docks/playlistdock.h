@@ -98,6 +98,9 @@ public slots:
     void onProducerModified();
     void onPlayerDragStarted();
     void onPlaylistModified();
+    void onItemUpdated(const QModelIndex &topLeft,
+                       const QModelIndex &bottomRight,
+                       const QVector<int> &roles);
     void onPlaylistCreated();
     void onPlaylistLoaded();
     void onPlaylistCleared();
