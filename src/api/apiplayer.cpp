@@ -51,7 +51,7 @@ int ApiPlayer::position() const
 
 int ApiPlayer::duration() const
 {
-    return MLT.producer() && MLT.producer()->is_valid() ? MLT.producer()->get_playtime() : 0;
+    return MLT.producer() && MLT.producer()->is_valid() ? MLT.producer()->get_length() : 0;
 }
 
 int ApiPlayer::inPoint() const
