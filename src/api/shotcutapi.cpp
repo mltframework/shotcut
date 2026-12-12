@@ -128,9 +128,9 @@ void ShotcutApi::bumpRevision()
 {
     if (Transaction::singleton().isOpen())
         return;
-    // Several signals fire per edit; count and notify once per event loop pass.
+    ++m_revision;
+    // Several signals fire per edit; notify once per event loop pass.
     if (!m_revisionNotifyPending) {
-        ++m_revision;
         m_revisionNotifyPending = true;
         QTimer::singleShot(0, this, [this]() {
             m_revisionNotifyPending = false;
