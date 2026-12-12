@@ -2635,8 +2635,8 @@ void TimelineDock::onProducerChanged(Mlt::Producer *after)
     }
     QString xmlAfter = MLT.XML(after);
     m_updateCommand->setXmlAfter(xmlAfter);
-    if (resetRippleAll)
-        m_updateCommand->setRipple(Settings.timelineRipple(), false);
+    m_updateCommand->setRipple(Settings.timelineRipple(),
+                               !resetRippleAll && Settings.timelineRippleAllTracks());
     setSelection(); // clearing selection prevents a crash
     MAIN.undoStack()->push(m_updateCommand.release());
 }
