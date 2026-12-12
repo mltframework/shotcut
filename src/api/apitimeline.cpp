@@ -471,6 +471,8 @@ QVariant ApiTimeline::trimClip(const QString &clipId, const QVariantMap &options
     auto info = m->getClipInfo(t, c);
     if (!info)
         return fail(ErrorCode::NotFound, tr("Clip %1 was not found.").arg(clipId));
+    const int expectedIn = info->frame_in + startDelta;
+    const int expectedOut = info->frame_out - endDelta;
     if (startDelta + endDelta >= info->frame_count)
         return fail(ErrorCode::InvalidArgument,
                     tr("The clip is %1 frames long; at least 1 frame must remain.")
@@ -509,7 +511,13 @@ QVariant ApiTimeline::trimClip(const QString &clipId, const QVariantMap &options
         MAIN.undoStack()->push(new Timeline::TrimClipInCommand(
             *m, *dock->markersModel(), t, c, startDelta, ripple, false, false));
     }
-    return clipSnapshotById(clipId);
+    const auto result = clipSnapshotById(clipId).toMap();
+    if (result.value("in").toInt() != expectedIn || result.value("out").toInt() != expectedOut) {
+        const QString error = tr("The trim was clamped by the model; the edits are rolled back.");
+        Transaction::singleton().fail(error);
+        return fail(ErrorCode::Unavailable, error);
+    }
+    return result;
 }
 
 QVariant ApiTimeline::updateClip(const QString &clipId, const QVariantMap &options)
