@@ -39,7 +39,6 @@
 #include "util.h"
 
 #include <MltFilter.h>
-#include <MltPlaylist.h>
 #include <memory>
 #include <QDomDocument>
 #include <QFileInfo>
@@ -187,11 +186,10 @@ MeltJob *createAnalysisJob(
         analysis->set("analyze", 1);
     if (QString::fromUtf8(filter.get("mlt_service")) == "opencv.tracker")
         analysis->set("_reset", 1);
-    Mlt::Playlist render(MLT.profile());
-    render.append(copy, in, out);
+    copy.set_in_and_out(in, out);
     QDomDocument dom;
     QString parseError;
-    const bool parsed = dom.setContent(MLT.XML(&render, true), &parseError);
+    const bool parsed = dom.setContent(MLT.XML(&copy, true), &parseError);
     if (!parsed) {
         error = QObject::tr("Invalid analysis XML: %1").arg(parseError);
         return nullptr;
@@ -967,20 +965,18 @@ QVariant ApiFilters::analyze(const QVariantMap &target, int index)
         tr("Analyze %1").arg(filterSnapshot(resolved.producer, index).value("name").toString()));
     auto *delegate = new AnalyzeDelegate(*filter);
     delegate->setParent(job);
-    connect(
-        job,
-        &AbstractJob::finished,
-        this,
-        [this, delegate, filter](AbstractJob *job, bool isSuccess) {
-            delegate->onAnalyzeFinished(job, isSuccess);
-            if (job->property("analysisState").toString() == "applied")
-                MAIN.filterController()->onFilterEdited(*filter, {QStringLiteral("results")});
-            if (QString::fromUtf8(filter->get(kShotcutHashProperty))
-                == job->property("analysisUuid").toString())
-                filter->clear(kShotcutHashProperty);
-            emit analysisChanged();
-        },
-        Qt::QueuedConnection);
+    connect(job,
+            &AbstractJob::finished,
+            this,
+            [this, delegate, filter](AbstractJob *job, bool isSuccess) {
+                delegate->onAnalyzeFinished(job, isSuccess);
+                if (job->property("analysisState").toString() == "applied")
+                    MAIN.filterController()->onFilterEdited(*filter, {QStringLiteral("results")});
+                if (QString::fromUtf8(filter->get(kShotcutHashProperty))
+                    == job->property("analysisUuid").toString())
+                    filter->clear(kShotcutHashProperty);
+                emit analysisChanged();
+            });
     JOBS.add(job);
     return QVariantMap{{"jobId", job->id()}};
 }
