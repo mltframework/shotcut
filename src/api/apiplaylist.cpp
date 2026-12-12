@@ -271,6 +271,7 @@ std::unique_ptr<Mlt::Producer> ApiPlaylist::updatedProducer(const QString &clipI
         = std::make_unique<Mlt::Producer>(MLT.profile(),
                                           "xml-string",
                                           MLT.XML(info->producer).toUtf8().constData());
+    result->set_in_and_out(info->frame_in, info->frame_out);
     if (options.contains("speed")) {
         QString error;
         result = changeProducerSpeed(*result, options.value("speed").toDouble(), error);
