@@ -464,6 +464,7 @@ TimelineDock::TimelineDock(QWidget *parent)
     });
 
     connect(&m_model, &MultitrackModel::aboutToClose, this, [&]() {
+        m_subtitlesModel.load(nullptr);
         setSelection();
         disconnect(&m_model,
                    &MultitrackModel::modified,
