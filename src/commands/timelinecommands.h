@@ -974,6 +974,7 @@ private:
     UndoHelper m_undoHelper;
     bool m_ripple;
     bool m_rippleAllTracks;
+    QUuid m_uuid;
 };
 
 class DetachAudioCommand : public QUndoCommand

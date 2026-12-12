@@ -2603,6 +2603,9 @@ UpdateCommand::UpdateCommand(
     setText(QObject::tr("Change clip properties"));
     m_undoHelper.setText(text());
     m_undoHelper.recordBeforeState(m_rippleAllTracks ? QSet<int>() : QSet<int>{m_trackIndex});
+    auto info = timeline.model()->getClipInfo(m_trackIndex, m_clipIndex);
+    if (info && info->producer && info->producer->is_valid())
+        m_uuid = MLT.ensureHasUuid(*info->producer);
 }
 
 void UpdateCommand::setXmlAfter(const QString &xml)
@@ -2635,6 +2638,8 @@ void UpdateCommand::redo()
     if (!m_isFirstRedo)
         m_undoHelper.recordBeforeState(m_rippleAllTracks ? QSet<int>() : QSet<int>{m_trackIndex});
     Mlt::Producer clip(MLT.profile(), "xml-string", m_xmlAfter.toUtf8().constData());
+    if (!m_uuid.isNull())
+        MLT.setUuid(clip, m_uuid);
     if (m_ripple) {
         m_timeline.model()->removeClip(m_trackIndex, m_clipIndex, m_rippleAllTracks);
         m_timeline.model()->insertClip(m_trackIndex, clip, m_position, m_rippleAllTracks, false);
