@@ -1323,12 +1323,12 @@ void EncodeDock::addProcessingProperties(Mlt::Properties &properties)
             const bool isPq = !::qstrcmp(trc, "smpte2084");
             setIfNotSet(&properties, "mlt_image_format", isHlg || isPq ? "yuv420p10" : "rgba64");
         }
-        if (Settings.isVulkan()) {
-            // A software encoder cannot take a Vulkan frame. rgba64 is the linear download.
-            const QString vcodec = QString::fromLatin1(properties.get("vcodec"));
-            properties.set("mlt_image_format", isVulkanEncoder(vcodec) ? "vulkan" : "rgba64");
-            properties.set("mlt_color_trc", "linear");
-        }
+    }
+    if (Settings.isVulkan()) {
+        // A software encoder cannot take a Vulkan frame. rgba64 is the linear download.
+        const QString vcodec = QString::fromLatin1(properties.get("vcodec"));
+        properties.set("mlt_image_format", isVulkanEncoder(vcodec) ? "vulkan" : "rgba64");
+        properties.set("mlt_color_trc", "linear");
     }
     if ((processingMode == ShotcutSettings::Linear10Cpu
          || processingMode == ShotcutSettings::Linear10GpuCpu)
