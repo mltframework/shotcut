@@ -94,13 +94,13 @@ static QPoint addConsumerElement(Mlt::Producer *service,
         dom.documentElement().insertAfter(consumerNode, dom.documentElement());
     else
         dom.documentElement().insertAfter(consumerNode, profiles.at(profiles.length() - 1));
-    consumerNode.setAttribute("mlt_service", "avformat");
-    consumerNode.setAttribute("target", options.pass == 1 ? kNullTarget : target);
     for (int i = 0; i < properties.count(); ++i) {
         const char *name = properties.get_name(i);
         if (name && *name)
             consumerNode.setAttribute(QString::fromLatin1(name), properties.get(i));
     }
+    consumerNode.setAttribute("mlt_service", "avformat");
+    consumerNode.setAttribute("target", options.pass == 1 ? kNullTarget : target);
     if (!properties.get("real_time") && options.realtime)
         consumerNode.setAttribute("real_time", options.realtime);
 
