@@ -538,6 +538,7 @@ QVariant ApiTimeline::updateClip(const QString &clipId, const QVariantMap &optio
         updated = std::make_unique<Mlt::Producer>(MLT.profile(),
                                                   "xml-string",
                                                   MLT.XML(info->producer).toUtf8().constData());
+        updated->set_in_and_out(info->frame_in, info->frame_out);
         if (options.contains("speed")) {
             QString error;
             updated = changeProducerSpeed(*updated, options.value("speed").toDouble(), error);
