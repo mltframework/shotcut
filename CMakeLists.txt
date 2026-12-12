@@ -104,7 +104,7 @@ add_subdirectory(translations)
 if(NOT CMAKE_CROSSCOMPILING)
   set(API_DOCS_PATH "$ENV{PATH}")
   if(WIN32)
-    set(API_DOCS_PATH "${CMAKE_INSTALL_PREFIX};${CMAKE_INSTALL_PREFIX}/bin;${mlt++_LIBRARY_DIRS};$<TARGET_FILE_DIR:Qt6::Core>;${CMAKE_SOURCE_DIR}/drmingw/x64/bin;$ENV{PATH}")
+    set(API_DOCS_PATH "${CMAKE_INSTALL_PREFIX};${CMAKE_INSTALL_PREFIX}/bin;$<TARGET_FILE_DIR:CuteLogger>;${mlt++_LIBRARY_DIRS};$<TARGET_FILE_DIR:Qt6::Core>;${CMAKE_SOURCE_DIR}/drmingw/x64/bin;$ENV{PATH}")
   endif()
   add_custom_target(api-docs-check ALL
     COMMAND ${CMAKE_COMMAND} -E env "PATH=${API_DOCS_PATH}"
