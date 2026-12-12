@@ -190,9 +190,10 @@ MeltJob *createAnalysisJob(
     Mlt::Playlist render(MLT.profile());
     render.append(copy, in, out);
     QDomDocument dom;
-    const auto parsed = dom.setContent(MLT.XML(&render, true));
+    QString parseError;
+    const bool parsed = dom.setContent(MLT.XML(&render, true), &parseError);
     if (!parsed) {
-        error = QObject::tr("Invalid analysis XML: %1").arg(parsed.errorMessage);
+        error = QObject::tr("Invalid analysis XML: %1").arg(parseError);
         return nullptr;
     }
     auto output = std::make_unique<QTemporaryFile>(Util::writableTemporaryFile({}));

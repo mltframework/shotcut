@@ -1624,9 +1624,10 @@ QString AnalyzeDelegate::resultsFromXml(const QString &fileName, QString &error)
         return {};
     }
     QDomDocument dom(fileName);
-    const auto parsed = dom.setContent(&file);
+    QString parseError;
+    const bool parsed = dom.setContent(&file, &parseError);
     if (!parsed) {
-        error = tr("Invalid analysis results XML: %1").arg(parsed.errorMessage);
+        error = tr("Invalid analysis results XML: %1").arg(parseError);
         return {};
     }
     file.close();
