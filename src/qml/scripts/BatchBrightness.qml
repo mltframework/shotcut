@@ -58,7 +58,7 @@ Item {
             const count = shotcut.undo.macro(qsTr("Batch Brightness"), function () {
                 for (const id of ids) {
                     const target = {
-                        clipId: id
+                        timelineClipId: id
                     };
                     const filters = shotcut.filters.list(target);
                     // metadataId identifies Shotcut's filter UI, not just an
