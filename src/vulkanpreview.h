@@ -27,10 +27,11 @@ class QQuickWindow;
 class QWindow;
 class VulkanVideoItem;
 
-// Windows and Linux can sample MLT's exported Vulkan images. macOS stays on
-// VideoOutput. The preview is active only for Linear 16-bit GPU when the
-// scene graph is already Vulkan. CMake defines SHOTCUT_MLT_VULKAN_EXPORT when
-// framework/mlt_vulkan_export.h and mlt_image_vulkan are both present.
+// Windows and Linux sample MLT's exported Vulkan images. macOS LinearVulkan
+// stays on the Metal scene graph and uses MetalPreview. This preview is
+// active only for Linear 16-bit GPU when the scene graph is already Vulkan.
+// CMake defines SHOTCUT_MLT_VULKAN_EXPORT when framework/mlt_vulkan_export.h
+// and mlt_image_vulkan are both present.
 #if defined(SHOTCUT_MLT_VULKAN_EXPORT) \
     && (defined(Q_OS_WIN) || (defined(Q_OS_UNIX) && !defined(Q_OS_MAC))) && QT_CONFIG(vulkan)
 #define SHOTCUT_VULKAN_PREVIEW 1

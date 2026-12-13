@@ -19,6 +19,7 @@
 
 #include "Logger.h"
 #include "mainwindow.h"
+#include "metalpreview.h"
 #include "qmltypes/qmlfilter.h"
 #include "qmltypes/qmlutilities.h"
 #include "settings.h"
@@ -131,6 +132,7 @@ VideoWidget::VideoWidget(QObject *parent)
     connect(&m_refreshTimer, &QTimer::timeout, this, &VideoWidget::onRefreshTimeout);
     connect(this, &VideoWidget::rectChanged, this, &VideoWidget::zoomChanged);
     VulkanPreview::syncHdrSettings();
+    MetalPreview::syncSettings();
     VulkanPreview::prepare(quickWindow());
     VulkanPreview::setHostVisible(quickWindow(), isVisible());
     LOG_DEBUG() << "end";
@@ -379,14 +381,14 @@ bool VideoWidget::pauseOnClose() const
     // pause() leaves the consumer inside get_image, then starts it again on
     // the producer about to be dropped. A Vulkan frame's images belong to that
     // producer, so the next submit loses the device.
-    return !VulkanPreview::active();
+    return !vulkanPreview();
 }
 
 int VideoWidget::setProducer(Mlt::Producer *producer, bool isMulti)
 {
     // close() has stopped the consumer. Start it again only after reconfigure
     // connects the new producer. open() relies on Player::onProducerOpened().
-    const bool resumeConsumer = VulkanPreview::active() && m_consumer && m_consumer->is_valid()
+    const bool resumeConsumer = vulkanPreview() && m_consumer && m_consumer->is_valid()
                                 && !m_consumer->is_stopped();
     int error = Controller::setProducer(producer, isMulti);
 
@@ -725,7 +727,7 @@ bool VideoWidget::oldVideoOutput() const
 
 bool VideoWidget::vulkanPreview() const
 {
-    return VulkanPreview::active();
+    return VulkanPreview::active() || MetalPreview::active();
 }
 
 void VideoWidget::requestImage()
@@ -1076,9 +1078,10 @@ void VideoWidget::showFrame(Mlt::Frame frame, QByteArray p016Buffer)
     } else if (isVui && !m_savedQmlSource.isEmpty() && source() != m_savedQmlSource) {
         setSource(m_savedQmlSource);
     }
-    if (vulkanPreview())
+    if (vulkanPreview()) {
         VulkanPreview::notifyItems();
-    else
+        MetalPreview::notifyItems();
+    } else
         pushFrameToSink(m_sharedFrame, std::move(p016Buffer));
     emit frameDisplayed(m_sharedFrame);
     if (m_imageRequested) {
@@ -1164,6 +1167,7 @@ void VideoWidget::on_frame_show(mlt_consumer, VideoWidget *widget, mlt_event_dat
     // Keep the picture already on screen.
     if (frame.is_valid() && frame.get_int("rendered") && !frame.get_int("get_image_error")) {
         VulkanPreview::exportShownFrame(frame.get_frame(), widget->consumer()->get("color_trc"));
+        MetalPreview::exportShownFrame(frame.get_frame(), widget->consumer()->get("color_trc"));
         int timeout = (widget->consumer()->get_int("real_time") > 0) ? 0 : 1000;
         if (widget->m_frameRenderer) {
             // Old path: dispatch to FrameRenderer thread

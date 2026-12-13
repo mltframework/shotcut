@@ -1,11 +1,11 @@
 #!/bin/sh
 VERSION="$1"
-sudo xcode-select -s /Applications/Xcode.app/
+sudo xcode-select -s /Applications/Xcode.app/ || exit 1
 
 SIGNER="Developer ID Application: Meltytech, LLC (Y6RX44QG2G)"
 find ~/Desktop/Shotcut.app -type d -name __pycache__ -exec rm -r {} \+
 find ~/Desktop/Shotcut.app/Contents \( -name '*.o' -or -name '*.a' -or -name '*.dSYM' \) -exec rm -rf {} \;
-xattr -cr ~/Desktop/Shotcut.app
+xattr -cr ~/Desktop/Shotcut.app || exit 1
 
 # Strip any pre-existing signatures so we can overwrite (Qt SDK, etc.)
 find ~/Desktop/Shotcut.app/Contents -type f \( -name '*.dylib' -o -name '*.so' \) -exec \
@@ -32,38 +32,39 @@ find ~/Desktop/Shotcut.app/Contents/MacOS -type f -exec \
 codesign --options=runtime --timestamp --force --verbose --sign "$SIGNER" \
   --preserve-metadata=identifier,entitlements \
   --entitlements ./notarization.entitlements --generate-entitlement-der \
-  ~/Desktop/Shotcut.app
+  ~/Desktop/Shotcut.app || exit 1
 
-codesign --verify --deep --strict --verbose=4 ~/Desktop/Shotcut.app
-spctl -a -t exec -vv ~/Desktop/Shotcut.app
+codesign --verify --deep --strict --verbose=4 ~/Desktop/Shotcut.app || exit 1
+spctl -a -t exec -vv ~/Desktop/Shotcut.app || exit 1
 
 # Create DMG with custom background and layout
-TMP=$(mktemp -d)
+TMP=$(mktemp -d) || exit 1
 DMGDIR="$TMP/dmg"
-mkdir -p "$DMGDIR/.background"
+mkdir -p "$DMGDIR/.background" || exit 1
 
 # Move app and create Applications symlink
-mv ~/Desktop/Shotcut.app "$DMGDIR/"
-ln -s /Applications "$DMGDIR/Applications"
+mv ~/Desktop/Shotcut.app "$DMGDIR/" || exit 1
+ln -s /Applications "$DMGDIR/Applications" || exit 1
 
 # Copy background image
-cp ../packaging/macos/dmg-background.png "$DMGDIR/.background/"
+cp ../packaging/macos/dmg-background.png "$DMGDIR/.background/" || exit 1
 
 # Create initial DMG (writable)
 rm -f ~/Desktop/shotcut-macos-${VERSION}.dmg
 rm -f ~/Desktop/shotcut-macos-${VERSION}-temp.dmg
 hdiutil create -srcfolder "$DMGDIR" -volname Shotcut -format UDRW -size 1500m -fs HFS+ \
-  ~/Desktop/shotcut-macos-${VERSION}-temp.dmg
+  ~/Desktop/shotcut-macos-${VERSION}-temp.dmg || exit 1
 
 # Mount the temporary DMG
 device=$(hdiutil attach -readwrite -noverify ~/Desktop/shotcut-macos-${VERSION}-temp.dmg | \
          egrep '^/dev/' | sed 1q | awk '{print $1}')
+[ -n "$device" ] || exit 1
 
 # Wait for mount
 sleep 2
 
 # Run AppleScript to set up the DMG window
-osascript > /dev/null <<EOF
+osascript > /dev/null <<EOF || { hdiutil detach "${device}"; exit 1; }
 tell application "Finder"
     tell disk "Shotcut"
         open
@@ -86,19 +87,19 @@ end tell
 EOF
 
 # Unmount the DMG
-hdiutil detach "${device}"
+hdiutil detach "${device}" || exit 1
 sleep 2
 
 # Convert to compressed read-only DMG
 hdiutil convert ~/Desktop/shotcut-macos-${VERSION}-temp.dmg \
-  -format UDBZ -o ~/Desktop/shotcut-macos-${VERSION}.dmg
+  -format UDBZ -o ~/Desktop/shotcut-macos-${VERSION}.dmg || exit 1
 
 # Clean up
 rm -f ~/Desktop/shotcut-macos-${VERSION}-temp.dmg
 rm -rf "$TMP"
 
-./notarize.sh ~/Desktop/shotcut-macos-${VERSION}.dmg
-./staple.sh ~/Desktop/shotcut-macos-${VERSION}.dmg
+./notarize.sh ~/Desktop/shotcut-macos-${VERSION}.dmg || exit 1
+./staple.sh ~/Desktop/shotcut-macos-${VERSION}.dmg || exit 1
 
 echo Now run:
 echo sudo xcode-select -s /Library/Developer/CommandLineTools

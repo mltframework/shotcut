@@ -56,6 +56,7 @@
 #include "jobqueue.h"
 #include "jobs/screencapturejob.h"
 #include "mcp/mcpserver.h"
+#include "metalpreview.h"
 #include "models/audiolevelstask.h"
 #include "models/keyframesmodel.h"
 #include "models/motiontrackermodel.h"
@@ -1188,10 +1189,13 @@ void MainWindow::setupSettingsMenu()
         ui->actionLinear10bitCpu->setData(ShotcutSettings::Linear10Cpu);
     ui->actionLinear10bitGpuCpu->setData(ShotcutSettings::Linear10GpuCpu);
     bool offerLinearVulkan = false;
-#ifdef SHOTCUT_VULKAN_PREVIEW
+#if defined(SHOTCUT_VULKAN_PREVIEW) || defined(SHOTCUT_METAL_VULKAN_PREVIEW)
     {
         std::unique_ptr<Mlt::Properties> placeboFilters(MLT.repository()->filters());
         offerLinearVulkan = placeboFilters && placeboFilters->get_data("placebo.render");
+#ifdef SHOTCUT_METAL_VULKAN_PREVIEW
+        offerLinearVulkan = offerLinearVulkan && MetalPreview::available();
+#endif
     }
 #endif
     if (offerLinearVulkan) {
@@ -1206,7 +1210,7 @@ void MainWindow::setupSettingsMenu()
     } else {
         ui->actionLinearVulkan->setVisible(false);
         if (Settings.processingMode() == ShotcutSettings::LinearVulkan) {
-            LOG_WARNING() << "placebo.render is not available; leaving LinearVulkan";
+            LOG_WARNING() << "LinearVulkan is not available; leaving LinearVulkan";
             Settings.setProcessingMode(ShotcutSettings::Native8Cpu);
         }
     }
