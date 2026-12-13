@@ -38,6 +38,7 @@ TimeSpinBox::TimeSpinBox(QWidget *parent)
     QFont font = QFontDatabase::systemFont(QFontDatabase::FixedFont);
     font.setPointSize(QGuiApplication::font().pointSize());
     setFont(font);
+    lineEdit()->setFont(font);
     setFixedWidth(fontMetrics().boundingRect("_HHH:MM:SS;FFF_").width());
 
     connect(&Settings, &ShotcutSettings::timeFormatChanged, this, [&]() { setValue(value()); });
