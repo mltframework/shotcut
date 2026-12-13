@@ -74,13 +74,26 @@ Controller::Controller()
     const QString cachePath
         = QDir(Settings.appDataLocation()).filePath(QStringLiteral("placebo_shader_cache.bin"));
     ::qputenv("MLT_PLACEBO_CACHE_PATH", QFile::encodeName(cachePath));
+#if defined(Q_OS_MAC)
+    // The Vulkan loader needs this to find MoltenVK.
+    if (!::qEnvironmentVariableIsSet("VK_DRIVER_FILES")) {
+        const QString jsonPath = QDir::cleanPath(
+            QCoreApplication::applicationDirPath()
+            + QStringLiteral("/../Resources/vulkan/icd.d/MoltenVK_icd.json"));
+        if (QFile::exists(jsonPath))
+            ::qputenv("VK_DRIVER_FILES", QFile::encodeName(jsonPath));
+    }
+#endif
     m_repo = Mlt::Factory::init();
     m_processingMode = Settings.processingMode();
     if (Settings.isVulkan()) {
         // init_gpu() publishes placebo.vulkan only when this is already vulkan.
         // The player is constructed before readPlayerSettings() would set it, and
         // a D3D11 GPU created first cannot be shared with the decoder.
-#if defined(USE_VULKAN_DECODE)
+        // MoltenVK has no video decode queue. Requesting vulkan here makes the
+        // decoder fall back to software. macOS keeps VideoToolbox and uploads
+        // that picture onto the Vulkan device.
+#if defined(USE_VULKAN_DECODE) && !defined(Q_OS_MAC)
         if (Settings.playerPreviewHardwareDecoder()
             && !qEnvironmentVariableIsSet("MLT_AVFORMAT_HWACCEL"))
             ::qputenv("MLT_AVFORMAT_HWACCEL", "vulkan");

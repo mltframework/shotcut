@@ -22,13 +22,14 @@
 
 #include <QPointer>
 #include <QQuickItem>
-#ifdef SHOTCUT_VULKAN_PREVIEW
+#if defined(SHOTCUT_VULKAN_PREVIEW) || defined(SHOTCUT_METAL_VULKAN_PREVIEW)
 #include <QtQuick/qquickrhiitem.h>
 #endif
 
-// Player and HDR preview both instantiate this. On macOS, and whenever the
-// scene graph is not Vulkan, it is an empty item so the shared QML still parses.
-#ifdef SHOTCUT_VULKAN_PREVIEW
+// Player and HDR preview both instantiate this. Windows and Linux sample an
+// exported Vulkan image. macOS LinearVulkan samples a Metal texture. Without
+// either preview it is an empty item so the shared QML still parses.
+#if defined(SHOTCUT_VULKAN_PREVIEW) || defined(SHOTCUT_METAL_VULKAN_PREVIEW)
 class VulkanVideoItem : public QQuickRhiItem
 #else
 class VulkanVideoItem : public QQuickItem
@@ -55,7 +56,7 @@ signals:
     void frameSizeChanged();
 
 protected:
-#ifdef SHOTCUT_VULKAN_PREVIEW
+#if defined(SHOTCUT_VULKAN_PREVIEW) || defined(SHOTCUT_METAL_VULKAN_PREVIEW)
     QQuickRhiItemRenderer *createRenderer() override;
 #endif
     void itemChange(ItemChange change, const ItemChangeData &value) override;

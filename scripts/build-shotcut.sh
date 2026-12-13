@@ -115,7 +115,7 @@ LLAMACPP_REVISION="b11240"
 ENABLE_RNNOISE=1
 RNNOISE_HEAD=1
 RNNOISE_REVISION=
-# libplacebo is built for FFmpeg and the MLT placebo module on Linux only.
+# libplacebo is built for FFmpeg and the MLT placebo module on Linux and macOS.
 ENABLE_LIBPLACEBO=1
 LIBPLACEBO_HEAD=0
 LIBPLACEBO_REVISION="v7.387.0"
@@ -477,10 +477,8 @@ function set_globals {
   fi
   debug "CREATE_STARTUP_SCRIPT=$CREATE_STARTUP_SCRIPT"
 
-  # Linux-only. MLT's placebo module needs the Vulkan loader linked in
-  # (PL_HAVE_VK_PROC_ADDR); other platforms keep MOD_PLACEBO off.
   BUILD_LIBPLACEBO=0
-  if test "$ENABLE_LIBPLACEBO" = 1 && test "$TARGET_OS" = "Linux" && test "$LIBPLACEBO_HEAD" = 1 -o "$LIBPLACEBO_REVISION" != ""; then
+  if test "$ENABLE_LIBPLACEBO" = 1 && { test "$TARGET_OS" = "Linux" || test "$TARGET_OS" = "Darwin"; } && { test "$LIBPLACEBO_HEAD" = 1 || test -n "$LIBPLACEBO_REVISION"; }; then
     BUILD_LIBPLACEBO=1
   fi
 
@@ -876,7 +874,7 @@ function set_globals {
   if test 1 = "$FFMPEG_SUPPORT_JACK" ; then
     CONFIG[0]="${CONFIG[0]} --enable-libjack"
   fi
-  if test 1 = "$FFMPEG_SUPPORT_VULKAN" && test "$TARGET_OS" != "Darwin" ; then
+  if test 1 = "$FFMPEG_SUPPORT_VULKAN" ; then
     CONFIG[0]="${CONFIG[0]} --enable-vulkan"
   fi
   if test 1 = "$BUILD_LIBPLACEBO" ; then
@@ -888,7 +886,7 @@ function set_globals {
   LDFLAGS_[0]="-L$FINAL_INSTALL_DIR/lib $LDFLAGS"
   if test "$TARGET_OS" = "Darwin"; then
     CFLAGS_[0]="${CFLAGS_[0]} -I/opt/local/include"
-    LDFLAGS_[0]="${LDFLAGS_[0]} -L/opt/local/lib"
+    LDFLAGS_[0]="${LDFLAGS_[0]} -L/opt/local/lib -Wl,-headerpad_max_install_names"
     BUILD[0]="build_ffmpeg_darwin"
     INSTALL[0]="install_ffmpeg_darwin"
   elif test "$TARGET_OS" = "Linux" ; then
@@ -1253,20 +1251,29 @@ function set_globals {
   INSTALL[32]="install_llamacpp"
 
   #####
-  # libplacebo (Linux only; see BUILD_LIBPLACEBO)
-  # Vulkan headers and the Jinja preprocessor come from git submodules.
-  # shaderc or glslang must be installed; libplacebo uses whichever it finds.
-  # vk-proc-addr is required so MLT gets PL_HAVE_VK_PROC_ADDR.
+  # libplacebo
   CONFIG[33]="meson setup builddir --prefix=$FINAL_INSTALL_DIR --libdir=$FINAL_INSTALL_DIR/lib -Ddefault_library=shared -Dvulkan=enabled -Dvk-proc-addr=enabled -Dopengl=disabled -Dd3d11=disabled -Ddemos=false"
   if [ "$DEBUG_BUILD" = "1" ]; then
     CONFIG[33]="${CONFIG[33]} --buildtype=debug"
   else
     CONFIG[33]="${CONFIG[33]} --buildtype=release"
   fi
+  if [ "$TARGET_OS" = "Darwin" ]; then
+    PRECONFIG[33]="write_libplacebo_arm64_cross"
+    CONFIG[33]="meson setup builddir-arm64 --cross-file=arm64-darwin.txt --prefix=$FINAL_INSTALL_DIR --libdir=$FINAL_INSTALL_DIR/lib -Ddefault_library=shared -Dvulkan=enabled -Dvk-proc-addr=enabled -Dopengl=disabled -Dd3d11=disabled -Ddemos=false"
+    if [ "$DEBUG_BUILD" = "1" ]; then
+      CONFIG[33]="${CONFIG[33]} --buildtype=debug"
+    else
+      CONFIG[33]="${CONFIG[33]} --buildtype=release"
+    fi
+    BUILD[33]="build_libplacebo_darwin"
+    INSTALL[33]="install_libplacebo"
+  else
+    BUILD[33]="ninja -C builddir -j $MAKEJ"
+    INSTALL[33]="install_libplacebo"
+  fi
   CFLAGS_[33]=$CFLAGS
   LDFLAGS_[33]=$LDFLAGS
-  BUILD[33]="ninja -C builddir -j $MAKEJ"
-  INSTALL[33]="meson install -C builddir"
 }
 
 function build_ffmpeg_darwin {
@@ -1284,22 +1291,23 @@ function build_ffmpeg_darwin {
 
 function install_ffmpeg_darwin {
   for file in ffmpeg ffplay ffprobe; do
-    cmd lipo -create build-arm64/bin/$file build-x86_64/bin/$file -output "$FINAL_INSTALL_DIR"/bin/$file
-    libs=$(otool -L "$FINAL_INSTALL_DIR"/bin/$file | awk '/^\tbuild-arm64\// || /^\tbuild-x86_64\// {print $1}')
-    for lib in $libs; do
-      basename_lib=$(basename "$lib")
-      cmd install_name_tool -change "$lib" "$FINAL_INSTALL_DIR"/lib/$basename_lib "$FINAL_INSTALL_DIR"/bin/$file
+    cmd lipo -create build-arm64/bin/$file build-x86_64/bin/$file -output "$FINAL_INSTALL_DIR"/bin/$file || die "Unable to lipo $file"
+    libs=$(otool -arch all -L "$FINAL_INSTALL_DIR"/bin/$file | awk '/^\tbuild-arm64\// || /^\tbuild-x86_64\// {print $1}')
+    for dep in $libs; do
+      basename_lib=$(basename "$dep")
+      cmd install_name_tool -change "$dep" "$FINAL_INSTALL_DIR"/lib/$basename_lib "$FINAL_INSTALL_DIR"/bin/$file || die "Unable to rewrite $dep in $file"
     done
   done
   for lib in libavcodec libavdevice libavfilter libavformat libavutil libpostproc libswresample libswscale; do
     file=$(find build-arm64 -type l -name $lib'.*.dylib' -exec basename {} \;)
+    [ -n "$file" ] || continue
     cmd ln -sf $file "$FINAL_INSTALL_DIR"/lib/$lib.dylib
-    cmd lipo -create build-arm64/lib/$file build-x86_64/lib/$file -output "$FINAL_INSTALL_DIR"/lib/$file
-    cmd install_name_tool -id "$FINAL_INSTALL_DIR"/lib/$file "$FINAL_INSTALL_DIR"/lib/$file
-    libs=$(otool -L "$FINAL_INSTALL_DIR"/lib/$file | awk '/^\tbuild-arm64\// || /^\tbuild-x86_64\// {print $1}')
-    for lib in $libs; do
-      basename_lib=$(basename "$lib")
-      cmd install_name_tool -change "$lib" "$FINAL_INSTALL_DIR"/lib/$basename_lib "$FINAL_INSTALL_DIR"/lib/$file
+    cmd lipo -create build-arm64/lib/$file build-x86_64/lib/$file -output "$FINAL_INSTALL_DIR"/lib/$file || die "Unable to lipo $file"
+    cmd install_name_tool -id "$FINAL_INSTALL_DIR"/lib/$file "$FINAL_INSTALL_DIR"/lib/$file || die "Unable to set id of $file"
+    libs=$(otool -arch all -L "$FINAL_INSTALL_DIR"/lib/$file | awk '/^\tbuild-arm64\// || /^\tbuild-x86_64\// {print $1}')
+    for dep in $libs; do
+      basename_lib=$(basename "$dep")
+      cmd install_name_tool -change "$dep" "$FINAL_INSTALL_DIR"/lib/$basename_lib "$FINAL_INSTALL_DIR"/lib/$file || die "Unable to rewrite $dep in $file"
     done
   done
   cmd sed -e "s,=build-arm64,=${FINAL_INSTALL_DIR},g" -i .bak build-arm64/lib/pkgconfig/*.pc
@@ -1335,6 +1343,88 @@ function install_shotcut_linux {
   cmd cp -a "$QTDIR"/qml/{Qt,QtCore,QtMultimedia,QtQml,QtQuick} "$FINAL_INSTALL_DIR"/lib/qml
   cmd install -d "$FINAL_INSTALL_DIR"/lib/qt6/multimedia
   cmd cp -p MinimalMediaBackend/libminimalmediaplugin.so "$FINAL_INSTALL_DIR"/lib/qt6/multimedia
+}
+
+function write_libplacebo_cross {
+  arch=$1
+  family=$2
+  out=$3
+  cat > "$out" <<EOF
+[binaries]
+c = ['clang', '-arch', '${arch}']
+cpp = ['clang++', '-arch', '${arch}']
+objc = ['clang', '-arch', '${arch}']
+ar = 'ar'
+strip = 'strip'
+pkg-config = 'pkg-config'
+
+[host_machine]
+system = 'darwin'
+cpu_family = '${family}'
+cpu = '${arch}'
+endian = 'little'
+EOF
+}
+
+function write_libplacebo_arm64_cross {
+  write_libplacebo_cross arm64 aarch64 arm64-darwin.txt
+}
+
+function build_libplacebo_darwin {
+  cmd ninja -C builddir-arm64 -j $MAKEJ
+  write_libplacebo_cross x86_64 x86_64 x86_64-darwin.txt
+  if [ "$DEBUG_BUILD" = "1" ]; then
+    buildtype=debug
+  else
+    buildtype=release
+  fi
+  cmd meson setup builddir-x86_64 --cross-file=x86_64-darwin.txt --prefix=$FINAL_INSTALL_DIR --libdir=$FINAL_INSTALL_DIR/lib -Ddefault_library=shared -Dvulkan=enabled -Dvk-proc-addr=enabled -Dopengl=disabled -Dd3d11=disabled -Ddemos=false --buildtype=$buildtype
+  cmd ninja -C builddir-x86_64 -j $MAKEJ
+}
+
+# The real library libplacebo.dylib points at. An older libplacebo.*.dylib in the
+# same directory must not be chosen: sort would put the lower soversion first.
+function resolve_libplacebo_dylib {
+  python3 - "$1" <<'PY'
+import os, sys
+root = sys.argv[1]
+links = []
+reals = []
+for dirpath, dirnames, filenames in os.walk(root):
+    for name in filenames:
+        path = os.path.join(dirpath, name)
+        if name == "libplacebo.dylib" and os.path.islink(path):
+            links.append(path)
+        elif (name.startswith("libplacebo.") and name.endswith(".dylib")
+              and os.path.isfile(path) and not os.path.islink(path)):
+            reals.append(path)
+if len(links) == 1:
+    print(os.path.realpath(links[0]))
+elif len(links) > 1:
+    sys.stderr.write("more than one libplacebo.dylib under %s\n" % root)
+    sys.exit(1)
+elif len(reals) == 1:
+    print(reals[0])
+else:
+    sys.stderr.write("unable to locate one libplacebo dylib under %s\n" % root)
+    sys.exit(1)
+PY
+}
+
+function install_libplacebo {
+  if [ "$TARGET_OS" != "Darwin" ]; then
+    cmd meson install -C builddir
+    return
+  fi
+  cmd meson install -C builddir-arm64
+  arm=$(resolve_libplacebo_dylib builddir-arm64) || die "Unable to locate the arm64 libplacebo dylib"
+  x64=$(resolve_libplacebo_dylib builddir-x86_64) || die "Unable to locate the x86_64 libplacebo dylib"
+  installed=$(resolve_libplacebo_dylib "$FINAL_INSTALL_DIR/lib") || die "Unable to locate the installed libplacebo dylib"
+  if [ "$(basename "$arm")" != "$(basename "$x64")" -o "$(basename "$arm")" != "$(basename "$installed")" ]; then
+    die "libplacebo dylib names do not match: $arm $x64 $installed"
+  fi
+  cmd lipo -create "$arm" "$x64" -output "$installed"
+  cmd install_name_tool -id "$FINAL_INSTALL_DIR"/lib/$(basename "$installed") "$installed"
 }
 
 function build_vmaf_darwin {
@@ -1778,6 +1868,8 @@ function configure_compile_install_subproject {
     elif [ "vid.stab" = "$1" ]; then
       replace_rpath vidstab
       cmd sed -e 's/-fopenmp//' -i .bak "$FINAL_INSTALL_DIR/lib/pkgconfig/vidstab.pc"
+    elif [ "libplacebo" = "$1" ]; then
+      replace_rpath placebo
     fi
   fi
 
@@ -2005,6 +2097,43 @@ function fixlibs()
   done
 }
 
+# libplacebo and FFmpeg link libvulkan only. The loader dlopens MoltenVK from
+# the ICD manifest. It joins library_path to that JSON's directory only when the
+# path contains a slash. Keep the dylib in Frameworks and the JSON manifest in
+# Resources/vulkan/icd.d so codesign does not treat icd.d as a nested bundle in
+# Frameworks. The otool walk cannot see either file.
+function bundle_moltenvk {
+  # $1 is Shotcut.app/Contents. The files are not load commands, so the caller
+  # must pass that directory instead of relying on the working directory.
+  contents="$1"
+  icd_src="/opt/local/share/vulkan/icd.d/MoltenVK_icd.json"
+  lib_src="/opt/local/lib/libMoltenVK.dylib"
+  if [ -z "$contents" ]; then
+    die "bundle_moltenvk requires the app Contents directory"
+  fi
+  if [ ! -f "$icd_src" ]; then
+    die "MoltenVK ICD manifest is missing: $icd_src. Install it with: sudo port install MoltenVK +manifest"
+  fi
+  if [ ! -f "$lib_src" ]; then
+    die "libMoltenVK.dylib is missing: $lib_src"
+  fi
+  lib_dest="$contents/Frameworks"
+  icd_dest="$contents/Resources/vulkan/icd.d"
+  cmd rm -rf "$contents/Frameworks/vulkan"
+  cmd mkdir -p "$lib_dest" "$icd_dest" || die "Unable to create MoltenVK destination directories"
+  cmd cp -fp "$lib_src" "$lib_dest/libMoltenVK.dylib" || die "Unable to copy libMoltenVK.dylib"
+  log Writing MoltenVK ICD manifest
+  python3 - "$icd_src" "$icd_dest/MoltenVK_icd.json" <<'PY' || die "Unable to write MoltenVK_icd.json"
+import json, sys
+with open(sys.argv[1]) as source:
+    manifest = json.load(source)
+manifest["ICD"]["library_path"] = "../../../Frameworks/libMoltenVK.dylib"
+with open(sys.argv[2], "w") as out:
+    json.dump(manifest, out, indent=4)
+    out.write("\n")
+PY
+}
+
 function deploy_mac
 {
   trace "Entering deploy_mac @ = $@"
@@ -2014,7 +2143,7 @@ function deploy_mac
   log Changing directory to shotcut
   cmd cd shotcut || die "Unable to change to directory shotcut"
 
-  BUILD_DIR="./Shotcut.app/Contents"
+  BUILD_DIR="$PWD/Shotcut.app/Contents"
 
   # copy Qt translations
   cmd mkdir -p "$BUILD_DIR/Resources/shotcut/translations"
@@ -2150,6 +2279,10 @@ function deploy_mac
   cmd find . -name '*.dylib' -exec sh -c "install_name_tool -delete_rpath \"@loader_path/../../../../lib\" {} 2>/dev/null" \;
   cmd find . -name '*.dylib' -exec sh -c "install_name_tool -delete_rpath \"@loader_path/../../../../../lib\" {} 2>/dev/null" \;
   cmd find . -name '*.dylib' -exec sh -c "install_name_tool -add_rpath    \"@executable_path/../Frameworks\" {} 2>/dev/null" \;
+
+  if test "$BUILD_LIBPLACEBO" = 1 || test "$FFMPEG_SUPPORT_VULKAN" = 1; then
+    bundle_moltenvk "$BUILD_DIR"
+  fi
 
   popd
 

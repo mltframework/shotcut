@@ -17,20 +17,26 @@
 
 #include "vulkanvideoitem.h"
 
+#include "metalpreview.h"
+#include "metalpreviewrenderer.h"
 #include "vulkanpreviewrenderer.h"
 
 #include <QQuickWindow>
 
 VulkanVideoItem::VulkanVideoItem(QQuickItem *parent)
-#ifdef SHOTCUT_VULKAN_PREVIEW
+#if defined(SHOTCUT_VULKAN_PREVIEW) || defined(SHOTCUT_METAL_VULKAN_PREVIEW)
     : QQuickRhiItem(parent)
 #else
     : QQuickItem(parent)
 #endif
 {
     VulkanPreview::registerItem(this);
-#ifdef SHOTCUT_VULKAN_PREVIEW
+#ifdef SHOTCUT_METAL_VULKAN_PREVIEW
+    MetalPreview::registerItem(this);
+#endif
+#if defined(SHOTCUT_VULKAN_PREVIEW) || defined(SHOTCUT_METAL_VULKAN_PREVIEW)
     setAlphaBlending(false);
+    setColorBufferFormat(TextureFormat::RGBA8);
 #endif
 }
 
@@ -38,6 +44,10 @@ VulkanVideoItem::~VulkanVideoItem()
 {
     VulkanPreview::setAttached(m_hdr, false);
     VulkanPreview::unregisterItem(this);
+#ifdef SHOTCUT_METAL_VULKAN_PREVIEW
+    MetalPreview::setAttached(m_hdr, false);
+    MetalPreview::unregisterItem(this);
+#endif
 }
 
 void VulkanVideoItem::setHdr(bool hdr)
@@ -45,7 +55,7 @@ void VulkanVideoItem::setHdr(bool hdr)
     if (m_hdr == hdr)
         return;
     m_hdr = hdr;
-#ifdef SHOTCUT_VULKAN_PREVIEW
+#if defined(SHOTCUT_VULKAN_PREVIEW) || defined(SHOTCUT_METAL_VULKAN_PREVIEW)
     setColorBufferFormat(hdr ? TextureFormat::RGBA16F : TextureFormat::RGBA8);
 #endif
     updateAttached();
@@ -69,18 +79,28 @@ void VulkanVideoItem::refreshAttached()
 void VulkanVideoItem::updateAttached()
 {
     const bool attached = isVisible() && VulkanPreview::hostVisible(window());
-    // Only the render thread clears attached, and only after it has recorded
-    // the generation whose done semaphore it already queued. Clearing it here
-    // makes MLT wait a ready semaphore this window already consumed.
+#ifdef SHOTCUT_METAL_VULKAN_PREVIEW
+    MetalPreview::setAttached(m_hdr, attached);
+    if (attached)
+        update();
+#endif
+        // Only the render thread clears attached, and only after it has recorded
+        // the generation whose done semaphore it already queued. Clearing it here
+        // makes MLT wait a ready semaphore this window already consumed.
+#ifdef SHOTCUT_VULKAN_PREVIEW
     if (attached)
         VulkanPreview::setAttached(m_hdr, true);
     else
         update();
+#else
+    if (!attached)
+        update();
+#endif
 }
 
 void VulkanVideoItem::itemChange(ItemChange change, const ItemChangeData &value)
 {
-#ifdef SHOTCUT_VULKAN_PREVIEW
+#if defined(SHOTCUT_VULKAN_PREVIEW) || defined(SHOTCUT_METAL_VULKAN_PREVIEW)
     QQuickRhiItem::itemChange(change, value);
 #else
     QQuickItem::itemChange(change, value);
@@ -101,9 +121,13 @@ void VulkanVideoItem::itemChange(ItemChange change, const ItemChangeData &value)
         updateAttached();
 }
 
-#ifdef SHOTCUT_VULKAN_PREVIEW
+#if defined(SHOTCUT_VULKAN_PREVIEW) || defined(SHOTCUT_METAL_VULKAN_PREVIEW)
 QQuickRhiItemRenderer *VulkanVideoItem::createRenderer()
 {
+#ifdef SHOTCUT_VULKAN_PREVIEW
     return createVulkanPreviewRenderer();
+#else
+    return createMetalPreviewRenderer();
+#endif
 }
 #endif

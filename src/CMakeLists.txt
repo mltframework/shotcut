@@ -449,6 +449,14 @@ if(APPLE)
   find_library(FOUNDATION Foundation)
   find_library(COCOA Cocoa)
   target_link_libraries(shotcut PRIVATE ${FOUNDATION} ${COCOA})
+  if(SHOTCUT_MLT_VULKAN_METAL)
+    target_compile_definitions(shotcut PRIVATE SHOTCUT_METAL_VULKAN_PREVIEW)
+    target_sources(shotcut PRIVATE
+      metalpreview.mm metalpreview.h
+      metalpreviewrenderer.mm metalpreviewrenderer.h)
+    target_link_libraries(shotcut PRIVATE
+      "-framework CoreVideo" "-framework Metal" "-framework CoreFoundation")
+  endif()
   set(APP_ICON ${CMAKE_SOURCE_DIR}/packaging/macos/shotcut.icns)
   target_sources(shotcut PRIVATE ${APP_ICON})
   set_source_files_properties(${APP_ICON} PROPERTIES MACOSX_PACKAGE_LOCATION "Resources")

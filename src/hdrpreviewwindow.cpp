@@ -19,6 +19,7 @@
 
 #include "actions.h"
 #include "mainwindow.h"
+#include "metalpreview.h"
 #include "mltcontroller.h"
 #include "player.h"
 #include "qmltypes/qmlutilities.h"
@@ -102,6 +103,7 @@ HdrPreviewWindow::HdrPreviewWindow(QWindow *parent)
     m_contentPeakNits = Settings.playerHdrContentPeakNits();
     m_toneMapping = Settings.playerHdrToneMapping();
     VulkanPreview::syncHdrSettings();
+    MetalPreview::syncSettings();
     VulkanPreview::prepare(this);
 
     QDir qmlDir = QmlUtilities::qmlDir();
@@ -501,7 +503,7 @@ void HdrPreviewWindow::keyReleaseEvent(QKeyEvent *event)
 
 bool HdrPreviewWindow::vulkanPreview() const
 {
-    return VulkanPreview::active();
+    return VulkanPreview::active() || MetalPreview::active();
 }
 
 void HdrPreviewWindow::noteDisplayedFrame(const SharedFrame &frame)
@@ -552,6 +554,7 @@ void HdrPreviewWindow::setDisplayPeakNits(int nits)
         m_displayPeakNits = nits;
         Settings.setPlayerHdrDisplayPeakNits(nits);
         VulkanPreview::syncHdrSettings();
+        MetalPreview::syncSettings();
         emit displayPeakNitsChanged();
         updateHdrGain();
         if (m_hdrTransfer != HdrTransfer::SDR)
@@ -566,6 +569,7 @@ void HdrPreviewWindow::setContentPeakNits(int nits)
         m_contentPeakNits = nits;
         Settings.setPlayerHdrContentPeakNits(nits);
         VulkanPreview::syncHdrSettings();
+        MetalPreview::syncSettings();
         emit contentPeakNitsChanged();
         updateHdrGain();
         if (m_hdrTransfer != HdrTransfer::SDR)
@@ -580,6 +584,7 @@ void HdrPreviewWindow::setToneMapping(bool enabled)
         m_toneMapping = enabled;
         Settings.setPlayerHdrToneMapping(enabled);
         VulkanPreview::syncHdrSettings();
+        MetalPreview::syncSettings();
         emit toneMappingChanged();
         updateHdrGain();
         if (m_hdrTransfer != HdrTransfer::SDR)
@@ -706,6 +711,7 @@ void HdrPreviewWindow::updateHdrGain()
         if (actual != m_publishedActualNits) {
             m_publishedActualNits = actual;
             VulkanPreview::setActualDisplayNits(actual);
+            MetalPreview::setActualDisplayNits(actual);
             if (m_displayPeakNits <= 0)
                 MLT.refreshConsumer();
         }

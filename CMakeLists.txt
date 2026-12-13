@@ -86,11 +86,30 @@ int main()
     return desc.size > 0 && format != mlt_image_none ? 0 : 1;
 }
 " SHOTCUT_MLT_VULKAN_EXPORT)
+if(APPLE)
+  unset(SHOTCUT_MLT_VULKAN_METAL CACHE)
+  check_cxx_source_compiles("
+#include <framework/mlt_vulkan_metal.h>
+int main()
+{
+    mlt_vulkan_display_api display{};
+    mlt_vulkan_metal_api metal{};
+    return display.size == 0 && metal.size == 0 ? 0 : 1;
+}
+" SHOTCUT_MLT_VULKAN_METAL)
+endif()
 unset(CMAKE_REQUIRED_INCLUDES)
 if(SHOTCUT_MLT_VULKAN_EXPORT)
   message(STATUS "MLT provides the Vulkan frame export API")
 else()
   message(STATUS "MLT has no Vulkan frame export API; the Vulkan preview is disabled")
+endif()
+if(APPLE)
+  if(SHOTCUT_MLT_VULKAN_METAL)
+    message(STATUS "MLT provides the Metal Vulkan preview API")
+  else()
+    message(STATUS "MLT has no Metal Vulkan preview API; the Metal Vulkan preview is disabled")
+  endif()
 endif()
 pkg_check_modules(FFTW IMPORTED_TARGET fftw3)
 if(NOT FFTW_FOUND)
