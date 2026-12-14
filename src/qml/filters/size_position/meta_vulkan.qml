@@ -4,13 +4,13 @@ import org.shotcut.qml
 Metadata {
     type: Metadata.Filter
     objectName: 'vulkanSizePosition'
-    name: qsTr('Size & Position')
-    keywords: qsTr('transform zoom distort fill move', 'search keywords for the Size and Position filter') + ' size position #gpu #10bit'
+    name: qsTr('Size, Position & Rotate')
+    keywords: qsTr('transform zoom rotation distort fill move', 'search keywords for the Size, Position & Rotate video filter') + ' size position rotate #gpu #10bit'
     mlt_service: 'placebo.rect'
     needsGPU: true
     isVulkan: true
-    qml: 'ui_movit.qml'
-    vui: 'vui_movit.qml'
+    qml: 'ui_vulkan.qml'
+    vui: 'vui_vulkan.qml'
     icon: 'icon.webp'
     allowMultiple: false
     isFavorite: true
@@ -20,12 +20,19 @@ Metadata {
         allowTrim: false
         allowAnimateIn: true
         allowAnimateOut: true
-        simpleProperties: ['rect']
+        simpleProperties: ['rect', 'rotate']
         parameters: [
             Parameter {
                 name: qsTr('Size & Position')
                 property: 'rect'
                 isRectangle: true
+            },
+            Parameter {
+                name: qsTr('Rotation')
+                property: 'rotate'
+                isCurve: true
+                minimum: -360
+                maximum: 360
             }
         ]
     }

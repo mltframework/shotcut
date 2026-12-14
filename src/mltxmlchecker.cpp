@@ -918,6 +918,49 @@ void MltXmlChecker::replaceWithVulkan(QString &mlt_service, QVector<MltProperty>
     } else if (mlt_service == "movit.rect") {
         new_mlt_service = "placebo.rect";
         newFilterName = "vulkanSizePosition";
+    } else if (mlt_service == "affine") {
+        bool isAffineSizePosition = false;
+        bool canConvert = true;
+        for (const auto &p : properties) {
+            if (p.first == kShotcutFilterProperty) {
+                isAffineSizePosition = (p.second == "affineSizePosition");
+            } else if (p.first == "background") {
+                if (!p.second.isEmpty() && p.second != "color:#00000000"
+                    && p.second != "colour:#00000000" && p.second != "color:0"
+                    && p.second != "colour:0" && p.second != "color:0x00000000"
+                    && p.second != "colour:0x00000000")
+                    canConvert = false;
+            } else if (p.first == "transition.geometry" || p.first == "transition.fix_rotate_y"
+                       || p.first == "transition.fix_rotate_z" || p.first == "transition.rotate_x"
+                       || p.first == "transition.rotate_y" || p.first == "transition.rotate_z"
+                       || p.first == "transition.fix_shear_x" || p.first == "transition.fix_shear_y"
+                       || p.first == "transition.fix_shear_z" || p.first == "transition.scale_x"
+                       || p.first == "transition.scale_y") {
+                canConvert = false;
+            }
+        }
+        if (isAffineSizePosition && canConvert) {
+            new_mlt_service = "placebo.rect";
+            newFilterName = "vulkanSizePosition";
+            properties.removeIf([](const auto &prop) {
+                return prop.first == "background" || prop.first == "transition.threads"
+                       || prop.first == "transition.b_alpha";
+            });
+            for (auto &p : properties) {
+                if (p.first == "transition.fill")
+                    p.first = "fill";
+                else if (p.first == "transition.distort")
+                    p.first = "distort";
+                else if (p.first == "transition.rect")
+                    p.first = "rect";
+                else if (p.first == "transition.valign")
+                    p.first = "valign";
+                else if (p.first == "transition.halign")
+                    p.first = "halign";
+                else if (p.first == "transition.fix_rotate_x")
+                    p.first = "rotate";
+            }
+        }
     } else if (mlt_service == "movit.saturation") {
         new_mlt_service = "placebo.movit.saturation";
         prefixProperties(properties, {QStringLiteral("saturation")}, QStringLiteral("param."));
@@ -1539,6 +1582,8 @@ void MltXmlChecker::replaceMovitWithCpu(QString &mlt_service, QVector<MltPropert
             if (p.first == "fill" || p.first == "distort" || p.first == "rect"
                 || p.first == "valign" || p.first == "halign")
                 p.first.prepend("transition.");
+            else if (p.first == "rotate")
+                p.first = "transition.fix_rotate_x";
         }
     } else if (mlt_service == "movit.saturation") {
         new_mlt_service = "frei0r.saturat0r";
