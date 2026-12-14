@@ -23,5 +23,7 @@ SizePositionUI {
     valignProperty: 'valign'
     halignProperty: 'halign'
     rotationProperty: 'rotate'
+    shutterAngleProperty: 'shutter_angle'
+    samplesProperty: 'samples'
     trackingProperty: 'rect'
 }

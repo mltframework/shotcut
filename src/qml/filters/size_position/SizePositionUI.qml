@@ -30,6 +30,8 @@ Item {
     property string halignProperty
     property string backgroundProperty
     property string rotationProperty
+    property string shutterAngleProperty
+    property string samplesProperty
     property string trackingProperty
     property rect filterRect
     property string startValue: '_shotcut:startValue'
@@ -125,6 +127,26 @@ Item {
         }
     }
 
+    function updateShutterAngle(position) {
+        if (blockUpdate)
+            return;
+        var value = shutterAngleSlider.value;
+        if (samplesProperty && value > 0 && samplesSlider.value < 2) {
+            blockUpdate = true;
+            samplesSlider.value = 16;
+            blockUpdate = false;
+            filter.set(samplesProperty, 16);
+        }
+        if (shutterAngleKeyframesButton.checked) {
+            filter.set(shutterAngleProperty, value, position);
+        } else {
+            filter.blockSignals = true;
+            filter.resetProperty(shutterAngleProperty);
+            filter.blockSignals = false;
+            filter.set(shutterAngleProperty, value);
+        }
+    }
+
     function setControls() {
         if (filter.get(distortProperty) === '1')
             distortRadioButton.checked = true;
@@ -152,6 +174,12 @@ Item {
                 bgColor.value = s.substring(6);
             else if (s.substring(0, 7) === 'colour:')
                 bgColor.value = s.substring(7);
+        }
+        if (samplesProperty) {
+            var prevBlock = blockUpdate;
+            blockUpdate = true;
+            samplesSlider.value = filter.getDouble(samplesProperty);
+            blockUpdate = prevBlock;
         }
     }
 
@@ -187,6 +215,15 @@ Item {
             rotationSlider.value = filter.getDouble(rotationProperty, position);
             rotationSlider.enabled = enabled;
             rotationKeyframesButton.checked = filter.keyframeCount(rotationProperty) > 0 && filter.animateIn <= 0 && filter.animateOut <= 0;
+        }
+        if (shutterAngleProperty) {
+            blockUpdate = true;
+            shutterAngleSlider.value = filter.getDouble(shutterAngleProperty, position);
+            shutterAngleKeyframesButton.checked = filter.keyframeCount(shutterAngleProperty) > 0 && filter.animateIn <= 0 && filter.animateOut <= 0;
+        }
+        if (samplesProperty) {
+            blockUpdate = true;
+            samplesSlider.value = filter.getDouble(samplesProperty);
         }
         blockUpdate = false;
         rectX.enabled = enabled;
@@ -307,10 +344,14 @@ Item {
     }
 
     width: 425
-    height: 300
+    height: Math.max(300, grid.implicitHeight + 16)
     Component.onCompleted: {
         if (rotationProperty)
             preset.parameters.push(rotationProperty);
+        if (shutterAngleProperty)
+            preset.parameters.push(shutterAngleProperty);
+        if (samplesProperty)
+            preset.parameters.push(samplesProperty);
         filter.blockSignals = true;
         filter.set(middleValue, Qt.rect(0, 0, profile.width, profile.height));
         filter.set(startValue, Qt.rect(0, 0, profile.width, profile.height));
@@ -329,6 +370,12 @@ Item {
         if (filter.isNew) {
             if (rotationProperty) {
                 filter.set(rotationProperty, 0);
+            }
+            if (shutterAngleProperty) {
+                filter.set(shutterAngleProperty, 0);
+            }
+            if (samplesProperty) {
+                filter.set(samplesProperty, 16);
             }
             filter.set(fillProperty, 0);
             filter.set(distortProperty, 0);
@@ -479,6 +526,8 @@ Item {
     }
 
     GridLayout {
+        id: grid
+
         columns: 6
         anchors.fill: parent
         anchors.margins: 8
@@ -496,6 +545,8 @@ Item {
             onBeforePresetLoaded: {
                 filter.resetProperty(rectProperty);
                 filter.resetProperty(rotationProperty);
+                if (shutterAngleProperty)
+                    filter.resetProperty(shutterAngleProperty);
             }
             onPresetSelected: {
                 filter.removeRectPercents(rectProperty);
@@ -970,6 +1021,82 @@ Item {
         }
 
         Label {
+            id: motionBlurLabel
+            text: qsTr('Motion blur')
+            Layout.alignment: Qt.AlignRight
+            visible: !!shutterAngleProperty
+        }
+
+        Shotcut.SliderSpinner {
+            id: shutterAngleSlider
+
+            Layout.columnSpan: 3
+            visible: !!shutterAngleProperty
+            minimumValue: 0
+            maximumValue: 360
+            decimals: 1
+            suffix: qsTr(' °', 'degrees')
+            onValueChanged: {
+                if (blockUpdate)
+                    return;
+                filter.startUndoParameterCommand(motionBlurLabel.text);
+                updateShutterAngle(getPosition());
+                filter.endUndoCommand();
+            }
+        }
+
+        Shotcut.UndoButton {
+            visible: !!shutterAngleProperty
+            onClicked: shutterAngleSlider.value = 0
+        }
+
+        Shotcut.KeyframesButton {
+            id: shutterAngleKeyframesButton
+
+            visible: !!shutterAngleProperty
+            onToggled: {
+                filter.startUndoParameterCommand(motionBlurLabel.text);
+                toggleKeyframes(checked, shutterAngleProperty, shutterAngleSlider.value);
+                setControls();
+                filter.endUndoCommand();
+            }
+        }
+
+        Label {
+            id: samplesLabel
+            text: qsTr('Blur samples')
+            Layout.alignment: Qt.AlignRight
+            visible: !!samplesProperty
+        }
+
+        Shotcut.SliderSpinner {
+            id: samplesSlider
+
+            Layout.columnSpan: 3
+            visible: !!samplesProperty
+            minimumValue: 0
+            maximumValue: 64
+            decimals: 0
+            onValueChanged: {
+                if (blockUpdate)
+                    return;
+                filter.startUndoParameterCommand(samplesLabel.text);
+                filter.set(samplesProperty, Math.round(value));
+                filter.endUndoCommand();
+            }
+        }
+
+        Shotcut.UndoButton {
+            visible: !!samplesProperty
+            onClicked: samplesSlider.value = 16
+        }
+
+        Item {
+            width: 1
+            visible: !!samplesProperty
+        }
+
+        Label {
             id: backgroundColorLabel
             text: qsTr('Background color')
             Layout.alignment: Qt.AlignRight
@@ -1078,7 +1205,8 @@ Item {
 
     Connections {
         function onKeyframeAdded() {
-            if (parameter == rotationProperty) {
+            if (parameter == rotationProperty
+                    || (shutterAngleProperty && parameter == shutterAngleProperty)) {
                 var n = filter.getDouble(parameter, position);
                 filter.set(parameter, n, position);
             }
