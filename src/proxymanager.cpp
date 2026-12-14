@@ -39,7 +39,6 @@
 
 #include <utime.h>
 
-static constexpr char kProxySubfolder[] = "proxies";
 static constexpr char kProxyVideoExtension[] = ".mp4";
 static constexpr char kGoProProxyVideoExtension[] = ".LRV";
 static constexpr char kDJIProxyVideoExtension[] = ".LRF";
@@ -586,22 +585,10 @@ void ProxyManager::generateIfNotExistsAll(Mlt::Producer &producer)
 
 bool ProxyManager::removePending()
 {
-    bool foundAny = false;
-    QDir dir(MLT.projectFolder());
-    if (!MLT.projectFolder().isEmpty() && dir.exists()) {
-        dir.cd(kProxySubfolder);
-    } else {
-        dir = QDir(Settings.proxyFolder());
-    }
-    if (dir.exists()) {
-        dir.setNameFilters(QStringList() << "*.pending.*");
-        dir.setFilter(QDir::Files | QDir::NoDotAndDotDot | QDir::Writable);
-        for (const auto &s : dir.entryList()) {
-            LOG_INFO() << "removing" << dir.filePath(s);
-            foundAny |= QFile::remove(dir.filePath(s));
-        }
-    }
-    //TODO if any pending remove, let user know and offer to regenerate?
+    QStringList files;
+    const bool foundAny = removePending(MLT.projectFolder(), Settings.proxyFolder(), &files);
+    for (const auto &path : files)
+        LOG_INFO() << "removed" << path;
     return foundAny;
 }
 
