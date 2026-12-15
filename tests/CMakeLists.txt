@@ -131,3 +131,10 @@ add_executable(test_util
 target_include_directories(test_util PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_util PRIVATE Qt6::Core Qt6::Widgets Qt6::Test PkgConfig::mlt++)
 add_test(NAME util COMMAND test_util)
+
+add_executable(test_proxymanager
+  test_proxymanager.cpp
+)
+target_include_directories(test_proxymanager PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_proxymanager PRIVATE Qt6::Core Qt6::Test)
+add_test(NAME proxymanager COMMAND test_proxymanager)

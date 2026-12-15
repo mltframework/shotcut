@@ -19,8 +19,10 @@
 #define PROXYMANAGER_H
 
 #include <QDir>
+#include <QFile>
 #include <QPoint>
 #include <QString>
+#include <QStringList>
 
 namespace Mlt {
 class Producer;
@@ -33,6 +35,8 @@ private:
     ProxyManager(){};
 
 public:
+    static constexpr const char *kProxySubfolder = "proxies";
+
     enum ScanMode { Automatic, Progressive, InterlacedTopFieldFirst, InterlacedBottomFieldFirst };
 
     static QDir dir();
@@ -55,6 +59,36 @@ public:
     static int resolution();
     static void generateIfNotExistsAll(Mlt::Producer &producer);
     static bool removePending();
+    static bool removePending(const QString &projectFolder,
+                              const QString &proxyFolder,
+                              QStringList *removedFiles = nullptr)
+    {
+        bool foundAny = false;
+        QDir dir(projectFolder);
+        if (!projectFolder.isEmpty() && dir.exists()) {
+            // If there is no proxies subfolder, do not fall back to the project folder itself
+            if (!dir.cd(QLatin1String(kProxySubfolder)))
+                return false;
+        } else if (!proxyFolder.isEmpty()) {
+            dir = QDir(proxyFolder);
+        } else {
+            return false;
+        }
+        if (dir.exists()) {
+            dir.setNameFilters(QStringList() << QStringLiteral("*.pending.*"));
+            dir.setFilter(QDir::Files | QDir::NoDotAndDotDot | QDir::Writable);
+            for (const auto &s : dir.entryList()) {
+                const auto path = dir.filePath(s);
+                if (QFile::remove(path)) {
+                    if (removedFiles)
+                        removedFiles->append(path);
+                    foundAny = true;
+                }
+            }
+        }
+        // TODO if any pending remove, let user know and offer to regenerate?
+        return foundAny;
+    }
     static QString GoProProxyFilePath(const QString &resource);
     static QString DJIProxyFilePath(const QString &resource);
     // <project>/proxies/<fileName> if it exists, else the configured proxy folder. Empty if neither.
