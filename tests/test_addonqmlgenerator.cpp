@@ -77,15 +77,58 @@ private:
     }
 
 private slots:
-    void pointWidgetHasNoRectangleVui()
+    void pointWidgetHasPointsVuiAndKeyframes()
     {
         AddOnFilterDescriptor descriptor;
         descriptor.service = QStringLiteral("test.point");
         descriptor.title = QStringLiteral("Point");
-        descriptor.parameters << parameter(QStringLiteral("pos"),
+        AddOnParameterDescriptor pos = parameter(QStringLiteral("pos"),
+                                                 QStringLiteral("rect"),
+                                                 true,
+                                                 QStringLiteral("point"));
+        pos.defaultValue = QStringLiteral("0.5 0.5");
+        pos.normalizedCoordinates = true;
+        pos.normalizedDefault = true;
+        descriptor.parameters << pos;
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QString ui;
+        QString vui;
+        QString meta;
+        QVERIFY(generate(descriptor, dir, &ui, &vui, &meta));
+        QVERIFY(QFileInfo::exists(dir.filePath(QStringLiteral("vui.qml"))));
+        QVERIFY(vui.contains(QStringLiteral("Shotcut.PointsVui")));
+        QVERIFY(vui.contains(QStringLiteral("property: 'pos'")));
+        QVERIFY(vui.contains(QStringLiteral("label: '1'")));
+        QVERIFY(vui.contains(QStringLiteral("keyframes: true")));
+        QVERIFY(vui.contains(QStringLiteral("normalized: true")));
+        QVERIFY(vui.contains(QStringLiteral("normalizedDefault: true")));
+        QVERIFY(vui.contains(QStringLiteral("defaultX: 0.5")));
+        QVERIFY(vui.contains(QStringLiteral("defaultY: 0.5")));
+        QVERIFY(ui.contains(QStringLiteral("Shotcut.Number2D")));
+        QVERIFY(ui.contains(QStringLiteral("Shotcut.KeyframesButton")));
+        QVERIFY(ui.contains(QStringLiteral("id: param_0_keyframes")));
+        QVERIFY(ui.contains(QStringLiteral("pointProperties: ['pos']")));
+        QVERIFY(ui.contains(QStringLiteral("pointKeyframes: {'pos': true}")));
+        QVERIFY(ui.contains(QStringLiteral("text: '1'")));
+        QVERIFY(ui.contains(QStringLiteral("root.setPointFilter(propertyName, valueX, valueY,")));
+        QVERIFY(ui.contains(QStringLiteral("root.rewritePointKeyframes()")));
+        QVERIFY(ui.contains(QStringLiteral("_shotcut:pointStart:")));
+        QVERIFY(meta.contains(QStringLiteral("vui: 'vui.qml'")));
+        QVERIFY(meta.contains(QStringLiteral("isRectangle: true")));
+        QVERIFY(meta.contains(QStringLiteral("simpleProperties: ['pos']")));
+    }
+
+    void sizeWidgetHasNoVui()
+    {
+        AddOnFilterDescriptor descriptor;
+        descriptor.service = QStringLiteral("test.size");
+        descriptor.title = QStringLiteral("Size");
+        descriptor.parameters << parameter(QStringLiteral("size"),
                                            QStringLiteral("rect"),
                                            true,
-                                           QStringLiteral("point"));
+                                           QStringLiteral("size"));
 
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
@@ -96,7 +139,136 @@ private slots:
         QVERIFY(ui.contains(QStringLiteral("Shotcut.Number2D")));
         QVERIFY(!meta.contains(QStringLiteral("vui:")));
         QVERIFY(!meta.contains(QStringLiteral("isRectangle")));
-        QVERIFY(ui.contains(QStringLiteral("keyframableParameters: []")));
+        QVERIFY(ui.contains(QStringLiteral("pointProperties: []")));
+    }
+
+    void multiplePointsCappedAtFour()
+    {
+        AddOnFilterDescriptor descriptor;
+        descriptor.service = QStringLiteral("test.corners");
+        descriptor.title = QStringLiteral("Corners");
+        for (int i = 1; i <= 5; ++i) {
+            descriptor.parameters << parameter(QStringLiteral("p%1").arg(i),
+                                               QStringLiteral("rect"),
+                                               true,
+                                               QStringLiteral("point"));
+        }
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QString ui;
+        QString vui;
+        QString meta;
+        QVERIFY(generate(descriptor, dir, &ui, &vui, &meta));
+        QVERIFY(vui.contains(QStringLiteral("Shotcut.PointsVui")));
+        QVERIFY(vui.contains(QStringLiteral("property: 'p1'")));
+        QVERIFY(vui.contains(QStringLiteral("property: 'p4'")));
+        QVERIFY(!vui.contains(QStringLiteral("property: 'p5'")));
+        QVERIFY(vui.contains(QStringLiteral("label: '1'")));
+        QVERIFY(vui.contains(QStringLiteral("label: '2'")));
+        QVERIFY(vui.contains(QStringLiteral("label: '3'")));
+        QVERIFY(vui.contains(QStringLiteral("label: '4'")));
+        QVERIFY(!vui.contains(QStringLiteral("label: '5'")));
+        QVERIFY(ui.contains(QStringLiteral("text: '1'")));
+        QVERIFY(ui.contains(QStringLiteral("text: '4'")));
+        QVERIFY(!ui.contains(QStringLiteral("text: '5'")));
+        QVERIFY(ui.contains(QStringLiteral("pointProperties: ['p1', 'p2', 'p3', 'p4', 'p5']")));
+        QCOMPARE(ui.count(QStringLiteral("Shotcut.Number2D")), 5);
+        QCOMPARE(ui.count(QStringLiteral("Shotcut.KeyframesButton")), 5);
+        QCOMPARE(meta.count(QStringLiteral("isRectangle: true")), 5);
+    }
+
+    void rectangleAndPointCoexistInVui()
+    {
+        AddOnFilterDescriptor descriptor;
+        descriptor.service = QStringLiteral("qtblend");
+        descriptor.title = QStringLiteral("Composite and transform");
+        descriptor.parameters << parameter(QStringLiteral("rect"), QStringLiteral("rect"), true);
+        descriptor.parameters << parameter(QStringLiteral("rotation"),
+                                           QStringLiteral("float"),
+                                           true);
+        AddOnParameterDescriptor anchor = parameter(QStringLiteral("rotate_anchor"),
+                                                    QStringLiteral("rect"),
+                                                    true,
+                                                    QStringLiteral("point"));
+        anchor.defaultValue = QStringLiteral("0.5 0.5");
+        anchor.normalizedCoordinates = true;
+        anchor.normalizedDefault = true;
+        descriptor.parameters << anchor;
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QString ui;
+        QString vui;
+        QString meta;
+        QVERIFY(generate(descriptor, dir, &ui, &vui, &meta));
+        QVERIFY(vui.contains(QStringLiteral("Shotcut.RectangleVui")));
+        QVERIFY(vui.contains(QStringLiteral("rectProperty: 'rect'")));
+        QVERIFY(vui.contains(QStringLiteral("rotationProperty: 'rotation'")));
+        QVERIFY(vui.contains(QStringLiteral("points: [")));
+        QVERIFY(vui.contains(QStringLiteral("property: 'rotate_anchor'")));
+        QVERIFY(vui.contains(QStringLiteral("label: '1'")));
+        QVERIFY(vui.contains(QStringLiteral("normalized: true")));
+        QVERIFY(vui.contains(QStringLiteral("defaultX: 0.5")));
+        QVERIFY(ui.contains(QStringLiteral("id: rectangleX")));
+        QVERIFY(ui.contains(QStringLiteral("Shotcut.Number2D")));
+        QVERIFY(ui.contains(QStringLiteral("text: '1'")));
+        QVERIFY(ui.contains(QStringLiteral("id: param_2_keyframes")));
+        QVERIFY(meta.contains(QStringLiteral("vui: 'vui.qml'")));
+        QCOMPARE(meta.count(QStringLiteral("isRectangle: true")), 2);
+        QVERIFY(meta.contains(
+            QStringLiteral("simpleProperties: ['rect', 'rotation', 'rotate_anchor']")));
+    }
+
+    void staticPointSkipsKeyframes()
+    {
+        AddOnFilterDescriptor descriptor;
+        descriptor.service = QStringLiteral("test.staticpoint");
+        descriptor.title = QStringLiteral("Static Point");
+        descriptor.parameters << parameter(QStringLiteral("center"),
+                                           QStringLiteral("rect"),
+                                           false,
+                                           QStringLiteral("point"));
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QString ui;
+        QString vui;
+        QString meta;
+        QVERIFY(generate(descriptor, dir, &ui, &vui, &meta));
+        QVERIFY(vui.contains(QStringLiteral("Shotcut.PointsVui")));
+        QVERIFY(vui.contains(QStringLiteral("keyframes: false")));
+        QVERIFY(!ui.contains(QStringLiteral("Shotcut.KeyframesButton")));
+        const int completed = ui.indexOf(QStringLiteral("Component.onCompleted"));
+        QVERIFY(completed >= 0);
+        QCOMPARE(ui.indexOf(QStringLiteral("_shotcut:pointStart:"), completed), -1);
+        QVERIFY(meta.contains(QStringLiteral("vui: 'vui.qml'")));
+        QVERIFY(!meta.contains(QStringLiteral("keyframes")));
+    }
+
+    void percentDefaultAndHideLabelPoint()
+    {
+        AddOnFilterDescriptor descriptor;
+        descriptor.service = QStringLiteral("test.pctpoint");
+        descriptor.title = QStringLiteral("Percent Point");
+        AddOnParameterDescriptor pt = parameter(QStringLiteral("origin"),
+                                                QStringLiteral("rect"),
+                                                false,
+                                                QStringLiteral("point"));
+        pt.defaultValue = QStringLiteral("50%/25%");
+        pt.hideLabel = true;
+        descriptor.parameters << pt;
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QString ui;
+        QString vui;
+        QVERIFY(generate(descriptor, dir, &ui, &vui, nullptr));
+        QVERIFY(vui.contains(QStringLiteral("defaultIsPercent: true")));
+        QVERIFY(vui.contains(QStringLiteral("defaultX: 0.5")));
+        QVERIFY(vui.contains(QStringLiteral("defaultY: 0.25")));
+        QVERIFY(ui.contains(QStringLiteral("text: '1'")));
+        QVERIFY(ui.contains(QStringLiteral("Layout.columnSpan: 1")));
     }
 
     void bareRectIsRectangleVuiAndKeyframable()
@@ -218,6 +390,8 @@ private slots:
         QVERIFY(ui.contains(QStringLiteral("shotcut:rectPixels")));
         QVERIFY(ui.contains(QStringLiteral("function rectangleComponentPixels")));
         QVERIFY(ui.contains(QStringLiteral("function defaultRectanglePixels")));
+        QVERIFY(
+            ui.contains(QStringLiteral("return Qt.rect(0, 0, profile.width, profile.height);")));
         QVERIFY(ui.contains(QStringLiteral("function rewriteRectangleKeyframes")));
         QVERIFY(ui.contains(QStringLiteral("text.charAt(text.length - 1) === '%'")));
         QVERIFY(ui.contains(QStringLiteral("text.match(/^([^:]*):([^x]*)x(.*)$/)")));
@@ -349,6 +523,10 @@ private slots:
         descriptor.parameters << parameter(QStringLiteral("rotation"),
                                            QStringLiteral("float"),
                                            true);
+        descriptor.parameters << parameter(QStringLiteral("pos"),
+                                           QStringLiteral("rect"),
+                                           true,
+                                           QStringLiteral("point"));
 
         QTemporaryDir dir;
         QVERIFY(dir.isValid());

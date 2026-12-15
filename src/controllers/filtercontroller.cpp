@@ -284,10 +284,8 @@ void FilterController::loadAddOnFilterMetadata(Mlt::Properties *mltFilters)
                                        || paramType == QStringLiteral("float");
             const bool isColorType = paramType == QStringLiteral("color");
             const QString widget = parameter.widget.trimmed().toLower();
-            const bool isPointOrSizeWidget = widget == QStringLiteral("point")
-                                             || widget == QStringLiteral("size");
             const bool isRectangleType = paramType == QStringLiteral("rect")
-                                         && !isPointOrSizeWidget;
+                                         && widget != QStringLiteral("size");
 
             keyParam->setProperty("isCurve", isNumericType);
             keyParam->setProperty("isColor", isColorType);
