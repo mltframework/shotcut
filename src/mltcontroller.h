@@ -28,6 +28,7 @@
 #include <QScopedPointer>
 #include <QString>
 #include <QTemporaryFile>
+#include <QTimer>
 #include <QUuid>
 
 #define MLT_LC_CATEGORY LC_ALL
@@ -93,6 +94,7 @@ public:
     double volume() const;
     void onWindowResize();
     virtual void seek(int position);
+    void setScrubbing(bool scrubbing);
     virtual void refreshConsumer(bool scrubAudio = false);
     bool saveXML(const QString &filename,
                  Service *service = nullptr,
@@ -223,6 +225,8 @@ private:
     QString m_projectFolder;
     QMutex m_saveXmlMutex;
     bool m_blockRefresh;
+    bool m_scrubbing{false};
+    QTimer m_scrubSettleTimer;
 
     static void on_jack_started(mlt_properties owner, void *object, mlt_event_data data);
     void onJackStarted(int position);

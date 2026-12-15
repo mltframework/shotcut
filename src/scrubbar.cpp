@@ -158,6 +158,7 @@ void ScrubBar::mouseReleaseEvent(QMouseEvent *event)
 {
     Q_UNUSED(event)
     m_activeControl = CONTROL_NONE;
+    MLT.setScrubbing(false);
 }
 
 void ScrubBar::mouseMoveEvent(QMouseEvent *event)
@@ -180,6 +181,8 @@ void ScrubBar::mouseMoveEvent(QMouseEvent *event)
         }
         if (m_activeControl >= CONTROL_IN && !Settings.playerPauseAfterSeek())
             emit paused(pos);
+        if (m_activeControl != CONTROL_NONE)
+            MLT.setScrubbing(true);
         emit seeked(pos);
     } else if (event->buttons() == Qt::NoButton && MLT.producer()) {
         QString text = QString::fromLatin1(

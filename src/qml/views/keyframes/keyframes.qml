@@ -214,6 +214,8 @@ Rectangle {
 
                 property bool skim: false
 
+                onSkimChanged: application.setScrubbing(skim)
+
                 // This provides skimming and continuous scrubbing at the left/right edges.
                 anchors.fill: parent
                 hoverEnabled: true
@@ -254,12 +256,13 @@ Rectangle {
                     }
                 }
                 onReleased: skim = false
+                onCanceled: skim = false
                 onExited: skim = false
                 onPositionChanged: mouse => {
                     if (mouse.modifiers === (Qt.ShiftModifier | Qt.AltModifier) || mouse.buttons === Qt.LeftButton) {
+                        skim = true;
                         producer.position = (tracksFlickable.contentX + mouse.x) / timeScale;
                         bubbleHelp.hide();
-                        skim = true;
                     } else {
                         skim = false;
                     }
