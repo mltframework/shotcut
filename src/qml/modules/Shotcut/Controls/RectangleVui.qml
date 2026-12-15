@@ -18,11 +18,14 @@ import QtQuick
 import Shotcut.Controls as Shotcut
 
 Shotcut.VuiBase {
+    id: root
+
     property string rectProperty
     property string rotationProperty: ''
     property bool rectKeyframes: false
     property bool rotationKeyframes: false
     property bool normalizedCoordinates: false
+    property var points: []
     property real zoom: (video.zoom > 0) ? video.zoom : 1
     property rect filterRect: Qt.rect(-1, -1, -1, -1)
     property bool blockUpdate: false
@@ -374,6 +377,16 @@ Shotcut.VuiBase {
                     if (rotationProperty)
                         rectangle.rotation = filter.getDouble(rotationProperty, getPosition());
                 }
+            }
+
+            Shotcut.PointHandles {
+                id: pointHandles
+
+                anchors.fill: parent
+                points: root.points
+                zoom: root.zoom
+                referenceRect: root.displayRect(root.filterRect)
+                avoidCenter: Qt.point(rectangle.rectangle.x + rectangle.rectangle.width / 2, rectangle.rectangle.y + rectangle.rectangle.height / 2)
             }
         }
     }

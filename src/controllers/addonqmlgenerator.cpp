@@ -19,6 +19,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QRegularExpression>
 #include <QStringConverter>
 #include <QStringList>
 #include <QTextStream>
@@ -96,6 +97,54 @@ static bool isChannelMaskParameter(const AddOnFilterDescriptor &descriptor,
            && parameter.name.trimmed().toLower() == QStringLiteral("channel_mask");
 }
 
+static constexpr int kMaxVuiPoints = 4;
+
+static bool isPointParameter(const AddOnParameterDescriptor &parameter)
+{
+    if (parameter.isReadOnly)
+        return false;
+    return parameter.type.trimmed().toLower() == QStringLiteral("rect")
+           && parameter.widget.trimmed().toLower() == QStringLiteral("point");
+}
+
+static bool isPointVuiParameter(const AddOnFilterDescriptor &descriptor,
+                                const AddOnParameterDescriptor &parameter)
+{
+    return !descriptor.isAudio && isPointParameter(parameter);
+}
+
+static QList<const AddOnParameterDescriptor *> pointVuiParameters(
+    const AddOnFilterDescriptor &descriptor)
+{
+    QList<const AddOnParameterDescriptor *> points;
+    for (const auto &parameter : descriptor.parameters) {
+        if (isPointVuiParameter(descriptor, parameter)) {
+            points.append(&parameter);
+            if (points.size() >= kMaxVuiPoints)
+                break;
+        }
+    }
+    return points;
+}
+
+static int pointVuiIndex(const AddOnFilterDescriptor &descriptor,
+                         const AddOnParameterDescriptor &parameter)
+{
+    const auto points = pointVuiParameters(descriptor);
+    for (int i = 0; i < points.size(); ++i) {
+        if (points.at(i) == &parameter)
+            return i;
+    }
+    return -1;
+}
+
+static QString pointLabelForIndex(int index)
+{
+    if (index < 0 || index >= kMaxVuiPoints)
+        return QString();
+    return QString::number(index + 1);
+}
+
 static bool isPointOrSizeWidget(const AddOnParameterDescriptor &parameter)
 {
     const QString widget = parameter.widget.trimmed().toLower();
@@ -118,6 +167,48 @@ static const AddOnParameterDescriptor *rectangleVuiParameter(const AddOnFilterDe
             return &parameter;
     }
     return nullptr;
+}
+
+static bool hasVui(const AddOnFilterDescriptor &descriptor)
+{
+    return rectangleVuiParameter(descriptor) != nullptr
+           || !pointVuiParameters(descriptor).isEmpty();
+}
+
+static void parsePointDefault(const QString &defaultValue,
+                              double *x,
+                              double *y,
+                              bool *isPercent = nullptr)
+{
+    *x = 0.0;
+    *y = 0.0;
+    if (isPercent)
+        *isPercent = false;
+    const QString text = defaultValue.trimmed();
+    if (text.isEmpty())
+        return;
+    const QStringList parts = text.split(QRegularExpression(QStringLiteral("[\\s/]+")),
+                                         Qt::SkipEmptyParts);
+    auto parseComponent = [&](const QString &token, double *out) {
+        if (token.endsWith(QLatin1Char('%'))) {
+            bool ok = false;
+            const double parsed = token.left(token.size() - 1).toDouble(&ok);
+            if (ok) {
+                *out = parsed / 100.0;
+                if (isPercent)
+                    *isPercent = true;
+            }
+        } else {
+            bool ok = false;
+            const double parsed = token.toDouble(&ok);
+            if (ok)
+                *out = parsed;
+        }
+    };
+    if (parts.size() >= 1)
+        parseComponent(parts[0], x);
+    if (parts.size() >= 2)
+        parseComponent(parts[1], y);
 }
 
 static bool isRotationParameter(const AddOnParameterDescriptor &parameter)
@@ -186,18 +277,68 @@ static QString rectanglePresetSeedJs(const AddOnFilterDescriptor &descriptor)
     return seed;
 }
 
-static bool writeRectangleVui(const AddOnFilterDescriptor &descriptor,
-                              const QDir &outputDir,
-                              QString *errorMessage)
+static QString pointPresetSeedJs(const AddOnFilterDescriptor &descriptor)
+{
+    QString seed;
+    for (const auto &parameter : descriptor.parameters) {
+        if (!isPointParameter(parameter) || !parameter.supportsKeyframes)
+            continue;
+        const QString name = quotedJsString(parameter.name);
+        seed += QStringLiteral("                (function() {\n"
+                               "                    var _name = ");
+        seed += name;
+        seed += QStringLiteral(";\n"
+                               "                    var _middle = filter.animateIn > 0 ? "
+                               "Math.max(filter.animateIn - 1, 0) : 0;\n"
+                               "                    filter.set('_shotcut:pointStart:' + _name, "
+                               "root.pointValue(_name, 0));\n"
+                               "                    filter.set('_shotcut:pointMiddle:' + _name, "
+                               "root.pointValue(_name, _middle));\n"
+                               "                    filter.set('_shotcut:pointEnd:' + _name, "
+                               "root.pointValue(_name, Math.max(filter.duration - 1, 0)));\n"
+                               "                })();\n");
+    }
+    return seed;
+}
+
+static void writePointsArrayJs(QTextStream &stream,
+                               const QList<const AddOnParameterDescriptor *> &points)
+{
+    stream << "    points: [\n";
+    for (int i = 0; i < points.size(); ++i) {
+        const AddOnParameterDescriptor *p = points.at(i);
+        double defaultX = 0.0;
+        double defaultY = 0.0;
+        bool defaultIsPercent = false;
+        parsePointDefault(p->defaultValue, &defaultX, &defaultY, &defaultIsPercent);
+        stream << "        {\n"
+               << "            property: " << quotedJsString(p->name) << ",\n"
+               << "            label: " << quotedJsString(pointLabelForIndex(i)) << ",\n"
+               << "            keyframes: " << (p->supportsKeyframes ? "true" : "false") << ",\n"
+               << "            normalized: " << (p->normalizedCoordinates ? "true" : "false")
+               << ",\n"
+               << "            normalizedDefault: " << (p->normalizedDefault ? "true" : "false")
+               << ",\n"
+               << "            defaultIsPercent: " << (defaultIsPercent ? "true" : "false") << ",\n"
+               << "            defaultX: " << defaultX << ",\n"
+               << "            defaultY: " << defaultY << "\n"
+               << "        }" << (i + 1 < points.size() ? ",\n" : "\n");
+    }
+    stream << "    ]\n";
+}
+
+static bool writeVui(const AddOnFilterDescriptor &descriptor,
+                     const QDir &outputDir,
+                     QString *errorMessage)
 {
     const QString vuiPath = outputDir.filePath(QStringLiteral("vui.qml"));
     const AddOnParameterDescriptor *rectParameter = rectangleVuiParameter(descriptor);
-    if (!rectParameter) {
+    const auto points = pointVuiParameters(descriptor);
+    if (!rectParameter && points.isEmpty()) {
         QFile::remove(vuiPath);
         return true;
     }
 
-    const AddOnParameterDescriptor *rotationParameter = rotationVuiParameter(descriptor);
     QFile file(vuiPath);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
         if (errorMessage)
@@ -207,24 +348,33 @@ static bool writeRectangleVui(const AddOnFilterDescriptor &descriptor,
 
     QTextStream stream(&file);
     stream.setEncoding(QStringConverter::Utf8);
-    stream << "import Shotcut.Controls as Shotcut\n\n"
-              "Shotcut.RectangleVui {\n"
-              "    rectProperty: "
-           << quotedJsString(rectParameter->name)
-           << "\n"
-              "    rotationProperty: "
-           << quotedJsString(rotationParameter ? rotationParameter->name : QString())
-           << "\n"
-              "    rectKeyframes: "
-           << (rectParameter->supportsKeyframes ? "true" : "false")
-           << "\n"
-              "    rotationKeyframes: "
-           << ((rotationParameter && rotationParameter->supportsKeyframes) ? "true" : "false")
-           << "\n"
-              "    normalizedCoordinates: "
-           << (rectParameter->normalizedCoordinates ? "true" : "false")
-           << "\n"
-              "}\n";
+    if (rectParameter) {
+        const AddOnParameterDescriptor *rotationParameter = rotationVuiParameter(descriptor);
+        stream << "import Shotcut.Controls as Shotcut\n\n"
+                  "Shotcut.RectangleVui {\n"
+                  "    rectProperty: "
+               << quotedJsString(rectParameter->name)
+               << "\n"
+                  "    rotationProperty: "
+               << quotedJsString(rotationParameter ? rotationParameter->name : QString())
+               << "\n"
+                  "    rectKeyframes: "
+               << (rectParameter->supportsKeyframes ? "true" : "false")
+               << "\n"
+                  "    rotationKeyframes: "
+               << ((rotationParameter && rotationParameter->supportsKeyframes) ? "true" : "false")
+               << "\n"
+                  "    normalizedCoordinates: "
+               << (rectParameter->normalizedCoordinates ? "true" : "false") << "\n";
+        if (!points.isEmpty())
+            writePointsArrayJs(stream, points);
+        stream << "}\n";
+    } else {
+        stream << "import Shotcut.Controls as Shotcut\n\n"
+                  "Shotcut.PointsVui {\n";
+        writePointsArrayJs(stream, points);
+        stream << "}\n";
+    }
     file.close();
     return true;
 }
@@ -495,6 +645,8 @@ bool AddOnQmlGenerator::generate(const AddOnFilterDescriptor &descriptor,
     QStringList quotedNormalizedDefault;
     QStringList quotedKeyframeProperties;
     QStringList quotedKeyframeMapEntries;
+    QStringList quotedPointProperties;
+    QStringList quotedPointKeyframeMapEntries;
     QStringList setControlsLines;
     int parameterIndex = 0;
     QString rotationEditorId;
@@ -578,6 +730,12 @@ bool AddOnQmlGenerator::generate(const AddOnFilterDescriptor &descriptor,
             }
         }
         const bool vuiRect = rectangleVuiParameter(descriptor) == &parameter;
+        const bool isPoint = isPointParameter(parameter);
+        if (isPoint) {
+            quotedPointProperties << nameLiteral;
+            if (parameter.supportsKeyframes)
+                quotedPointKeyframeMapEntries << QStringLiteral("%1: true").arg(nameLiteral);
+        }
         if (useChannelMask) {
             setControlsLines << QStringLiteral("        %1.setChannelsControls();").arg(editorId);
         } else if (parameter.isReadOnly) {
@@ -601,9 +759,21 @@ bool AddOnQmlGenerator::generate(const AddOnFilterDescriptor &descriptor,
         } else if (parameterType == QStringLiteral("boolean")) {
             setControlsLines << QStringLiteral("        %1.checked = root.booleanValue(%2);")
                                     .arg(editorId, nameLiteral);
+        } else if (isPoint) {
+            setControlsLines
+                << QStringLiteral(
+                       "        { var _pt = root.pointValue(%2, root.getPosition()); %1.valueX = "
+                       "_pt.x; %1.valueY = _pt.y; %1.enabled = !root.isPointKeyframable(%2) || "
+                       "root.isSimpleKeyframesActive(); }")
+                       .arg(editorId, nameLiteral);
+            if (parameter.supportsKeyframes) {
+                setControlsLines << QStringLiteral(
+                                        "        %1.checked = filter.animateIn <= 0 && "
+                                        "filter.animateOut <= 0 && filter.keyframeCount(%2) > 0;")
+                                        .arg(keyframesId, nameLiteral);
+            }
         } else if (parameterType == QStringLiteral("rect")
-                   && (parameterWidget == QStringLiteral("point")
-                       || parameterWidget == QStringLiteral("size"))) {
+                   && parameterWidget == QStringLiteral("size")) {
             setControlsLines
                 << QStringLiteral(
                        "        { var _r = filter.getRect(%2); %1.valueX = isNaN(_r.x) ? 0 : "
@@ -863,6 +1033,12 @@ bool AddOnQmlGenerator::generate(const AddOnFilterDescriptor &descriptor,
         stream << extraNames.join(QStringLiteral(", "));
     }
     stream << "]\n"
+              "    property var pointProperties: ["
+           << quotedPointProperties.join(QStringLiteral(", "))
+           << "]\n"
+              "    property var pointKeyframes: {"
+           << quotedPointKeyframeMapEntries.join(QStringLiteral(", "))
+           << "}\n"
               "    property bool rectangleKeyframes: "
            << ((rectangleVuiParameter(descriptor)
                 && rectangleVuiParameter(descriptor)->supportsKeyframes)
@@ -1018,6 +1194,8 @@ bool AddOnQmlGenerator::generate(const AddOnFilterDescriptor &descriptor,
             "            name = root.rectangleProperty;\n"
             "        var d = root.propertyDefaults ? root.propertyDefaults[name] : '';\n"
             "        var text = String(d === undefined || d === null ? '' : d).trim();\n"
+            "        if (text.length === 0)\n"
+            "            return Qt.rect(0, 0, profile.width, profile.height);\n"
             "        var x = 0;\n"
             "        var y = 0;\n"
             "        var w = 0;\n"
@@ -1219,6 +1397,120 @@ bool AddOnQmlGenerator::generate(const AddOnFilterDescriptor &descriptor,
                                      "    }\n\n");
         }
     }
+    if (!quotedPointProperties.isEmpty()) {
+        stream << QStringLiteral(
+            "    function isPointKeyframable(name) {\n"
+            "        return !!(root.pointKeyframes && root.pointKeyframes[name]);\n"
+            "    }\n\n"
+            "    function defaultPointValue(name) {\n"
+            "        var d = root.propertyDefaults ? root.propertyDefaults[name] : '';\n"
+            "        var text = String(d === undefined || d === null ? '' : d).trim();\n"
+            "        var parts = text.length > 0 ? text.split(/[\\s\\/]+/) : [];\n"
+            "        var normalizedCoords = root.propertyNormalizedCoordinates &&\n"
+            "            root.propertyNormalizedCoordinates[name] === 'yes';\n"
+            "        var x = 0;\n"
+            "        var y = 0;\n"
+            "        if (parts.length > 0) {\n"
+            "            var tx = parts[0];\n"
+            "            if (tx.charAt(tx.length - 1) === '%') {\n"
+            "                var px = parseFloat(tx);\n"
+            "                x = isNaN(px) ? 0 : (normalizedCoords ? px / 100 : px / 100 * "
+            "profile.width);\n"
+            "            } else {\n"
+            "                var nx = parseFloat(tx);\n"
+            "                x = isNaN(nx) ? 0 : nx;\n"
+            "            }\n"
+            "        }\n"
+            "        if (parts.length > 1) {\n"
+            "            var ty = parts[1];\n"
+            "            if (ty.charAt(ty.length - 1) === '%') {\n"
+            "                var py = parseFloat(ty);\n"
+            "                y = isNaN(py) ? 0 : (normalizedCoords ? py / 100 : py / 100 * "
+            "profile.height);\n"
+            "            } else {\n"
+            "                var ny = parseFloat(ty);\n"
+            "                y = isNaN(ny) ? 0 : ny;\n"
+            "            }\n"
+            "        }\n"
+            "        var normalizedDef = root.propertyNormalizedDefault &&\n"
+            "            root.propertyNormalizedDefault[name] === 'yes';\n"
+            "        if (normalizedDef && !normalizedCoords && text.indexOf('%') < 0) {\n"
+            "            x *= profile.width;\n"
+            "            y *= profile.height;\n"
+            "        }\n"
+            "        return Qt.rect(x, y, 0, 0);\n"
+            "    }\n\n"
+            "    function pointValue(name, position) {\n"
+            "        var raw = filter.get(name);\n"
+            "        if (raw === undefined || raw === null || String(raw) === '')\n"
+            "            return root.defaultPointValue(name);\n"
+            "        var r = filter.getRect(name, position);\n"
+            "        return Qt.rect(isNaN(r.x) ? 0 : r.x, isNaN(r.y) ? 0 : r.y, 0, 0);\n"
+            "    }\n\n"
+            "    function setPointFilter(name, x, y, position) {\n"
+            "        var rect = Qt.rect(x, y, 0, 0);\n"
+            "        if (!root.isPointKeyframable(name)) {\n"
+            "            filter.set(name, rect);\n"
+            "            return;\n"
+            "        }\n"
+            "        if (position !== null) {\n"
+            "            filter.blockSignals = true;\n"
+            "            if (position <= 0 && filter.animateIn > 0)\n"
+            "                filter.set('_shotcut:pointStart:' + name, rect);\n"
+            "            else if (position >= filter.duration - 1 && filter.animateOut > 0)\n"
+            "                filter.set('_shotcut:pointEnd:' + name, rect);\n"
+            "            else\n"
+            "                filter.set('_shotcut:pointMiddle:' + name, rect);\n"
+            "            filter.blockSignals = false;\n"
+            "        }\n"
+            "        if (filter.animateIn > 0 || filter.animateOut > 0) {\n"
+            "            filter.resetProperty(name);\n"
+            "            if (filter.animateIn > 0) {\n"
+            "                filter.set(name, filter.getRect('_shotcut:pointStart:' + name), 0);\n"
+            "                filter.set(name, filter.getRect('_shotcut:pointMiddle:' + name), "
+            "filter.animateIn - 1);\n"
+            "            }\n"
+            "            if (filter.animateOut > 0) {\n"
+            "                filter.set(name, filter.getRect('_shotcut:pointMiddle:' + name), "
+            "filter.duration - filter.animateOut);\n"
+            "                filter.set(name, filter.getRect('_shotcut:pointEnd:' + name), "
+            "filter.duration - 1);\n"
+            "            }\n"
+            "        } else if (filter.keyframeCount(name) <= 0) {\n"
+            "            filter.resetProperty(name);\n"
+            "            filter.set(name, filter.getRect('_shotcut:pointMiddle:' + name));\n"
+            "        } else if (position !== null) {\n"
+            "            filter.set(name, rect, position);\n"
+            "        }\n"
+            "    }\n\n"
+            "    function rewritePointKeyframes() {\n"
+            "        if (!root.pointProperties)\n"
+            "            return;\n"
+            "        for (var i = 0; i < root.pointProperties.length; ++i) {\n"
+            "            var name = root.pointProperties[i];\n"
+            "            if (!root.isPointKeyframable(name))\n"
+            "                continue;\n"
+            "            if (filter.animateIn > 0 || filter.animateOut > 0) {\n"
+            "                filter.resetProperty(name);\n"
+            "                if (filter.animateIn > 0) {\n"
+            "                    filter.set(name, filter.getRect('_shotcut:pointStart:' + name), "
+            "0);\n"
+            "                    filter.set(name, filter.getRect('_shotcut:pointMiddle:' + name), "
+            "filter.animateIn - 1);\n"
+            "                }\n"
+            "                if (filter.animateOut > 0) {\n"
+            "                    filter.set(name, filter.getRect('_shotcut:pointMiddle:' + name), "
+            "filter.duration - filter.animateOut);\n"
+            "                    filter.set(name, filter.getRect('_shotcut:pointEnd:' + name), "
+            "filter.duration - 1);\n"
+            "                }\n"
+            "            } else if (filter.keyframeCount(name) <= 0) {\n"
+            "                filter.resetProperty(name);\n"
+            "                filter.set(name, filter.getRect('_shotcut:pointMiddle:' + name));\n"
+            "            }\n"
+            "        }\n"
+            "    }\n\n");
+    }
     stream
         << "    width: 360\n"
            "    height: gridLayout.implicitHeight + 16\n\n"
@@ -1234,7 +1526,10 @@ bool AddOnQmlGenerator::generate(const AddOnFilterDescriptor &descriptor,
            "root.rectangleProperty) ||\n"
            "                        (root.extraRectangleProperties && "
            "root.extraRectangleProperties.indexOf(p) >= 0);\n"
-           "                    if (type === 'rect' && widget !== 'point' && widget !== 'size' && "
+           "                    if (type === 'rect' && widget === 'point') {\n"
+           "                        filter.set(p, root.defaultPointValue(p));\n"
+           "                    } else if (type === 'rect' && widget !== 'point' && widget !== "
+           "'size' && "
            "_positionRect) {\n"
            "                        var _rect = root.defaultRectanglePixels(p);\n"
            "                        filter.set(p, _rect.x + ' ' + _rect.y + ' ' + _rect.width + ' "
@@ -1285,11 +1580,11 @@ bool AddOnQmlGenerator::generate(const AddOnFilterDescriptor &descriptor,
     stream << "            filter.savePreset(_presetNames);\n"
               "        }\n"
               "        setControls();\n";
-    const QString rectangleSeed = rectanglePresetSeedJs(descriptor);
+    const QString presetSeed = rectanglePresetSeedJs(descriptor) + pointPresetSeedJs(descriptor);
     // Block signals only here. Preset.qml already blocks them around onPresetSelected,
     // and clearing that flag inside the preset handler would unblock the rest of the load.
-    if (!rectangleSeed.isEmpty()) {
-        stream << QStringLiteral("        filter.blockSignals = true;\n") << rectangleSeed
+    if (!presetSeed.isEmpty()) {
+        stream << QStringLiteral("        filter.blockSignals = true;\n") << presetSeed
                << QStringLiteral("        filter.blockSignals = false;\n");
     }
     stream << QStringLiteral("        if (keyframableParameters.length > 0)\n"
@@ -1370,7 +1665,7 @@ bool AddOnQmlGenerator::generate(const AddOnFilterDescriptor &descriptor,
            "            onPresetSelected: {\n"
            "                filter.animateIn = Math.round(filter.getDouble('shotcut:animIn'));\n"
            "                filter.animateOut = Math.round(filter.getDouble('shotcut:animOut'));\n"
-        << rectangleSeed
+        << presetSeed
         << "                root.setControls();\n"
            "                if (keyframableParameters.length > 0)\n"
            "                    initializeSimpleKeyframes();\n"
@@ -1417,6 +1712,9 @@ bool AddOnQmlGenerator::generate(const AddOnFilterDescriptor &descriptor,
         const QString nameLiteral = quotedJsString(parameter.name);
         const bool useChannelMask = isChannelMaskParameter(descriptor, parameter);
         const bool vuiRect = rectangleVuiParameter(descriptor) == &parameter;
+        const bool isPoint = isPointParameter(parameter);
+        const int pointIndex = pointVuiIndex(descriptor, parameter);
+        const bool hasPointKeyframesButton = isPoint && parameter.supportsKeyframes;
         // Keep Undo in the same column as the other parameter rows.
         const QString rectangleUndoSpan = parameter.supportsKeyframes
                                               ? QString()
@@ -1564,9 +1862,84 @@ bool AddOnQmlGenerator::generate(const AddOnFilterDescriptor &descriptor,
             continue;
         }
 
-        if (parameter.hideLabel) {
+        if (parameter.hideLabel && pointIndex >= 0) {
+            const QString badgeLabel = quotedJsString(pointLabelForIndex(pointIndex));
+            stream << "        Rectangle {\n"
+                      "            Layout.alignment: Qt.AlignRight | Qt.AlignVCenter\n"
+                      "            width: 18\n"
+                      "            height: 18\n"
+                      "            radius: 9\n"
+                      "            color: 'white'\n"
+                      "            border.color: 'black'\n"
+                      "            border.width: 1\n\n"
+                      "            Label {\n"
+                      "                anchors.centerIn: parent\n"
+                      "                text: "
+                   << badgeLabel
+                   << "\n"
+                      "                color: 'black'\n"
+                      "                font.pixelSize: 11\n"
+                      "                textFormat: Text.PlainText\n"
+                      "            }\n"
+                      "        }\n\n";
+        } else if (parameter.hideLabel) {
         } else if (parameterType == QStringLiteral("boolean") && !parameter.isReadOnly) {
             stream << "        Item {}\n\n";
+        } else if (pointIndex >= 0) {
+            const QString badgeLabel = quotedJsString(pointLabelForIndex(pointIndex));
+            stream << "        RowLayout {\n"
+                      "            Layout.alignment: Qt.AlignRight | Qt.AlignVCenter\n"
+                      "            spacing: 4\n\n"
+                      "            Label {\n"
+                      "                text: (root.propertyTitles && root.propertyTitles["
+                   << nameLiteral << "]) ? root.propertyTitles[" << nameLiteral
+                   << "] : " << nameLiteral
+                   << "\n"
+                      "                textFormat: Text.PlainText\n"
+                      "                horizontalAlignment: Text.AlignRight\n"
+                      "                Layout.alignment: Qt.AlignRight | Qt.AlignVCenter\n"
+                      "                elide: Text.ElideRight\n"
+                      "                ToolTip.delay: 400\n"
+                      "                ToolTip.visible: "
+                   << hoverId
+                   << ".containsMouse\n"
+                      "                ToolTip.text: {\n"
+                      "                    if (root.propertyDescriptions && "
+                      "root.propertyDescriptions["
+                   << nameLiteral
+                   << "])\n"
+                      "                        return root.propertyDescriptions["
+                   << nameLiteral
+                   << "];\n"
+                      "                    return text;\n"
+                      "                }\n\n"
+                      "                MouseArea {\n"
+                      "                    id: "
+                   << hoverId
+                   << "\n"
+                      "                    anchors.fill: parent\n"
+                      "                    hoverEnabled: true\n"
+                      "                    acceptedButtons: Qt.NoButton\n"
+                      "                }\n"
+                      "            }\n\n"
+                      "            Rectangle {\n"
+                      "                width: 18\n"
+                      "                height: 18\n"
+                      "                radius: 9\n"
+                      "                color: 'white'\n"
+                      "                border.color: 'black'\n"
+                      "                border.width: 1\n\n"
+                      "                Label {\n"
+                      "                    anchors.centerIn: parent\n"
+                      "                    text: "
+                   << badgeLabel
+                   << "\n"
+                      "                    color: 'black'\n"
+                      "                    font.pixelSize: 11\n"
+                      "                    textFormat: Text.PlainText\n"
+                      "                }\n"
+                      "            }\n"
+                      "        }\n\n";
         } else {
             stream << "        Label {\n"
                       "            text: (root.propertyTitles && root.propertyTitles["
@@ -1769,7 +2142,7 @@ bool AddOnQmlGenerator::generate(const AddOnFilterDescriptor &descriptor,
                 << editorId
                 << "\n"
                    "            Layout.columnSpan: "
-                << (parameter.hideLabel ? "2" : "1")
+                << ((parameter.hideLabel && pointIndex < 0) ? "2" : "1")
                 << "\n"
                    "            Layout.fillWidth: true\n"
                    "            Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter\n"
@@ -1779,6 +2152,8 @@ bool AddOnQmlGenerator::generate(const AddOnFilterDescriptor &descriptor,
                    "            readonly property string typeName: "
                    "root.propertyType(propertyName)\n"
                    "            decimals: root.isIntegerType(typeName) ? 0 : 3\n"
+                   "            stepSize: (root.propertyNormalizedCoordinates && "
+                   "root.propertyNormalizedCoordinates[propertyName] === 'yes') ? 0.01 : 1\n"
                    "            from: (root.propertyMinimums && "
                    "root.propertyMinimums[propertyName] !== undefined && "
                    "root.propertyMinimums[propertyName] !== '') ? "
@@ -1793,8 +2168,11 @@ bool AddOnQmlGenerator::generate(const AddOnFilterDescriptor &descriptor,
                 << quotedJsString(labelSecond)
                 << "\n"
                    "            onValuesModified: {\n"
-                   "                filter.set(propertyName, valueX + ' ' + valueY + ' 0 0 1');\n"
-                   "            }\n"
+                << (isPoint ? "                root.setPointFilter(propertyName, valueX, valueY, "
+                              "root.getPosition());\n"
+                            : "                filter.set(propertyName, valueX + ' ' + valueY + "
+                              "' 0 0 1');\n")
+                << "            }\n"
                    "        }\n";
         } else if ((parameterType == QStringLiteral("integer")
                     || parameterType == QStringLiteral("float"))
@@ -1915,7 +2293,7 @@ bool AddOnQmlGenerator::generate(const AddOnFilterDescriptor &descriptor,
                       "            readonly property string propertyName: "
                    << nameLiteral << "\n";
 
-            if (!supportsGeneratedKeyframes) {
+            if (!supportsGeneratedKeyframes && !hasPointKeyframesButton) {
                 stream << "            Layout.columnSpan: 2\n";
             }
 
@@ -1970,9 +2348,13 @@ bool AddOnQmlGenerator::generate(const AddOnFilterDescriptor &descriptor,
                               "                    filter.set(propertyName, defaultValue);\n"
                               "                root.setControls();\n";
                 }
+            } else if (isPoint) {
+                stream << "                var _pt = root.defaultPointValue(propertyName);\n"
+                          "                root.setPointFilter(propertyName, _pt.x, _pt.y, "
+                          "root.getPosition());\n"
+                          "                root.setControls();\n";
             } else if (parameterType == QStringLiteral("rect")
-                       && (parameterWidget == QStringLiteral("point")
-                           || parameterWidget == QStringLiteral("size"))) {
+                       && parameterWidget == QStringLiteral("size")) {
                 stream << "                var _ds = root.propertyDefaults ? "
                           "(root.propertyDefaults[propertyName] || '') : '';\n"
                           "                var _dp = String(_ds).trim().split(/\\s+/);\n"
@@ -2002,7 +2384,38 @@ bool AddOnQmlGenerator::generate(const AddOnFilterDescriptor &descriptor,
             stream << "            }\n"
                       "        }\n";
 
-            if (supportsGeneratedKeyframes) {
+            if (hasPointKeyframesButton) {
+                stream
+                    << "\n"
+                       "        Shotcut.KeyframesButton {\n"
+                       "            id: "
+                    << keyframesId
+                    << "\n"
+                       "            readonly property string propertyName: "
+                    << nameLiteral
+                    << "\n"
+                       "            onToggled: {\n"
+                       "                var rect = Qt.rect("
+                    << editorId << ".valueX, " << editorId
+                    << ".valueY, 0, 0);\n"
+                       "                if (checked) {\n"
+                       "                    root.blockUpdate = true;\n"
+                       "                    filter.blockSignals = true;\n"
+                       "                    filter.clearSimpleAnimation(propertyName);\n"
+                       "                    filter.blockSignals = false;\n"
+                       "                    root.blockUpdate = false;\n"
+                       "                    filter.set(propertyName, rect, root.getPosition());\n"
+                       "                } else {\n"
+                       "                    filter.blockSignals = true;\n"
+                       "                    filter.resetProperty(propertyName);\n"
+                       "                    filter.blockSignals = false;\n"
+                       "                    filter.set(propertyName, rect);\n"
+                       "                }\n"
+                       "                checked = filter.keyframeCount(propertyName) > 0 && "
+                       "filter.animateIn <= 0 && filter.animateOut <= 0;\n"
+                       "            }\n"
+                       "        }\n\n";
+            } else if (supportsGeneratedKeyframes) {
                 stream << "\n"
                           "        Shotcut.KeyframesButton {\n"
                           "            id: "
@@ -2079,7 +2492,8 @@ bool AddOnQmlGenerator::generate(const AddOnFilterDescriptor &descriptor,
               "        target: filter\n"
               "\n"
               "        function onChanged() {\n"
-              "            if (!root.rectangleProperty || root.rectangleChangeGuard)\n"
+              "            if ((!root.rectangleProperty && (!root.pointProperties || "
+              "root.pointProperties.length === 0)) || root.rectangleChangeGuard)\n"
               "                return;\n"
               "            root.rectangleChangeGuard = true;\n"
               "            if (root.consumeVuiRotation)\n"
@@ -2091,6 +2505,8 @@ bool AddOnQmlGenerator::generate(const AddOnFilterDescriptor &descriptor,
               "        function onAnimateInChanged() {\n"
               "            if (root.rectangleKeyframes && root.rewriteRectangleKeyframes)\n"
               "                root.rewriteRectangleKeyframes();\n"
+              "            if (root.rewritePointKeyframes)\n"
+              "                root.rewritePointKeyframes();\n"
               "            root.setControls();\n"
               "            if (root.rectangleRotationProperty && root.rewriteRotationKeyframes)\n"
               "                root.rewriteRotationKeyframes();\n"
@@ -2099,6 +2515,8 @@ bool AddOnQmlGenerator::generate(const AddOnFilterDescriptor &descriptor,
               "        function onAnimateOutChanged() {\n"
               "            if (root.rectangleKeyframes && root.rewriteRectangleKeyframes)\n"
               "                root.rewriteRectangleKeyframes();\n"
+              "            if (root.rewritePointKeyframes)\n"
+              "                root.rewritePointKeyframes();\n"
               "            root.setControls();\n"
               "            if (root.rectangleRotationProperty && root.rewriteRotationKeyframes)\n"
               "                root.rewriteRotationKeyframes();\n"
@@ -2118,7 +2536,7 @@ bool AddOnQmlGenerator::generate(const AddOnFilterDescriptor &descriptor,
     file.close();
 
     QString vuiError;
-    if (!writeRectangleVui(descriptor, outputDir, &vuiError)) {
+    if (!writeVui(descriptor, outputDir, &vuiError)) {
         file.remove();
         if (errorMessage)
             *errorMessage = vuiError;
@@ -2206,7 +2624,7 @@ bool AddOnQmlGenerator::generateMetaQml(const AddOnFilterDescriptor &descriptor,
         stream << "    isAudio: true\n";
 
     stream << "    qml: " << quotedJsString(uiQmlFileName) << "\n";
-    if (rectangleVuiParameter(descriptor))
+    if (hasVui(descriptor))
         stream << "    vui: " << quotedJsString(QStringLiteral("vui.qml")) << "\n";
 
     QStringList keyframeableProperties;
@@ -2253,7 +2671,8 @@ bool AddOnQmlGenerator::generateMetaQml(const AddOnFilterDescriptor &descriptor,
                                        || paramType == QStringLiteral("float");
             const bool isColorType = paramType == QStringLiteral("color");
             const bool isRectangleParameter = paramType == QStringLiteral("rect")
-                                              && !isPointOrSizeWidget(parameter);
+                                              && parameter.widget.trimmed().toLower()
+                                                     != QStringLiteral("size");
             const QString displayName = parameter.title.isEmpty() ? parameter.name
                                                                   : parameter.title;
 
