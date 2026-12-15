@@ -103,6 +103,17 @@ Controller::Controller()
     }
     resetLocale();
     initFiltersClipboard();
+    m_scrubSettleTimer.setSingleShot(true);
+    m_scrubSettleTimer.setInterval(150);
+    QObject::connect(&m_scrubSettleTimer, &QTimer::timeout, [this]() {
+        if (m_consumer && m_consumer->is_valid() && m_consumer->get_int("scrub_keyframe")) {
+            m_consumer->set("scrub_keyframe", 0);
+            if (isPaused()) {
+                m_consumer->purge();
+                Controller::refreshConsumer(false);
+            }
+        }
+    });
     updateAvformatCaching(0);
     LOG_DEBUG() << "end";
 }
@@ -277,14 +288,22 @@ void Controller::close()
 
 void Controller::closeConsumer()
 {
-    if (m_consumer)
+    m_scrubSettleTimer.stop();
+    m_scrubbing = false;
+    if (m_consumer) {
+        m_consumer->set("scrub_keyframe", 0);
         m_consumer->stop();
+    }
     m_consumer.reset();
     m_jackFilter.reset();
 }
 
 void Controller::play(double speed)
 {
+    m_scrubSettleTimer.stop();
+    m_scrubbing = false;
+    if (m_consumer)
+        m_consumer->set("scrub_keyframe", 0);
     if (m_jackFilter) {
         if (speed == 1.0)
             m_jackFilter->fire_event("jack-start");
@@ -340,6 +359,10 @@ void Controller::pause(int position)
 
 void Controller::stop()
 {
+    m_scrubSettleTimer.stop();
+    m_scrubbing = false;
+    if (m_consumer)
+        m_consumer->set("scrub_keyframe", 0);
     if (m_consumer && !m_consumer->is_stopped())
         m_consumer->stop();
     if (m_producer)
@@ -511,6 +534,10 @@ void Controller::seek(int position)
             m_producer->set_speed(0);
         m_producer->seek(position);
         if (m_consumer && m_consumer->is_valid()) {
+            if (m_scrubbing) {
+                m_consumer->set("scrub_keyframe", 1);
+                m_scrubSettleTimer.start();
+            }
             if (m_consumer->is_stopped()) {
                 m_consumer->start();
             } else {
@@ -524,6 +551,27 @@ void Controller::seek(int position)
             stopJack();
         ++m_skipJackEvents;
         fire_jack_seek_event(m_jackFilter->get_properties(), position);
+    }
+}
+
+void Controller::setScrubbing(bool scrubbing)
+{
+    if (scrubbing) {
+        m_scrubbing = true;
+        if (m_consumer && m_consumer->is_valid())
+            m_consumer->set("scrub_keyframe", 1);
+        m_scrubSettleTimer.start();
+    } else {
+        m_scrubSettleTimer.stop();
+        m_scrubbing = false;
+        if (m_consumer && m_consumer->is_valid()) {
+            const bool wasKeyframe = m_consumer->get_int("scrub_keyframe") != 0;
+            m_consumer->set("scrub_keyframe", 0);
+            if (wasKeyframe && isPaused()) {
+                m_consumer->purge();
+                Controller::refreshConsumer(false);
+            }
+        }
     }
 }
 

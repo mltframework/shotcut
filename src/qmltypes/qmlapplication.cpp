@@ -477,3 +477,13 @@ void QmlApplication::triggerAction(const QString &actionName)
     if (a)
         a->trigger();
 }
+
+/*!
+    \qmlmethod void Application::setScrubbing(bool scrubbing)
+    \brief Enables or disables keyframe-only scrubbing on the MLT consumer while dragging a playhead.
+*/
+
+void QmlApplication::setScrubbing(bool scrubbing)
+{
+    MLT.setScrubbing(scrubbing);
+}
