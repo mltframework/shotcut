@@ -582,6 +582,12 @@ int VideoWidget::reconfigure(bool isMulti)
         } else {
             m_consumer->clear("mlt_color_trc");
         }
+        if (processingMode == ShotcutSettings::LinearVulkan) {
+            m_consumer->set("tonemapping",
+                            property("tonemapping").toString().toLatin1().constData());
+        } else {
+            m_consumer->clear("tonemapping");
+        }
         // The Vulkan preview converts linear light for each window itself.
         m_consumer->set("color_trc_off",
                         !qstrcmp(m_consumer->get("mlt_image_format"), "vulkan")

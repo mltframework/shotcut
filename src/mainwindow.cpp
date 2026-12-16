@@ -1286,6 +1286,45 @@ void MainWindow::setupSettingsMenu()
         }
     });
 
+    if (Settings.processingMode() == ShotcutSettings::LinearVulkan) {
+        auto *toneMappingMenu = new QMenu(tr("Tone Mapping"), ui->menuSettings);
+        ui->menuSettings->insertMenu(ui->menuAudioChannels->menuAction(), toneMappingMenu);
+        auto *toneMappingGroup = new QActionGroup(this);
+        const QPair<QString, QString> curves[] = {
+            {tr("Auto"), QStringLiteral("auto")},
+            {tr("Spline"), QStringLiteral("spline")},
+            {QStringLiteral("BT.2390"), QStringLiteral("bt.2390")},
+            {QStringLiteral("BT.2446A"), QStringLiteral("bt.2446a")},
+            {tr("Hable"), QStringLiteral("hable")},
+            {tr("Mobius"), QStringLiteral("mobius")},
+            {tr("Reinhard"), QStringLiteral("reinhard")},
+            {tr("Clip (none)"), QStringLiteral("clip")},
+        };
+        const QString savedTonemapping = Settings.playerTonemapping();
+        bool matched = false;
+        for (const auto &entry : curves) {
+            QAction *action = toneMappingMenu->addAction(entry.first);
+            action->setCheckable(true);
+            action->setData(entry.second);
+            toneMappingGroup->addAction(action);
+            if (entry.second == savedTonemapping) {
+                action->setChecked(true);
+                matched = true;
+            }
+        }
+        if (!matched && !toneMappingGroup->actions().isEmpty())
+            toneMappingGroup->actions().first()->setChecked(true);
+        connect(toneMappingGroup, &QActionGroup::triggered, this, [](QAction *action) {
+            const QString method = action->data().toString();
+            MLT.videoWidget()->setProperty("tonemapping", method);
+            if (MLT.consumer()) {
+                MLT.consumer()->set("tonemapping", method.toLatin1().constData());
+                MLT.refreshConsumer();
+            }
+            Settings.setPlayerTonemapping(method);
+        });
+    }
+
     group = new QActionGroup(this);
     group->addAction(ui->actionChannels1);
     group->addAction(ui->actionChannels2);
@@ -3197,6 +3236,7 @@ void MainWindow::configureVideoWidget()
         MLT.videoWidget()->setProperty("rescale", "bicubic");
     else
         MLT.videoWidget()->setProperty("rescale", "hyper");
+    MLT.videoWidget()->setProperty("tonemapping", Settings.playerTonemapping());
     if (m_keyerGroup)
         MLT.videoWidget()->setProperty("keyer", m_keyerGroup->checkedAction()->data());
     MLT.videoWidget()->setProperty("decklinkHdrMaxCll", Settings.playerDecklinkHdrMaxCll());

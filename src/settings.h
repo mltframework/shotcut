@@ -180,6 +180,8 @@ public:
     bool playerWarnGPU() const;
     QString playerInterpolation() const;
     void setPlayerInterpolation(const QString &);
+    QString playerTonemapping() const;
+    void setPlayerTonemapping(const QString &);
     bool playerJACK() const;
     void setPlayerJACK(bool);
     int playerDecklinkHdrMaxCll() const;
