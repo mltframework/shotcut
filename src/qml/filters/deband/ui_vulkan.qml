@@ -27,17 +27,7 @@ Item {
     property bool debandDefault: true
     property string iterationsParam: 'deband_iterations'
     property int iterationsDefault: 1
-    property string ditheringParam: 'dithering'
-    property string ditheringDefault: 'blue'
-    property var allParams: [debandParam, iterationsParam, ditheringParam]
-
-    function ditheringIndex(value) {
-        for (let i = 0; i < ditheringModel.count; i++) {
-            if (ditheringModel.get(i).value === value)
-                return i;
-        }
-        return 0;
-    }
+    property var allParams: [debandParam, iterationsParam]
 
     function setControls() {
         blockUpdate = true;
@@ -48,19 +38,17 @@ Item {
             debandCheckBox.checked = debandText !== '0' && debandText !== 'false';
         const iterVal = Math.round(filter.getDouble(iterationsParam));
         iterationsSlider.value = iterVal >= iterationsSlider.minimumValue && iterVal <= iterationsSlider.maximumValue ? iterVal : iterationsDefault;
-        ditheringCombo.currentIndex = ditheringIndex(filter.get(ditheringParam));
         blockUpdate = false;
     }
 
     width: 350
-    height: 160
+    height: 120
 
     Component.onCompleted: {
         if (filter.isNew) {
             filter.blockSignals = true;
             filter.set(debandParam, debandDefault ? 1 : 0);
             filter.set(iterationsParam, iterationsDefault);
-            filter.set(ditheringParam, ditheringDefault);
             filter.savePreset(allParams);
             filter.blockSignals = false;
         }
@@ -136,56 +124,6 @@ Item {
         Shotcut.UndoButton {
             enabled: debandCheckBox.checked
             onClicked: iterationsSlider.value = iterationsDefault
-        }
-
-        Label {
-            text: qsTr('Dithering')
-            Layout.alignment: Qt.AlignRight
-
-            Shotcut.HoverTip {
-                text: qsTr('Dithering method used to reduce quantization banding.')
-            }
-        }
-
-        Shotcut.ComboBox {
-            id: ditheringCombo
-
-            implicitWidth: 200
-            textRole: 'text'
-            model: ListModel {
-                id: ditheringModel
-
-                ListElement {
-                    text: qsTr('Blue noise')
-                    value: 'blue'
-                }
-
-                ListElement {
-                    text: qsTr('Ordered LUT')
-                    value: 'ordered_lut'
-                }
-
-                ListElement {
-                    text: qsTr('White noise')
-                    value: 'white'
-                }
-
-                ListElement {
-                    text: qsTr('None')
-                    value: 'none'
-                }
-            }
-            onActivated: index => {
-                if (!blockUpdate)
-                    filter.set(ditheringParam, ditheringModel.get(index).value);
-            }
-        }
-
-        Shotcut.UndoButton {
-            onClicked: {
-                ditheringCombo.currentIndex = ditheringIndex(ditheringDefault);
-                filter.set(ditheringParam, ditheringDefault);
-            }
         }
 
         Item {

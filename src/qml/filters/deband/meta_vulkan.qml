@@ -19,8 +19,8 @@ import org.shotcut.qml
 
 Metadata {
     type: Metadata.Filter
-    name: qsTr('Deband / Dither')
-    keywords: qsTr('mean average median contour noise dots', 'search keywords for the Deband / Dither video filter') + ' deband dither #gpu #10bit'
+    name: qsTr('Deband')
+    keywords: qsTr('mean average median contour', 'search keywords for the Deband video filter') + ' deband #gpu #10bit'
     objectName: 'vulkanDeband'
     mlt_service: 'placebo.render'
     needsGPU: true
