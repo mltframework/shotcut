@@ -199,8 +199,9 @@ if(BUILD_DOCS)
     message(FATAL_ERROR "qdoc not found. Install Qt documentation tools or set Qt6_DIR correctly.")
   endif()
   add_custom_target(docs
-    COMMAND ${CMAKE_COMMAND} -E remove_directory ${CMAKE_SOURCE_DIR}/docs/qml-api
+    COMMAND ${CMAKE_COMMAND} -E remove_directory ${CMAKE_BINARY_DIR}/docs/qml-api
     COMMAND ${QDOC_EXECUTABLE} ${CMAKE_SOURCE_DIR}/docs/qml-api.qdocconf
+            --outputdir ${CMAKE_BINARY_DIR}/docs/qml-api
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
     COMMENT "Generating QDoc API documentation"
     VERBATIM

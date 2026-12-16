@@ -544,8 +544,9 @@ No source checkout, build tools, or network connection is required.</p>
 cmake --build &lt;build-directory&gt; --target shared-api-docs</code></pre>
 <p>The generated site is at <code>&lt;build-directory&gt;/docs/scripting-api/index.html</code>.
 The default native build runs the completeness check. With <code>BUILD_DOCS=ON</code>,
-the existing <code>docs</code> target also builds this site alongside the existing
-QDoc reference for filter-development and internal QML APIs.
+the <code>docs</code> target also builds this site and writes the QDoc reference for
+filter-development and internal QML APIs to
+<code>&lt;build-directory&gt;/docs/qml-api/</code>.
 Cross-compiling does not run the target executable; generate and check these
 docs from a native build.</p>
 <p>The executable supports headless developer commands, which do not open Shotcut,
