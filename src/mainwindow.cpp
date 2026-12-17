@@ -1311,7 +1311,9 @@ void MainWindow::setupSettingsMenu()
             const bool changed = method != MLT.tonemapping();
             Settings.setPlayerTonemapping(method);
             setTonemapping(method);
-            if (changed && (isMultitrackValid() || (playlist() && playlist()->count() > 0)))
+            if (changed
+                && (isMultitrackValid() || (playlist() && playlist()->count() > 0)
+                    || !m_currentFile.isEmpty() || MLT.isProjectProducer(MLT.producer())))
                 setWindowModified(true);
         });
     }
@@ -2587,6 +2589,7 @@ bool MainWindow::open(QString url, const Mlt::Properties *properties, bool play,
         setWindowModified(modified);
         sourceUpdated();
         MLT.resetURL();
+        MLT.setTonemapping(Settings.playerTonemapping());
         // Return to automatic video mode if selected.
         if (m_profileGroup->checkedAction()
             && m_profileGroup->checkedAction()->data().toString().isEmpty())
