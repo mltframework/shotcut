@@ -17,7 +17,6 @@ Metadata {
     help: 'https://forum.shotcut.org/t/size-position-rotate/12881/1'
 
     keyframes {
-        allowTrim: false
         allowAnimateIn: true
         allowAnimateOut: true
         simpleProperties: ['rect', 'rotate']
