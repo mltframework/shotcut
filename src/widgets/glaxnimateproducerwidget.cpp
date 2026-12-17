@@ -649,40 +649,31 @@ void GlaxnimateIpcServer::launch(const Mlt::Producer &producer,
         return;
     }
 
-    m_server.reset(new QLocalServer);
-    connect(m_server.get(), &QLocalServer::newConnection, this, &GlaxnimateIpcServer::onConnect);
-    QString name = "shotcut-%1";
-    name = name.arg(QCoreApplication::applicationPid());
-    QStringList args = {"--ipc", name, filename};
-    QProcess childProcess;
-    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-    env.remove("LC_ALL");
-    childProcess.setProcessEnvironment(env);
-    childProcess.setProgram(Settings.glaxnimatePath());
-    if (!m_server->listen(name)) {
-        LOG_ERROR() << "failed to start the IPC server:" << m_server->errorString();
-        m_server.reset();
-        args.clear();
-        args << filename;
-        // Run without --ipc
-    } else {
-        childProcess.setArguments(args);
-        if (childProcess.startDetached()) {
-            LOG_DEBUG() << Settings.glaxnimatePath() << args.join(' ');
-            m_sharedMemory.reset(new QSharedMemory(name));
-            return;
-        } else {
+    const QString name = QStringLiteral("shotcut-%1").arg(QCoreApplication::applicationPid());
+    auto launchProgram = [this, &name, &filename](const QString &program) -> bool {
+        m_server.reset(new QLocalServer);
+        connect(m_server.get(), &QLocalServer::newConnection, this, &GlaxnimateIpcServer::onConnect);
+        QStringList args;
+        if (m_server->listen(name)) {
+            args << "--ipc" << name << filename;
+            if (Util::startDetached(program, args)) {
+                LOG_DEBUG() << program << args.join(' ');
+                m_sharedMemory.reset(new QSharedMemory(name));
+                return true;
+            }
             // This glaxnimate executable may not support --ipc
             //XXX startDetached is not failing in this case, need something better
             m_server.reset();
-            args.clear();
-            args << filename;
-            // Try without --ipc
+        } else {
+            LOG_ERROR() << "failed to start the IPC server:" << m_server->errorString();
+            m_server.reset();
         }
-    }
-    LOG_DEBUG() << Settings.glaxnimatePath() << args.join(' ');
-    childProcess.setArguments(args);
-    if (!childProcess.startDetached()) {
+        args = {filename};
+        LOG_DEBUG() << program << args.join(' ');
+        return Util::startDetached(program, args);
+    };
+
+    if (!launchProgram(Settings.glaxnimatePath())) {
         LOG_DEBUG() << "failed to launch Glaxnimate with" << Settings.glaxnimatePath();
 #ifdef Q_OS_WIN
         // Before prompting the user, try the Microsoft Store version of Glaxnimate.
@@ -778,28 +769,12 @@ void GlaxnimateIpcServer::launch(const Mlt::Producer &producer,
                                                      nullptr,
                                                      Util::getFileDialogOptions());
             if (!path.isEmpty()) {
-                args.clear();
-                args << "--ipc" << name << filename;
-                childProcess.setProgram(path);
-                childProcess.setArguments(args);
-                if (childProcess.startDetached()) {
-                    LOG_DEBUG() << Settings.glaxnimatePath() << args.join(' ');
+                if (launchProgram(path)) {
                     Settings.setGlaxnimatePath(path);
                     LOG_INFO() << "changed Glaxnimate path to" << path;
-                    m_sharedMemory.reset(new QSharedMemory(name));
                     return;
                 } else {
-                    // This glaxnimate executable may not support --ipc
-                    m_server.reset();
-                    args.clear();
-                    args << filename;
-                    // Try without --ipc
-                    childProcess.setArguments(args);
-                    if (childProcess.startDetached()) {
-                        LOG_DEBUG() << Settings.glaxnimatePath() << args.join(' ');
-                    } else {
-                        LOG_WARNING() << "failed to launch Glaxnimate with" << path;
-                    }
+                    LOG_WARNING() << "failed to launch Glaxnimate with" << path;
                 }
             }
         }

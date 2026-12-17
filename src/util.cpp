@@ -1244,10 +1244,10 @@ bool Util::isChromiumAvailable()
 bool Util::startDetached(const QString &program, const QStringList &arguments)
 {
     QProcess process;
+    auto env = QProcessEnvironment::systemEnvironment();
 
 #if defined(Q_OS_UNIX) && !defined(Q_OS_MAC)
     // Remove parts of environment variables that our launch script has set
-    auto env = QProcessEnvironment::systemEnvironment();
     // MLT::Controller::resetLocale() sets LC_ALL=C in the environment so that MLT's
     // numeric parsing is not affected by the system locale. However, this also gets
     // inherited by child processes we launch, which can break tools that expect a
@@ -1291,9 +1291,10 @@ bool Util::startDetached(const QString &program, const QStringList &arguments)
     // These are relative paths and not cleanable with filterEnvVar()
     env.remove("QML2_IMPORT_PATH");
     env.remove("QT_PLUGIN_PATH");
-
-    process.setProcessEnvironment(env);
+#else
+    env.remove("LC_ALL");
 #endif
+    process.setProcessEnvironment(env);
 
     // Use the instance-based overload (not the static QProcess::startDetached)
     process.setProgram(program);
