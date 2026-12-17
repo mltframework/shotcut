@@ -161,6 +161,8 @@ public:
     ShotcutSettings::ProcessingMode processingMode() const { return m_processingMode; }
     QString colorTrc() const;
     void setColorTrc(const QString &trc);
+    QString tonemapping() const { return m_tonemapping; }
+    void setTonemapping(const QString &tonemapping);
     bool isHDR() const;
     Mlt::Repository *repository() const { return m_repo; }
     Mlt::Profile &profile() { return m_profile; }
@@ -215,6 +217,7 @@ private:
     int m_audioChannels{2};
     ShotcutSettings::ProcessingMode m_processingMode{ShotcutSettings::Native8Cpu};
     QString m_colorTrc;
+    QString m_tonemapping{QStringLiteral("auto")};
     QScopedPointer<Mlt::Filter> m_jackFilter;
     QString m_url;
     double m_volume{1.0};

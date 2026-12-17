@@ -221,6 +221,12 @@ int Controller::open(const QString &url, const QString &urlToSave, bool skipConv
             if (!mode.isEmpty()) {
                 m_processingMode = Settings.processingModeId(mode);
             }
+            // Load the tone mapping curve used when this project was created.
+            if (newProducer->property_exists(kShotcutProjectTonemapping)) {
+                setTonemapping(QString::fromLatin1(newProducer->get(kShotcutProjectTonemapping)));
+            } else {
+                setTonemapping(Settings.playerTonemapping());
+            }
         }
         if (Util::isFpsDifferent(profile().fps(), fps)
             || (Settings.isMovit() && !profile().is_explicit())) {
@@ -602,6 +608,9 @@ bool Controller::saveXML(const QString &filename,
         s.set(kShotcutProjectFolder, m_projectFolder.isEmpty() ? 0 : 1);
         s.set(kShotcutProjectProcessingMode,
               Settings.processingModeStr(Settings.processingMode()).toUtf8().constData());
+        if (Settings.processingMode() == ShotcutSettings::LinearVulkan) {
+            s.set(kShotcutProjectTonemapping, m_tonemapping.toLatin1().constData());
+        }
         if (!projectNote.isEmpty()) {
             s.set(kShotcutProjectNote, projectNote.toUtf8().constData());
         } else {
@@ -762,6 +771,17 @@ void Controller::setProcessingMode(ShotcutSettings::ProcessingMode mode)
         m_processingMode = mode;
         consumerChanged();
     }
+}
+
+void Controller::setTonemapping(const QString &tonemapping)
+{
+    QString value = tonemapping.isEmpty() ? QStringLiteral("auto") : tonemapping;
+    if (value == QLatin1String("bt2390"))
+        value = QStringLiteral("bt.2390");
+    else if (value == QLatin1String("bt2446a"))
+        value = QStringLiteral("bt.2446a");
+    LOG_DEBUG() << value;
+    m_tonemapping = value;
 }
 
 QString Controller::colorTrc() const

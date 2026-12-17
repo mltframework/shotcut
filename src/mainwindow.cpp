@@ -1289,7 +1289,7 @@ void MainWindow::setupSettingsMenu()
     if (Settings.processingMode() == ShotcutSettings::LinearVulkan) {
         auto *toneMappingMenu = new QMenu(tr("Tone Mapping"), ui->menuSettings);
         ui->menuSettings->insertMenu(ui->menuAudioChannels->menuAction(), toneMappingMenu);
-        auto *toneMappingGroup = new QActionGroup(this);
+        m_toneMappingGroup = new QActionGroup(this);
         const QPair<QString, QString> curves[] = {
             {tr("Auto"), QStringLiteral("auto")},
             {tr("Spline"), QStringLiteral("spline")},
@@ -1300,28 +1300,19 @@ void MainWindow::setupSettingsMenu()
             {tr("Reinhard"), QStringLiteral("reinhard")},
             {tr("Clip (none)"), QStringLiteral("clip")},
         };
-        const QString savedTonemapping = Settings.playerTonemapping();
-        bool matched = false;
         for (const auto &entry : curves) {
             QAction *action = toneMappingMenu->addAction(entry.first);
             action->setCheckable(true);
             action->setData(entry.second);
-            toneMappingGroup->addAction(action);
-            if (entry.second == savedTonemapping) {
-                action->setChecked(true);
-                matched = true;
-            }
+            m_toneMappingGroup->addAction(action);
         }
-        if (!matched && !toneMappingGroup->actions().isEmpty())
-            toneMappingGroup->actions().first()->setChecked(true);
-        connect(toneMappingGroup, &QActionGroup::triggered, this, [](QAction *action) {
+        connect(m_toneMappingGroup, &QActionGroup::triggered, this, [this](QAction *action) {
             const QString method = action->data().toString();
-            MLT.videoWidget()->setProperty("tonemapping", method);
-            if (MLT.consumer()) {
-                MLT.consumer()->set("tonemapping", method.toLatin1().constData());
-                MLT.refreshConsumer();
-            }
+            const bool changed = method != MLT.tonemapping();
             Settings.setPlayerTonemapping(method);
+            setTonemapping(method);
+            if (changed && (isMultitrackValid() || (playlist() && playlist()->count() > 0)))
+                setWindowModified(true);
         });
     }
 
@@ -2302,6 +2293,31 @@ void MainWindow::setAudioChannels(int channels)
     emit audioChannelsChanged();
 }
 
+void MainWindow::setTonemapping(const QString &tonemapping)
+{
+    MLT.setTonemapping(tonemapping);
+    const QString method = MLT.tonemapping();
+    if (MLT.videoWidget())
+        MLT.videoWidget()->setProperty("tonemapping", method);
+    if (MLT.consumer() && Settings.processingMode() == ShotcutSettings::LinearVulkan
+        && qstrcmp(MLT.consumer()->get("tonemapping"), method.toLatin1().constData()) != 0) {
+        MLT.consumer()->set("tonemapping", method.toLatin1().constData());
+        MLT.refreshConsumer();
+    }
+    if (m_toneMappingGroup) {
+        bool matched = false;
+        for (QAction *action : m_toneMappingGroup->actions()) {
+            if (action->data().toString() == method) {
+                action->setChecked(true);
+                matched = true;
+                break;
+            }
+        }
+        if (!matched && !m_toneMappingGroup->actions().isEmpty())
+            m_toneMappingGroup->actions().first()->setChecked(true);
+    }
+}
+
 void MainWindow::setProcessingMode(ShotcutSettings::ProcessingMode mode)
 {
     LOG_DEBUG() << mode;
@@ -2589,6 +2605,7 @@ bool MainWindow::open(QString url, const Mlt::Properties *properties, bool play,
         m_player->setPauseAfterOpen(!play || !MLT.isClip() || isNonSequenceImage);
 
         setAudioChannels(MLT.audioChannels());
+        setTonemapping(MLT.tonemapping());
         Mlt::Filter filter(MLT.profile(), "color_transform");
         if (filter.is_valid())
             setProcessingMode(MLT.processingMode());
@@ -2810,6 +2827,7 @@ void MainWindow::readPlayerSettings()
     auto isExternalPeripheral = !external.isEmpty() && !ok;
 
     setAudioChannels(Settings.playerAudioChannels());
+    setTonemapping(Settings.playerTonemapping());
 
     if (isExternalPeripheral) {
         ui->actionPreview360->setEnabled(false);
@@ -3236,7 +3254,7 @@ void MainWindow::configureVideoWidget()
         MLT.videoWidget()->setProperty("rescale", "bicubic");
     else
         MLT.videoWidget()->setProperty("rescale", "hyper");
-    MLT.videoWidget()->setProperty("tonemapping", Settings.playerTonemapping());
+    MLT.videoWidget()->setProperty("tonemapping", MLT.tonemapping());
     if (m_keyerGroup)
         MLT.videoWidget()->setProperty("keyer", m_keyerGroup->checkedAction()->data());
     MLT.videoWidget()->setProperty("decklinkHdrMaxCll", Settings.playerDecklinkHdrMaxCll());
@@ -4196,6 +4214,7 @@ void MainWindow::onPlaylistClosed()
     setProfile(Settings.playerProfile());
     resetVideoModeMenu();
     setAudioChannels(Settings.playerAudioChannels());
+    setTonemapping(Settings.playerTonemapping());
     setCurrentFile("");
     setWindowModified(false);
     resetSourceUpdated();
@@ -4227,6 +4246,7 @@ void MainWindow::onMultitrackCreated()
 void MainWindow::onMultitrackClosed()
 {
     setAudioChannels(Settings.playerAudioChannels());
+    setTonemapping(Settings.playerTonemapping());
     setProfile(Settings.playerProfile());
     resetVideoModeMenu();
     setCurrentFile("");

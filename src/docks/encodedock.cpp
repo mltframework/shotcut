@@ -1329,7 +1329,7 @@ void EncodeDock::addProcessingProperties(Mlt::Properties &properties)
         const QString vcodec = QString::fromLatin1(properties.get("vcodec"));
         properties.set("mlt_image_format", isVulkanEncoder(vcodec) ? "vulkan" : "rgba64");
         properties.set("mlt_color_trc", "linear");
-        const QString tonemapping = Settings.playerTonemapping();
+        const QString tonemapping = MLT.tonemapping();
         if (!tonemapping.isEmpty() && tonemapping != QLatin1String("auto"))
             setIfNotSet(&properties, "tonemapping", tonemapping.toLatin1().constData());
     }

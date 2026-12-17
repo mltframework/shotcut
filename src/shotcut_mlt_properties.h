@@ -78,6 +78,7 @@
 #define kShotcutProjectProcessingMode "shotcut:processingMode"
 #define kShotcutProjectTargetLoudnessProperty "shotcut:targetLoudness"
 #define kShotcutColorTransfer "shotcut:colorTransfer"
+#define kShotcutProjectTonemapping "shotcut:tonemapping"
 #define kShotcutDuckEnabledProperty "shotcut:duck_enabled"
 #define kShotcutDuckThresholdProperty "shotcut:duck_threshold"
 

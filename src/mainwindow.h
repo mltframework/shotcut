@@ -176,6 +176,7 @@ private:
     bool saveConvertedXmlFile(MltXmlChecker &checker, QString &fileName);
     bool saveRepairedXmlFile(MltXmlChecker &checker, QString &fileName);
     void setAudioChannels(int channels);
+    void setTonemapping(const QString &tonemapping);
     void setProcessingMode(ShotcutSettings::ProcessingMode mode);
     void showSaveError();
     void setPreviewScale(int scale);
@@ -207,6 +208,7 @@ private:
     QActionGroup *m_profileGroup;
     QActionGroup *m_externalGroup;
     QActionGroup *m_keyerGroup;
+    QActionGroup *m_toneMappingGroup{nullptr};
     QActionGroup *m_layoutGroup;
     QActionGroup *m_previewScaleGroup;
     FiltersDock *m_filtersDock;
