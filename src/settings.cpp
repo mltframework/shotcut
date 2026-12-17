@@ -160,6 +160,7 @@ void ShotcutSettings::log()
     LOG_INFO() << "external monitor" << playerExternal();
     LOG_INFO() << "GPU processing" << isMovit();
     LOG_INFO() << "interpolation" << playerInterpolation();
+    LOG_INFO() << "tonemapping" << playerTonemapping();
     LOG_INFO() << "video mode" << playerProfile();
     LOG_INFO() << "realtime" << playerRealtime();
     LOG_INFO() << "audio channels" << playerAudioChannels();
@@ -738,6 +739,16 @@ QString ShotcutSettings::playerInterpolation() const
 void ShotcutSettings::setPlayerInterpolation(const QString &s)
 {
     settings.setValue("player/interpolation", s);
+}
+
+QString ShotcutSettings::playerTonemapping() const
+{
+    return settings.value("player/tonemapping", "auto").toString();
+}
+
+void ShotcutSettings::setPlayerTonemapping(const QString &s)
+{
+    settings.setValue("player/tonemapping", s);
 }
 
 /*!
