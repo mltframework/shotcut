@@ -22,9 +22,11 @@
 #include "gpuinfo.h"
 #include "mainwindow.h"
 #include "settings.h"
+#include "util.h"
 #include "vulkanpreview.h"
 
 #include <framework/mlt_log.h>
+#include <optional>
 #include <QCommandLineParser>
 #include <QElapsedTimer>
 #include <QFile>
@@ -63,7 +65,25 @@ constexpr const auto kStartupHangTimeoutMs = 240000;
 constexpr const auto kStartupReadyMarker = "[Info   ] Shotcut window shown";
 
 #if defined(Q_OS_UNIX) && !defined(Q_OS_MAC)
-static QString s_qpaPlatformNote;
+struct QpaPlatformOverride
+{
+    QString note;
+    bool overridden = false;
+    std::optional<QByteArray> original;
+
+    void applyForVulkan(int argc, char **argv);
+    void restore()
+    {
+        if (!overridden)
+            return;
+        if (original)
+            ::qputenv("QT_QPA_PLATFORM", *original);
+        else
+            ::qunsetenv("QT_QPA_PLATFORM");
+        overridden = false;
+    }
+};
+static QpaPlatformOverride s_qpaPlatformOverride;
 
 // ShotcutSettings is not available yet: this runs before QCoreApplication.
 static bool vulkanFromSettings(QSettings &settings, QString *detail)
@@ -117,6 +137,40 @@ static bool isVulkanDrawMethod(int argc, char **argv, QString *detail)
     }
     QSettings settings(appDataDir + QStringLiteral("/shotcut.ini"), QSettings::IniFormat);
     return vulkanFromSettings(settings, detail);
+}
+
+void QpaPlatformOverride::applyForVulkan(int argc, char **argv)
+{
+    // QtWayland does not draw its client-side window decorations (title bar,
+    // resize borders) on a Vulkan surface, so a Wayland session using the Vulkan
+    // drawing method gets an undecorated window. Use XWayland instead, where the
+    // decorations are drawn by the X11 window manager and Vulkan still works.
+    // This must happen before QApplication is constructed.
+    if (::qEnvironmentVariableIsSet("QT_QPA_PLATFORM"))
+        original = ::qgetenv("QT_QPA_PLATFORM");
+    else
+        original.reset();
+    const QByteArray platformEnv = original.value_or(QByteArray()).toLower();
+    // QT_QPA_PLATFORM may be a ';'-separated preference list, e.g. "wayland;xcb".
+    const bool isWayland
+        = platformEnv.isEmpty()
+              ? (::qgetenv("XDG_SESSION_TYPE").toLower() == QByteArrayLiteral("wayland")
+                 || ::qEnvironmentVariableIsSet("WAYLAND_DISPLAY"))
+              : platformEnv.split(';').constFirst().startsWith(QByteArrayLiteral("wayland"));
+    const bool hasX11 = ::qEnvironmentVariableIsSet("DISPLAY");
+    QString drawMethodDetail;
+    const bool isVulkan = isVulkanDrawMethod(argc, argv, &drawMethodDetail);
+    note = QStringLiteral("QT_QPA_PLATFORM=\"%1\" wayland=%2 x11=%3 %4")
+               .arg(QString::fromLocal8Bit(platformEnv))
+               .arg(isWayland)
+               .arg(hasX11)
+               .arg(drawMethodDetail);
+    if (isWayland && isVulkan && hasX11) {
+        ::qputenv("QT_QPA_PLATFORM", "xcb");
+        overridden = true;
+        note.append(QStringLiteral(" - using XWayland because Wayland has no window decorations "
+                                   "with Vulkan"));
+    }
 }
 #endif
 
@@ -188,6 +242,12 @@ public:
     Application(int &argc, char **argv)
         : QApplication(argc, argv)
     {
+#if defined(Q_OS_UNIX) && !defined(Q_OS_MAC)
+        // Restore QT_QPA_PLATFORM now that QApplication has loaded its platform plugin,
+        // so child processes (e.g. Flatpak apps like Glaxnimate, xdg-open, or a restarted
+        // Shotcut) do not inherit our XWayland override.
+        s_qpaPlatformOverride.restore();
+#endif
         auto appPath = applicationDirPath();
         QDir dir(appPath);
 
@@ -297,8 +357,7 @@ public:
             if (!args.isEmpty())
                 args.removeFirst();
             args.removeAll("--glaxnimate");
-            QProcess child;
-            if (child.startDetached(Settings.glaxnimatePath(), args))
+            if (Util::startDetached(Settings.glaxnimatePath(), args))
                 ::exit(EXIT_SUCCESS);
         }
 
@@ -509,34 +568,7 @@ int main(int argc, char **argv)
 #endif
 
 #if defined(Q_OS_UNIX) && !defined(Q_OS_MAC)
-    // QtWayland does not draw its client-side window decorations (title bar,
-    // resize borders) on a Vulkan surface, so a Wayland session using the Vulkan
-    // drawing method gets an undecorated window. Use XWayland instead, where the
-    // decorations are drawn by the X11 window manager and Vulkan still works.
-    // This must happen before QApplication is constructed.
-    {
-        const QByteArray platformEnv = ::qgetenv("QT_QPA_PLATFORM").toLower();
-        // QT_QPA_PLATFORM may be a ';'-separated preference list, e.g. "wayland;xcb".
-        const bool isWayland
-            = platformEnv.isEmpty()
-                  ? (::qgetenv("XDG_SESSION_TYPE").toLower() == QByteArrayLiteral("wayland")
-                     || ::qEnvironmentVariableIsSet("WAYLAND_DISPLAY"))
-                  : platformEnv.split(';').constFirst().startsWith(QByteArrayLiteral("wayland"));
-        const bool hasX11 = ::qEnvironmentVariableIsSet("DISPLAY");
-        QString drawMethodDetail;
-        const bool isVulkan = isVulkanDrawMethod(argc, argv, &drawMethodDetail);
-        s_qpaPlatformNote = QStringLiteral("QT_QPA_PLATFORM=\"%1\" wayland=%2 x11=%3 %4")
-                                .arg(QString::fromLocal8Bit(platformEnv))
-                                .arg(isWayland)
-                                .arg(hasX11)
-                                .arg(drawMethodDetail);
-        if (isWayland && isVulkan && hasX11) {
-            ::qputenv("QT_QPA_PLATFORM", "xcb");
-            s_qpaPlatformNote.append(
-                QStringLiteral(" - using XWayland because Wayland has no window decorations "
-                               "with Vulkan"));
-        }
-    }
+    s_qpaPlatformOverride.applyForVulkan(argc, argv);
 #endif
 
     Application a(argc, argv);
@@ -590,7 +622,7 @@ int main(int argc, char **argv)
             QCoreApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings);
         }
         LOG_INFO() << "Linux version" << QSysInfo::productVersion();
-        LOG_INFO() << "QPA platform =" << a.platformName() << "-" << s_qpaPlatformNote;
+        LOG_INFO() << "QPA platform =" << a.platformName() << "-" << s_qpaPlatformOverride.note;
 #endif
         // Linear 16-bit GPU selects Vulkan here, before the first window.
         // A safe-mode restart passes OpenGL and graphicsBackend() keeps it.
