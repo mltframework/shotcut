@@ -210,7 +210,7 @@ int Controller::open(const QString &url, const QString &urlToSave, bool skipConv
         }
         updatePreviewProfile();
         setPreviewScale(Settings.playerPreviewScale());
-        if (url.endsWith(".mlt")) {
+        if (url.endsWith(".mlt") || url.endsWith(".xml")) {
             // Load the number of audio channels being used when this project was created.
             int channels = newProducer->get_int(kShotcutProjectAudioChannels);
             if (!channels)
