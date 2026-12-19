@@ -994,6 +994,10 @@ void MltXmlChecker::replaceWithVulkan(QString &mlt_service, QVector<MltProperty>
         new_mlt_service = "placebo.matte";
         newFilterName = isCircle ? "vulkanCropCircle" : "vulkanCropRectangle";
         properties.removeIf([](const auto &prop) { return prop.first == "circle"; });
+        for (auto &p : properties) {
+            if (p.first == "inside")
+                p.first = "invert";
+        }
         properties << MltProperty("shape", isCircle ? "circle" : "rectangle");
         properties << MltProperty("operation", "fill");
     } else if (mlt_service == "mask_start") {
@@ -1333,10 +1337,14 @@ void MltXmlChecker::replaceVulkanWithMovit(QString &mlt_service, QVector<MltProp
         newFilterName = isCircle ? "cropCircle" : "cropRectangle";
         properties.removeIf([](const auto &prop) {
             return prop.first == "shape" || prop.first == "operation" || prop.first == "rotation"
-                   || prop.first == "softness" || prop.first == "invert"
+                   || prop.first == "softness"
                    || (prop.first == "mlt_image_format"
                        && (prop.second == "private" || prop.second == "vulkan"));
         });
+        for (auto &p : properties) {
+            if (p.first == "invert")
+                p.first = "inside";
+        }
         properties << MltProperty("circle", isCircle ? "1" : "0");
     } else if (mlt_service == "mask_start") {
         QString innerFilter;

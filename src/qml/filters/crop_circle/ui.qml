@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020-2024 Meltytech, LLC
+ * Copyright (c) 2020-2026 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -27,6 +27,7 @@ Shotcut.KeyframableFilter {
         blockUpdate = true;
         slider.value = filter.getDouble('radius', position) * slider.maximumValue;
         colorSwatch.value = filter.getColor('color', position);
+        insideCheckbox.checked = filter.get('inside') === '1';
         radiusKeyframesButton.checked = filter.animateIn <= 0 && filter.animateOut <= 0 && filter.keyframeCount('radius') > 0;
         colorKeyframesButton.checked = filter.keyframeCount('color') > 0 && filter.animateIn <= 0 && filter.animateOut <= 0;
         blockUpdate = false;
@@ -42,14 +43,35 @@ Shotcut.KeyframableFilter {
     startValues: [0.5, Qt.rgba(0, 0, 0, 1)]
     middleValues: [0.5, Qt.rgba(0, 0, 0, 1)]
     endValues: [0.5, Qt.rgba(0, 0, 0, 1)]
+    function circleDrawRadius() {
+        // Stored radius is a fraction of half the frame diagonal. This makes the
+        // diameter 50% of the frame width, the width of a 25%/25%:50%x50% box.
+        var hypot = Math.sqrt(profile.width * profile.width + profile.height * profile.height);
+        if (!(hypot > 0))
+            return 0.35;
+        return Math.min(1, 0.5 * profile.width / hypot);
+    }
+
     width: 400
-    height: 100
+    height: 140
     Component.onCompleted: {
         filter.set('circle', 1);
         if (filter.isNew) {
             // Set default parameter values
             filter.set('color', Qt.rgba(0, 0, 0, 1));
             filter.set('radius', 0.5);
+            if (filter.isAtLeastVersion(4))
+                filter.set('inside', 0);
+            filter.savePreset(preset.parameters);
+            filter.set('color', Qt.rgba(1, 1, 1, 1));
+            filter.set('radius', circleDrawRadius());
+            if (filter.isAtLeastVersion(4))
+                filter.set('inside', 1);
+            filter.savePreset(preset.parameters, qsTr('Draw Circle'));
+            filter.set('color', Qt.rgba(0, 0, 0, 1));
+            filter.set('radius', 0.5);
+            if (filter.isAtLeastVersion(4))
+                filter.set('inside', 0);
         }
         setControls();
     }
@@ -58,6 +80,19 @@ Shotcut.KeyframableFilter {
         columns: 4
         anchors.fill: parent
         anchors.margins: 8
+
+        Label {
+            text: qsTr('Preset')
+            Layout.alignment: Qt.AlignRight
+        }
+
+        Shotcut.Preset {
+            id: preset
+
+            parameters: filter.isAtLeastVersion(4) ? ['radius', 'color', 'inside'] : ['radius', 'color']
+            Layout.columnSpan: 3
+            onPresetSelected: setControls()
+        }
 
         Label {
             text: qsTr('Radius')
@@ -113,10 +148,28 @@ Shotcut.KeyframableFilter {
                 text: qsTr('Transparent')
                 onClicked: colorSwatch.value = Qt.rgba(0, 0, 0, 0)
             }
+
+            CheckBox {
+                id: insideCheckbox
+
+                text: qsTr('Inside')
+                visible: filter.isAtLeastVersion(4)
+                onCheckedChanged: {
+                    if (!blockUpdate)
+                        filter.set('inside', checked);
+                }
+
+                Shotcut.HoverTip {
+                    text: qsTr('Put the color inside the shape and keep the image outside it')
+                }
+            }
         }
 
         Shotcut.UndoButton {
-            onClicked: colorSwatch.value = Qt.rgba(0, 0, 0, 1)
+            onClicked: {
+                colorSwatch.value = Qt.rgba(0, 0, 0, 1);
+                insideCheckbox.checked = false;
+            }
         }
 
         Shotcut.KeyframesButton {

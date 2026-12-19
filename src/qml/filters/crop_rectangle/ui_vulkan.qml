@@ -32,6 +32,7 @@ Shotcut.KeyframableFilter {
         blockUpdate = true;
         slider.value = filter.getDouble('radius', position) * slider.maximumValue;
         colorSwatch.value = filter.getColor('color', position);
+        invertCheckbox.checked = filter.get('invert') === '1';
         radiusKeyframesButton.checked = filter.keyframeCount('radius') > 0 && filter.animateIn <= 0 && filter.animateOut <= 0;
         colorKeyframesButton.checked = filter.keyframeCount('color') > 0 && filter.animateIn <= 0 && filter.animateOut <= 0;
         blockUpdate = false;
@@ -148,7 +149,7 @@ Shotcut.KeyframableFilter {
     middleValues: [0, Qt.rgba(0, 0, 0, 1)]
     endValues: [0, Qt.rgba(0, 0, 0, 1)]
     width: 400
-    height: 180
+    height: 200
     Component.onCompleted: {
         filter.blockSignals = true;
         filter.set(startValueRect, Qt.rect(0, 0, profile.width, profile.height));
@@ -161,7 +162,17 @@ Shotcut.KeyframableFilter {
             filter.set('color', Qt.rgba(0, 0, 0, 1));
             filter.set('radius', 0);
             filter.set(rectProperty, '0%/0%:100%x100%');
+            filter.set('invert', 0);
             filter.savePreset(preset.parameters);
+            filter.set(rectProperty, '25%/25%:50%x50%');
+            filter.set('color', Qt.rgba(1, 1, 1, 1));
+            filter.set('radius', 0);
+            filter.set('invert', 1);
+            filter.savePreset(preset.parameters, qsTr('Draw Box'));
+            filter.set('color', Qt.rgba(0, 0, 0, 1));
+            filter.set('radius', 0);
+            filter.set(rectProperty, '0%/0%:100%x100%');
+            filter.set('invert', 0);
         } else {
             filter.set(middleValueRect, filter.getRect(rectProperty, filter.animateIn + 1));
             if (filter.animateIn > 0) {
@@ -191,7 +202,7 @@ Shotcut.KeyframableFilter {
         Shotcut.Preset {
             id: preset
 
-            parameters: [rectProperty, 'radius', 'color']
+            parameters: [rectProperty, 'radius', 'color', 'invert']
             Layout.columnSpan: 3
             onBeforePresetLoaded: {
                 filterRect = Qt.rect(0, 0, 0, 0);
@@ -433,10 +444,27 @@ Shotcut.KeyframableFilter {
                 text: qsTr('Transparent')
                 onClicked: colorSwatch.value = Qt.rgba(0, 0, 0, 0)
             }
+
+            CheckBox {
+                id: invertCheckbox
+
+                text: qsTr('Inside')
+                onCheckedChanged: {
+                    if (!blockUpdate)
+                        filter.set('invert', checked);
+                }
+
+                Shotcut.HoverTip {
+                    text: qsTr('Put the color inside the shape and keep the image outside it')
+                }
+            }
         }
 
         Shotcut.UndoButton {
-            onClicked: colorSwatch.value = Qt.rgba(0, 0, 0, 1)
+            onClicked: {
+                colorSwatch.value = Qt.rgba(0, 0, 0, 1);
+                invertCheckbox.checked = false;
+            }
         }
 
         Shotcut.KeyframesButton {

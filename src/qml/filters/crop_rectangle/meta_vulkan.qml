@@ -5,7 +5,7 @@ Metadata {
     type: Metadata.Filter
     objectName: 'vulkanCropRectangle'
     name: qsTr('Crop: Rectangle')
-    keywords: qsTr('trim remove square', 'search keywords for the Crop: Rectangle video filter') + ' crop: rectangle #rgba #10bit'
+    keywords: qsTr('trim remove draw box square', 'search keywords for the Crop: Rectangle video filter') + ' crop: rectangle #rgba #10bit'
     mlt_service: 'placebo.matte'
     needsGPU: true
     isVulkan: true
