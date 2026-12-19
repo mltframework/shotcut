@@ -167,6 +167,10 @@ double SharedFrame::get_double(const char *name) const
 
 int SharedFrame::get_position() const
 {
+#ifdef CONSUMER_PLAYBACK_CONTROL
+    if (d->f.property_exists("playback_position"))
+        return d->f.get_int("playback_position");
+#endif
     return d->f.get_position();
 }
 

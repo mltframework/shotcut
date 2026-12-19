@@ -87,6 +87,8 @@ public:
     void closeConsumer();
     virtual void play(double speed = 1.0);
     bool isPaused() const;
+    double playbackSpeed() const;
+    int playbackPosition() const;
     virtual void pause(int position = -1);
     void stop();
     bool enableJack(bool enable = true);
@@ -237,6 +239,9 @@ private:
     void onJackStopped(int position);
     void stopJack();
     void initFiltersClipboard();
+    int setPlaybackSpeed(double speed);
+    void setPlaybackPosition(int position);
+    int pausePlaybackPosition() const;
 };
 
 } // namespace Mlt

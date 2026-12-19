@@ -279,7 +279,7 @@ void Controller::close()
     if (m_profile.is_explicit()) {
         if (holdConsumer && m_consumer && m_consumer->is_stopped()) {
             if (m_producer && !isPaused())
-                m_producer->set_speed(0);
+                setPlaybackSpeed(0.0);
         } else {
             pause();
         }
@@ -316,8 +316,7 @@ void Controller::play(double speed)
         else
             stopJack();
     }
-    if (m_producer)
-        m_producer->set_speed(speed);
+    setPlaybackSpeed(speed);
     if (m_consumer) {
         m_consumer->start();
         refreshConsumer(Settings.playerScrubAudio());
@@ -327,7 +326,54 @@ void Controller::play(double speed)
 
 bool Controller::isPaused() const
 {
-    return m_producer && qAbs(m_producer->get_speed()) < 0.1;
+    return m_producer && qAbs(playbackSpeed()) < 0.1;
+}
+
+int Controller::setPlaybackSpeed(double speed)
+{
+#ifdef CONSUMER_PLAYBACK_CONTROL
+    return m_consumer ? m_consumer->set("playback_speed", speed) : 1;
+#else
+    return m_producer ? m_producer->set_speed(speed) : 1;
+#endif
+}
+
+void Controller::setPlaybackPosition(int position)
+{
+#ifdef CONSUMER_PLAYBACK_CONTROL
+    if (m_consumer)
+        m_consumer->set("playback_seek_position", position);
+#else
+    if (m_producer)
+        m_producer->seek(position);
+#endif
+}
+
+double Controller::playbackSpeed() const
+{
+#ifdef CONSUMER_PLAYBACK_CONTROL
+    return m_consumer ? m_consumer->get_double("playback_speed") : 0.0;
+#else
+    return m_producer ? m_producer->get_speed() : 0.0;
+#endif
+}
+
+int Controller::playbackPosition() const
+{
+#ifdef CONSUMER_PLAYBACK_CONTROL
+    return m_consumer ? m_consumer->get_int("playback_current_position") : 0;
+#else
+    return m_producer && m_producer->is_valid() ? m_producer->position() : 0;
+#endif
+}
+
+int Controller::pausePlaybackPosition() const
+{
+#ifdef CONSUMER_PLAYBACK_CONTROL
+    return playbackPosition();
+#else
+    return m_consumer->position() + 1;
+#endif
 }
 
 static void fire_jack_seek_event(mlt_properties jack, int position)
@@ -338,11 +384,18 @@ static void fire_jack_seek_event(mlt_properties jack, int position)
 void Controller::pause(int position)
 {
     if (m_producer && !isPaused()) {
-        m_producer->set_speed(0);
+#ifndef CONSUMER_PLAYBACK_CONTROL
+        setPlaybackSpeed(0.0);
+#endif
         if (m_consumer && m_consumer->is_valid()) {
-            position = position > -1 ? position : m_consumer->position() + 1;
-            m_producer->seek(position);
+            position = position > -1 ? position : pausePlaybackPosition();
+#ifdef CONSUMER_PLAYBACK_CONTROL
+            setPlaybackSpeed(0.0);
+#endif
+            setPlaybackPosition(position);
+#ifndef CONSUMER_PLAYBACK_CONTROL
             m_consumer->purge();
+#endif
             m_consumer->start();
             // The following fixes a bug with frame-dropping. It is possible a video frame rendering
             // was just dropped. Then, Shotcut does not know the latest position. Next, a filter modifies
@@ -356,7 +409,7 @@ void Controller::pause(int position)
     }
     if (m_jackFilter) {
         stopJack();
-        int position = (m_producer && m_producer->is_valid()) ? m_producer->position() : 0;
+        int position = (m_producer && m_producer->is_valid()) ? playbackPosition() : 0;
         ++m_skipJackEvents;
         fire_jack_seek_event(m_jackFilter->get_properties(), position);
     }
@@ -371,8 +424,7 @@ void Controller::stop()
         m_consumer->set("scrub_keyframe", 0);
     if (m_consumer && !m_consumer->is_stopped())
         m_consumer->stop();
-    if (m_producer)
-        m_producer->seek(0);
+    setPlaybackPosition(0);
     stopJack();
 }
 
@@ -385,8 +437,8 @@ void Controller::on_jack_started(mlt_properties, void *object, mlt_event_data da
 void Controller::onJackStarted(int position)
 {
     if (m_producer) {
-        m_producer->set_speed(1);
-        m_producer->seek(position);
+        setPlaybackSpeed(1.0);
+        setPlaybackPosition(position);
         Controller::refreshConsumer();
     }
 }
@@ -405,12 +457,12 @@ void Controller::onJackStopped(int position)
         if (m_producer) {
             if (!isPaused()) {
                 Event *event = m_consumer->setup_wait_for("consumer-sdl-paused");
-                int result = m_producer->set_speed(0);
+                int result = setPlaybackSpeed(0.0);
                 if (result == 0 && m_consumer->is_valid() && !m_consumer->is_stopped())
                     m_consumer->wait_for(event);
                 delete event;
             }
-            m_producer->seek(position);
+            setPlaybackPosition(position);
         }
         if (m_consumer && m_consumer->get_int("real_time") >= -1)
             m_consumer->purge();
@@ -537,8 +589,8 @@ void Controller::seek(int position)
     if (m_producer) {
         // Always pause before seeking (if not already paused).
         if (Settings.playerPauseAfterSeek())
-            m_producer->set_speed(0);
-        m_producer->seek(position);
+            setPlaybackSpeed(0.0);
+        setPlaybackPosition(position);
         if (m_consumer && m_consumer->is_valid()) {
             if (m_scrubbing) {
                 m_consumer->set("scrub_keyframe", 1);
@@ -701,12 +753,20 @@ int Controller::consumerChanged()
 {
     int error = 0;
     if (m_consumer) {
+#ifdef CONSUMER_PLAYBACK_CONTROL
+        const int position = playbackPosition();
+        const double speed = playbackSpeed();
+#endif
         bool jackEnabled = !m_jackFilter.isNull();
         m_consumer->stop();
         m_consumer.reset();
         m_jackFilter.reset();
         error = reconfigure(false);
         if (m_consumer) {
+#ifdef CONSUMER_PLAYBACK_CONTROL
+            setPlaybackPosition(position);
+            setPlaybackSpeed(speed);
+#endif
             enableJack(jackEnabled);
             setVolume(m_volume);
             m_consumer->start();
@@ -941,25 +1001,64 @@ bool Controller::isProjectProducer(Service *service)
                || service->get(kShotcutXmlProperty));
 }
 
+static double stepPlaybackSpeed(double speed, int direction, bool forceChangeDirection)
+{
+    if (speed == 0.0 || (forceChangeDirection && speed * direction < 0.0))
+        return direction;
+
+#if !defined(CONSUMER_PLAYBACK_CONTROL) && LIBMLT_VERSION_INT < ((7 << 16) + (43 << 8))
+    if (speed * direction > 0.0)
+        return speed * 2.0;
+    return direction < 0 ? std::floor(speed * 0.5) : std::ceil(speed * 0.5);
+#else
+    const double magnitude = std::abs(speed);
+    if (speed * direction > 0.0) {
+        if (magnitude < 0.25)
+            return direction * 0.25;
+        if (magnitude < 0.5)
+            return direction * 0.5;
+        if (magnitude < 1.0)
+            return direction;
+        int exponent;
+        std::frexp(magnitude, &exponent);
+        return direction * std::ldexp(1.0, exponent);
+    }
+
+    if (magnitude <= 0.25)
+        return 0.0;
+    if (magnitude <= 0.5)
+        return -direction * 0.25;
+    if (magnitude <= 1.0)
+        return -direction * 0.5;
+    int exponent;
+    const double fraction = std::frexp(magnitude, &exponent);
+    return -direction * std::ldexp(1.0, exponent - (fraction == 0.5 ? 2 : 1));
+#endif
+}
+
 void Controller::rewind(bool forceChangeDirection)
 {
     if (!m_producer || !m_producer->is_valid())
         return;
-    // Starting the consumer when producer at its end fails. So, first seek to
-    // frame before last.
+#ifdef CONSUMER_PLAYBACK_CONTROL
+    if (!m_consumer)
+        return;
+#endif
+        // Starting the consumer when producer at its end fails. So, first seek to
+        // frame before last.
+#ifdef CONSUMER_PLAYBACK_CONTROL
+    if (playbackPosition() >= m_producer->get_length() - 1)
+        seek(qMax(0, m_producer->get_length() - 2));
+#else
     if (m_producer->position() >= m_producer->get_length() - 1)
         m_producer->seek(m_producer->get_length() - 2);
-    double speed = m_producer->get_speed();
+#endif
+    double speed = playbackSpeed();
     if (speed == 0.0) {
         play(-1.0);
     } else {
         stopJack();
-        if (forceChangeDirection && speed > 0.0)
-            speed = -0.5;
-        if (speed < 0.0)
-            m_producer->set_speed(speed * 2.0);
-        else
-            m_producer->set_speed(::floor(speed * 0.5));
+        setPlaybackSpeed(stepPlaybackSpeed(speed, -1, forceChangeDirection));
         if (m_consumer && m_consumer->is_valid())
             m_consumer->purge();
     }
@@ -969,17 +1068,16 @@ void Controller::fastForward(bool forceChangeDirection)
 {
     if (!m_producer || !m_producer->is_valid())
         return;
-    double speed = m_producer->get_speed();
+#ifdef CONSUMER_PLAYBACK_CONTROL
+    if (!m_consumer)
+        return;
+#endif
+    double speed = playbackSpeed();
     if (speed == 0.0) {
         play(1.0);
     } else {
         stopJack();
-        if (forceChangeDirection && speed < 0.0)
-            speed = 0.5;
-        if (speed > 0.0)
-            m_producer->set_speed(speed * 2.0);
-        else
-            m_producer->set_speed(::ceil(speed * 0.5));
+        setPlaybackSpeed(stepPlaybackSpeed(speed, 1, forceChangeDirection));
         if (m_consumer && m_consumer->is_valid())
             m_consumer->purge();
     }
@@ -1082,15 +1180,24 @@ void Controller::reload(const QString &xml)
 {
     if (!m_consumer || !m_consumer->is_valid() || !m_producer || !m_producer->is_valid())
         return;
+#ifdef CONSUMER_PLAYBACK_CONTROL
+    int position = playbackPosition();
+#else
     const char *position = m_consumer->frames_to_time(m_consumer->position());
-    double speed = m_producer->get_speed();
+#endif
+    double speed = playbackSpeed();
     QString loadXml = xml;
     if (loadXml.isEmpty())
         loadXml = XML();
     stop();
     if (!setProducer(new Mlt::Producer(profile(), "xml-string", loadXml.toUtf8().constData()))) {
-        if (m_producer && m_producer->is_valid())
+        if (m_producer && m_producer->is_valid()) {
+#ifdef CONSUMER_PLAYBACK_CONTROL
+            seek(position);
+#else
             m_producer->seek(position);
+#endif
+        }
         play(speed);
     }
 }
