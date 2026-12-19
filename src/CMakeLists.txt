@@ -70,6 +70,7 @@ add_executable(shotcut WIN32 MACOSX_BUNDLE
   dialogs/multifileexportdialog.cpp dialogs/multifileexportdialog.h
   dialogs/resourcedialog.cpp dialogs/resourcedialog.h
   dialogs/saveimagedialog.cpp dialogs/saveimagedialog.h
+  dialogs/simpleshapedialog.cpp dialogs/simpleshapedialog.h
   dialogs/slideshowgeneratordialog.cpp dialogs/slideshowgeneratordialog.h
   dialogs/speechdialog.h dialogs/speechdialog.cpp
   dialogs/subtitletrackdialog.cpp dialogs/subtitletrackdialog.h

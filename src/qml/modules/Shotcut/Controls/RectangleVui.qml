@@ -61,6 +61,8 @@ Shotcut.VuiBase {
         return value;
     }
 
+    // Handles are placed from this rect. Wheel zoom starts from it too, including
+    // the full frame substituted for a non-positive stored rect.
     function displayRect(pixelRect) {
         if (pixelRect.width <= 0 || pixelRect.height <= 0)
             return Qt.rect(0, 0, profile.width, profile.height);
@@ -194,16 +196,8 @@ Shotcut.VuiBase {
         blockUpdate = false;
     }
 
-    function applyRectEdit(position) {
-        var rect = rectangle.rectangle;
-        var pixel = Qt.rect(rect.x / rectangle.widthScale, rect.y / rectangle.heightScale, rect.width / rectangle.widthScale, rect.height / rectangle.heightScale);
-        if ((filterRect.width <= 0 || filterRect.height <= 0) && sameRect(pixel, displayRect(filterRect)))
-            return;
+    function commitRect(position) {
         blockUpdate = true;
-        filterRect.x = pixel.x;
-        filterRect.y = pixel.y;
-        filterRect.width = pixel.width;
-        filterRect.height = pixel.height;
         if (!rectKeyframes) {
             writeRect(filterRect, null);
             blockUpdate = false;
@@ -238,6 +232,19 @@ Shotcut.VuiBase {
         blockUpdate = false;
     }
 
+    function applyRectEdit(position) {
+        var rect = rectangle.rectangle;
+        var pixel = Qt.rect(rect.x / rectangle.widthScale, rect.y / rectangle.heightScale, rect.width / rectangle.widthScale, rect.height / rectangle.heightScale);
+        if ((filterRect.width <= 0 || filterRect.height <= 0) && sameRect(pixel, displayRect(filterRect)))
+            return;
+        blockUpdate = true;
+        filterRect.x = pixel.x;
+        filterRect.y = pixel.y;
+        filterRect.width = pixel.width;
+        filterRect.height = pixel.height;
+        commitRect(position);
+    }
+
     function applyRotation(value, position) {
         if (!rotationProperty)
             return;
@@ -253,31 +260,6 @@ Shotcut.VuiBase {
         filter.blockSignals = false;
         filter.changed();
         blockUpdate = false;
-    }
-
-    // A non-positive stored rect is drawn as the full frame. Wheel zoom starts from that frame.
-    function zoomBaseRect() {
-        if (filterRect.width <= 0 || filterRect.height <= 0)
-            return displayRect(filterRect);
-        return Qt.rect(filterRect.x, filterRect.y, filterRect.width, filterRect.height);
-    }
-
-    function updateScale(scale) {
-        if (!(scale > 0.0001))
-            return;
-        var current = zoomBaseRect();
-        if (Math.abs(scale - current.width / Math.max(profile.width, 1)) <= 0.01)
-            return;
-        var aspect = current.width / Math.max(current.height, 1);
-        var centerX = current.x + current.width / 2;
-        var centerY = current.y + current.height / 2;
-        current.width = profile.width * Math.min(scale, 10);
-        current.height = current.width / Math.max(aspect, 1e-06);
-        current.x = centerX - current.width / 2;
-        current.y = centerY - current.height / 2;
-        filterRect = current;
-        rectangle.setHandles(filterRect);
-        applyRectEdit(getPosition());
     }
 
     function snapRotation(degrees, strength) {
@@ -336,9 +318,13 @@ Shotcut.VuiBase {
                     rectangle.rotation = degrees;
                     applyRotation(rectangle.rotation % 360, getPosition());
                 } else if (!blockUpdate) {
-                    var scale = zoomBaseRect().width / Math.max(profile.width, 1);
-                    scale += wheel.angleDelta.y / 120 / 10;
-                    updateScale(Math.min(scale, 10));
+                    // displayRect is the same rect passed to setHandles.
+                    var next = Shotcut.RectZoom.rectAfterWheel(displayRect(filterRect), profile.width, wheel.angleDelta.y);
+                    if (!next)
+                        return;
+                    filterRect = next;
+                    rectangle.setHandles(displayRect(filterRect));
+                    commitRect(getPosition());
                 }
             }
         }

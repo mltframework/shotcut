@@ -302,6 +302,7 @@ private slots:
     void onNoMoreEmptyTracks(bool isAudio);
     void addGenerator();
     void addAdjustmentClip();
+    void addSimpleShape();
     void onBulkUpdateFinished();
 };
 

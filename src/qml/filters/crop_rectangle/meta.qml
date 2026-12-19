@@ -5,7 +5,7 @@ Metadata {
     type: Metadata.Filter
     objectName: 'cropRectangle'
     name: qsTr('Crop: Rectangle')
-    keywords: qsTr('trim remove square', 'search keywords for the Crop: Rectangle video filter') + ' crop: rectangle #rgba #10bit'
+    keywords: qsTr('trim remove draw box square', 'search keywords for the Crop: Rectangle video filter') + ' crop: rectangle #rgba #10bit'
     mlt_service: 'qtcrop'
     qml: 'ui.qml'
     vui: 'vui.qml'
@@ -30,7 +30,7 @@ Metadata {
                 maximum: 1
             },
             Parameter {
-                name: qsTr('Padding color')
+                name: qsTr('Color')
                 property: 'color'
                 isCurve: false
                 isColor: true
