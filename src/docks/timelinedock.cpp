@@ -65,11 +65,24 @@
 #include <QToolBar>
 #include <QToolButton>
 #include <QVBoxLayout>
+#include <QVersionNumber>
 #include <QWidgetAction>
 #include <qlistwidget.h>
 
 #include <algorithm>
 #include <cmath>
+
+namespace {
+bool qtcropSupportsInside()
+{
+    QScopedPointer<Mlt::Properties> metadata(
+        MLT.repository()->metadata(mlt_service_filter_type, "qtcrop"));
+    if (!metadata || !metadata->is_valid() || !metadata->get("version"))
+        return false;
+    const auto version = QVersionNumber::fromString(QString::fromLatin1(metadata->get("version")));
+    return version >= QVersionNumber(4);
+}
+} // namespace
 
 static const char *kFileUrlProtocol = "file://";
 static const char *kFilesUrlDelimiter = ",file://";
@@ -1562,7 +1575,11 @@ void TimelineDock::setupActions()
             if (mltProducers->get_data("qtext") && mltFilters->get_data("dynamictext")) {
                 menu->addAction(tr("Text"), this, SLOT(addGenerator()))->setObjectName("text");
             }
-            if (mltFilters->get_data("qtcrop") || mltFilters->get_data("placebo.matte")) {
+            // Inside is qtcrop version 4. Vulkan matte uses invert and is not version-gated.
+            const bool cpuShapes = !Settings.isVulkan() && mltFilters->get_data("qtcrop")
+                                   && qtcropSupportsInside();
+            const bool gpuShapes = Settings.isVulkan() && mltFilters->get_data("placebo.matte");
+            if (cpuShapes || gpuShapes) {
                 menu->addAction(tr("Simple Shape"), this, SLOT(addGenerator()))
                     ->setObjectName("simpleshape");
             }
@@ -5259,6 +5276,10 @@ void TimelineDock::addSimpleShape()
     MLT.setDurationFromDefault(&producer);
 
     const bool vulkan = Settings.isVulkan();
+    if (!vulkan && !qtcropSupportsInside()) {
+        LOG_ERROR() << "Simple Shape requires qtcrop version 4";
+        return;
+    }
     const char *service = vulkan ? "placebo.matte" : "qtcrop";
     Mlt::Filter filter(profile, service);
     if (!filter.is_valid()) {

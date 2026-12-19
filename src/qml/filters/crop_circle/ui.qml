@@ -27,6 +27,7 @@ Shotcut.KeyframableFilter {
     property string rectProperty: 'rect'
     property rect filterRect
     property bool rectTimeEnabled: true
+    property int radiusKeyframeWrites: 0
 
     function isGpu() {
         return filter.get('mlt_service') === 'placebo.matte';
@@ -122,7 +123,28 @@ Shotcut.KeyframableFilter {
         }
     }
 
+    function refreshRectCaches() {
+        // Sample with a position. getRect() without one parses an animation string as a single rect.
+        var wasBlocked = filter.blockSignals;
+        filter.blockSignals = true;
+        var middle = filter.getRect(rectProperty, filter.animateIn > 0 ? filter.animateIn + 1 : 0);
+        filter.set(middleValueRect, middle);
+        if (filter.animateIn > 0)
+            filter.set(startValueRect, filter.getRect(rectProperty, 0));
+        else
+            filter.set(startValueRect, middle);
+        if (filter.animateOut > 0)
+            filter.set(endValueRect, filter.getRect(rectProperty, filter.duration - 1));
+        else
+            filter.set(endValueRect, middle);
+        filter.blockSignals = wasBlocked;
+    }
+
     function reloadRadiusSamples() {
+        // updateFilter() emits changed after the first radius keyframe. Reading
+        // here would copy that one value over the middle and end samples.
+        if (radiusKeyframeWrites > 0)
+            return;
         var index = keyframableParameters.indexOf('radius');
         if (index < 0 || filter.get('radius') === '')
             return;
@@ -141,15 +163,39 @@ Shotcut.KeyframableFilter {
         }
     }
 
+    function updateRadiusKeyframes(value, button, position) {
+        radiusKeyframeWrites += 1;
+        updateFilter('radius', value, button, position);
+        radiusKeyframeWrites -= 1;
+        if (radiusKeyframeWrites === 0)
+            reloadRadiusSamples();
+    }
+
+    function circleRadiusToRestore() {
+        // A positive value is already a circle. Zero and negative are ellipse or empty.
+        // An animation string parses as 0, so callers that still have keyframes must not use this.
+        var current = filter.getDouble('radius');
+        if (current > 0)
+            return current;
+        if (filter.get('_shotcut:circleRadius') !== '') {
+            var saved = filter.getDouble('_shotcut:circleRadius');
+            if (saved > 0)
+                return saved;
+        }
+        return 0.5;
+    }
+
     function useEllipse() {
         blockUpdate = true;
+        var current = filter.getDouble('radius');
         if (!isGpu()) {
-            var current = filter.getDouble('radius');
             if (current >= 0)
                 filter.set('_shotcut:circleRadius', current);
             filter.resetProperty('radius');
             filter.set('radius', -1);
         } else {
+            if (current > 0)
+                filter.set('_shotcut:circleRadius', current);
             filter.set('shape', 'ellipse');
         }
         if (!(filterRect.width > 0) || !(filterRect.height > 0)) {
@@ -171,16 +217,14 @@ Shotcut.KeyframableFilter {
         var cy = filterRect.y + filterRect.height / 2;
         filterRect = Qt.rect(cx, cy, 0, 0);
         updateFilterRect(getPosition());
-        if (!isGpu()) {
-            var saved = 0.5;
-            if (filter.get('_shotcut:circleRadius') !== '')
-                saved = filter.getDouble('_shotcut:circleRadius');
-            if (saved < 0)
-                saved = 0.5;
+        if (isGpu())
+            filter.set('shape', 'circle');
+        // Vulkan keeps a keyframed or already-positive radius. Radius 0 is the invisible ellipse case.
+        var keepGpuRadius = isGpu() && (filter.keyframeCount('radius') > 0 || filter.getDouble('radius') > 0);
+        if (!keepGpuRadius) {
+            var saved = circleRadiusToRestore();
             filter.resetProperty('radius');
             filter.set('radius', saved);
-        } else {
-            filter.set('shape', 'circle');
         }
         blockUpdate = false;
         setControls();
@@ -194,12 +238,13 @@ Shotcut.KeyframableFilter {
         if (rect.width === 0 && rect.height === 0)
             return;
         filter.setRectNoUndo(rectProperty, Qt.rect(rect.x + rect.width / 2, rect.y + rect.height / 2, 0, 0));
+        refreshRectCaches();
     }
 
     function updateParameters() {
         updateFilterRect(null);
         if (!isEllipse() || isGpu())
-            updateFilter('radius', slider.value / slider.maximumValue, radiusKeyframesButton, null);
+            updateRadiusKeyframes(slider.value / slider.maximumValue, radiusKeyframesButton, null);
         updateFilter('color', colorSwatch.value, colorKeyframesButton, null);
     }
 
@@ -290,6 +335,7 @@ Shotcut.KeyframableFilter {
                 setRectControls();
                 initializeSimpleKeyframes();
                 collapseCircleRect();
+                refreshRectCaches();
                 setRectControls();
             }
         }
@@ -329,7 +375,10 @@ Shotcut.KeyframableFilter {
             maximumValue: 100
             decimals: 1
             suffix: ' %'
-            onValueChanged: updateFilter('radius', value / maximumValue, radiusKeyframesButton, getPosition())
+            onValueChanged: {
+                if (!blockUpdate)
+                    updateRadiusKeyframes(value / maximumValue, radiusKeyframesButton, getPosition());
+            }
         }
 
         Shotcut.UndoButton {
