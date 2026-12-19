@@ -1255,8 +1255,7 @@ void Player::onTabBarClicked(int index)
             m_pauseAfterOpen = true;
             const int position = MLT.savedProducerPosition();
             MAIN.open(new Mlt::Producer(MLT.savedProducer()));
-            if (position >= 0 && MLT.producer() && MLT.producer()->is_valid()
-                && MLT.savedProducer()
+            if (position >= 0 && MLT.producer() && MLT.producer()->is_valid() && MLT.savedProducer()
                 && MLT.producer()->get_producer() == MLT.savedProducer()->get_producer())
                 MLT.seek(position);
         }

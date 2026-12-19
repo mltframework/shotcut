@@ -946,10 +946,10 @@ bool Controller::isProjectProducer(Service *service)
 
 void Controller::rewind(bool forceChangeDirection)
 {
-    if (!m_producer || !m_producer->is_valid())
-        return;
     // Starting the consumer when producer at its end fails. So, first seek to
     // frame before last.
+    if (!m_producer || !m_producer->is_valid())
+        return;
 #ifdef CONSUMER_PLAYBACK_CONTROL
     if (!m_consumer)
         return;
