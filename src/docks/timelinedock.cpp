@@ -27,6 +27,7 @@
 #include "dialogs/editmarkerdialog.h"
 #include "dialogs/longuitask.h"
 #include "dialogs/resourcedialog.h"
+#include "dialogs/simpleshapedialog.h"
 #include "jobs/meltjob.h"
 #include "mainwindow.h"
 #include "models/audiolevelstask.h"
@@ -64,10 +65,24 @@
 #include <QToolBar>
 #include <QToolButton>
 #include <QVBoxLayout>
+#include <QVersionNumber>
 #include <QWidgetAction>
 #include <qlistwidget.h>
 
+#include <algorithm>
 #include <cmath>
+
+namespace {
+bool qtcropSupportsInside()
+{
+    QScopedPointer<Mlt::Properties> metadata(
+        MLT.repository()->metadata(mlt_service_filter_type, "qtcrop"));
+    if (!metadata || !metadata->is_valid() || !metadata->get("version"))
+        return false;
+    const auto version = QVersionNumber::fromString(QString::fromLatin1(metadata->get("version")));
+    return version >= QVersionNumber(4);
+}
+} // namespace
 
 static const char *kFileUrlProtocol = "file://";
 static const char *kFilesUrlDelimiter = ",file://";
@@ -1559,6 +1574,14 @@ void TimelineDock::setupActions()
             menu->addAction(tr("Color"), this, SLOT(addGenerator()))->setObjectName("color");
             if (mltProducers->get_data("qtext") && mltFilters->get_data("dynamictext")) {
                 menu->addAction(tr("Text"), this, SLOT(addGenerator()))->setObjectName("text");
+            }
+            // Inside is qtcrop version 4. Vulkan matte uses invert and is not version-gated.
+            const bool cpuShapes = !Settings.isVulkan() && mltFilters->get_data("qtcrop")
+                                   && qtcropSupportsInside();
+            const bool gpuShapes = Settings.isVulkan() && mltFilters->get_data("placebo.matte");
+            if (cpuShapes || gpuShapes) {
+                menu->addAction(tr("Simple Shape"), this, SLOT(addGenerator()))
+                    ->setObjectName("simpleshape");
             }
         }
         if (mltProducers->get_data("glaxnimate")) {
@@ -5225,6 +5248,82 @@ void TimelineDock::addGenerator()
         addGenerator(new BlipProducerWidget(this));
     else if (sender()->objectName() == "adjustment")
         addAdjustmentClip();
+    else if (sender()->objectName() == "simpleshape")
+        addSimpleShape();
+}
+
+void TimelineDock::addSimpleShape()
+{
+    SimpleShapeDialog dialog(this);
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+
+    auto &profile = MLT.profile();
+    Mlt::Producer producer(profile, "color:");
+    if (!producer.is_valid())
+        return;
+    producer.set("resource", "#00000000");
+    producer.set("mlt_image_format", "rgba");
+    const QString caption = dialog.caption();
+    producer.set(kShotcutCaptionProperty, caption.toUtf8().constData());
+    const QColor color = dialog.color();
+    const QString colorString = QString::asprintf("#%02X%02X%02X%02X",
+                                                  color.alpha(),
+                                                  color.red(),
+                                                  color.green(),
+                                                  color.blue());
+    producer.set(kShotcutDetailProperty, colorString.toLatin1().constData());
+    MLT.setDurationFromDefault(&producer);
+
+    const bool vulkan = Settings.isVulkan();
+    if (!vulkan && !qtcropSupportsInside()) {
+        LOG_ERROR() << "Simple Shape requires qtcrop version 4";
+        return;
+    }
+    const char *service = vulkan ? "placebo.matte" : "qtcrop";
+    Mlt::Filter filter(profile, service);
+    if (!filter.is_valid()) {
+        LOG_ERROR() << "Simple Shape filter is unavailable" << service;
+        return;
+    }
+    const bool circle = dialog.shape() != SimpleShapeDialog::Rectangle;
+    const bool ellipse = dialog.shape() == SimpleShapeDialog::Ellipse;
+    const QString filterName = circle ? (vulkan ? QStringLiteral("vulkanCropCircle")
+                                                : QStringLiteral("cropCircle"))
+                                      : (vulkan ? QStringLiteral("vulkanCropRectangle")
+                                                : QStringLiteral("cropRectangle"));
+    filter.set(kShotcutFilterProperty, filterName.toUtf8().constData());
+    if (vulkan) {
+        const char *shape = "rectangle";
+        if (ellipse)
+            shape = "ellipse";
+        else if (circle)
+            shape = "circle";
+        filter.set("shape", shape);
+        filter.set("operation", "fill");
+        filter.set("invert", 1);
+    } else {
+        filter.set("circle", circle ? 1 : 0);
+        filter.set("inside", 1);
+    }
+    if (circle && !ellipse) {
+        filter.set("rect", "50%/50%:0%x0%");
+        const double span = std::hypot(profile.width(), profile.height());
+        double radius = 0.5;
+        if (span > 0.0)
+            radius = std::min(1.0, 0.5 * profile.width() / span);
+        filter.set("radius", radius);
+    } else {
+        filter.set("rect", "25%/25%:50%x50%");
+        filter.set("radius", (!vulkan && ellipse) ? -1.0 : 0.0);
+    }
+    filter.set("color", colorString.toLatin1().constData());
+    filter.set_in_and_out(producer.get_in(), producer.get_out());
+    producer.attach(filter);
+
+    const int trackIndex = addTrackIfNeeded(VideoTrackType);
+    overwrite(trackIndex, -1, MLT.XML(&producer), false);
+    MAIN.onFiltersDockTriggered();
 }
 
 void TimelineDock::addAdjustmentClip()

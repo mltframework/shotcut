@@ -46,12 +46,16 @@ Shotcut.VuiBase {
     }
 
     function updateFilter(position) {
-        blockUpdate = true;
         var rect = rectangle.rectangle;
         filterRect.x = Math.round(rect.x / rectangle.widthScale);
         filterRect.y = Math.round(rect.y / rectangle.heightScale);
         filterRect.width = Math.round(rect.width / rectangle.widthScale);
         filterRect.height = Math.round(rect.height / rectangle.heightScale);
+        commitRect(position);
+    }
+
+    function commitRect(position) {
+        blockUpdate = true;
         if (position !== null) {
             filter.blockSignals = true;
             if (position <= 0 && filter.animateIn > 0)
@@ -82,7 +86,7 @@ Shotcut.VuiBase {
     }
 
     Component.onCompleted: {
-        application.showStatusMessage(qsTr('Click in rectangle + hold Shift to drag'));
+        application.showStatusMessage(qsTr('Click in rectangle + hold Shift to drag, Wheel to zoom'));
         setRectangleControl();
     }
 
@@ -128,5 +132,22 @@ Shotcut.VuiBase {
         }
 
         target: producer
+    }
+
+    MouseArea {
+        anchors.fill: parent
+        acceptedButtons: Qt.NoButton
+        scrollGestureEnabled: true
+        onWheel: wheel => {
+            // filterRect is the rect passed to setHandles. Do not substitute a full frame.
+            if (blockUpdate || !rectangle.enabled)
+                return;
+            var next = Shotcut.RectZoom.rectAfterWheel(filterRect, profile.width, wheel.angleDelta.y);
+            if (!next)
+                return;
+            filterRect = next;
+            rectangle.setHandles(filterRect);
+            commitRect(getPosition());
+        }
     }
 }
