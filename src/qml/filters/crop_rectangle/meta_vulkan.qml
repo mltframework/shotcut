@@ -32,7 +32,7 @@ Metadata {
                 maximum: 1
             },
             Parameter {
-                name: qsTr('Padding color')
+                name: qsTr('Color')
                 property: 'color'
                 isCurve: false
                 isColor: true

@@ -985,20 +985,33 @@ void MltXmlChecker::replaceWithVulkan(QString &mlt_service, QVector<MltProperty>
                          QStringLiteral("param."));
     } else if (mlt_service == "qtcrop") {
         bool isCircle = false;
+        bool isEllipse = false;
         for (const auto &p : properties) {
-            if (p.first == "circle" && p.second == "1") {
+            if (p.first == "circle" && p.second == "1")
                 isCircle = true;
-                break;
+            if (p.first == "radius") {
+                bool ok = false;
+                const double radius = p.second.toDouble(&ok);
+                if ((ok && radius < 0.0) || p.second.contains(QLatin1String("=-")))
+                    isEllipse = true;
             }
         }
+        isEllipse = isEllipse && isCircle;
         new_mlt_service = "placebo.matte";
         newFilterName = isCircle ? "vulkanCropCircle" : "vulkanCropRectangle";
         properties.removeIf([](const auto &prop) { return prop.first == "circle"; });
         for (auto &p : properties) {
             if (p.first == "inside")
                 p.first = "invert";
+            else if (isEllipse && p.first == "radius")
+                p.second = QStringLiteral("0");
         }
-        properties << MltProperty("shape", isCircle ? "circle" : "rectangle");
+        const char *shape = "rectangle";
+        if (isEllipse)
+            shape = "ellipse";
+        else if (isCircle)
+            shape = "circle";
+        properties << MltProperty("shape", shape);
         properties << MltProperty("operation", "fill");
     } else if (mlt_service == "mask_start") {
         QString innerFilter;
@@ -1327,10 +1340,13 @@ void MltXmlChecker::replaceVulkanWithMovit(QString &mlt_service, QVector<MltProp
         }
     } else if (mlt_service == "placebo.matte") {
         bool isCircle = false;
+        bool isEllipse = false;
         for (const auto &p : properties) {
-            if (p.first == "shape" && p.second == "circle") {
+            if (p.first == "shape" && p.second == "circle")
                 isCircle = true;
-                break;
+            else if (p.first == "shape" && p.second == "ellipse") {
+                isCircle = true;
+                isEllipse = true;
             }
         }
         new_mlt_service = "qtcrop";
@@ -1341,10 +1357,18 @@ void MltXmlChecker::replaceVulkanWithMovit(QString &mlt_service, QVector<MltProp
                    || (prop.first == "mlt_image_format"
                        && (prop.second == "private" || prop.second == "vulkan"));
         });
+        bool hasRadius = false;
         for (auto &p : properties) {
             if (p.first == "invert")
                 p.first = "inside";
+            else if (p.first == "radius") {
+                hasRadius = true;
+                if (isEllipse)
+                    p.second = QStringLiteral("-1");
+            }
         }
+        if (isEllipse && !hasRadius)
+            properties << MltProperty("radius", "-1");
         properties << MltProperty("circle", isCircle ? "1" : "0");
     } else if (mlt_service == "mask_start") {
         QString innerFilter;

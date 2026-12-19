@@ -420,7 +420,7 @@ Shotcut.KeyframableFilter {
         }
 
         Label {
-            text: qsTr('Padding color')
+            text: qsTr('Color')
             Layout.alignment: Qt.AlignRight
         }
 

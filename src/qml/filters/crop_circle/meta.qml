@@ -8,14 +8,20 @@ Metadata {
     keywords: qsTr('trim remove draw oval ellipse', 'search keywords for the Crop: Circle video filter') + ' crop: circle #rgba #10bit'
     mlt_service: 'qtcrop'
     qml: 'ui.qml'
+    vui: 'vui.qml'
     icon: 'icon.webp'
     help: 'https://forum.shotcut.org/t/crop-circle/12838/1'
 
     keyframes {
         allowAnimateIn: true
         allowAnimateOut: true
-        simpleProperties: ['radius', 'color']
+        simpleProperties: ['rect', 'radius', 'color']
         parameters: [
+            Parameter {
+                name: qsTr('Position / Size')
+                property: 'rect'
+                isRectangle: true
+            },
             Parameter {
                 name: qsTr('Radius')
                 property: 'radius'

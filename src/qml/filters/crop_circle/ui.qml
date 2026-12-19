@@ -21,21 +21,185 @@ import Shotcut.Controls as Shotcut
 import org.shotcut.qml as Shotcut
 
 Shotcut.KeyframableFilter {
+    property string startValueRect: '_shotcut:startValue'
+    property string middleValueRect: '_shotcut:middleValue'
+    property string endValueRect: '_shotcut:endValue'
+    property string rectProperty: 'rect'
+    property rect filterRect
+    property bool rectTimeEnabled: true
+
+    function isGpu() {
+        return filter.get('mlt_service') === 'placebo.matte';
+    }
+
+    function insideProperty() {
+        return isGpu() ? 'invert' : 'inside';
+    }
+
+    function supportsInside() {
+        return isGpu() || filter.isAtLeastVersion(4);
+    }
+
+    function isEllipse() {
+        if (isGpu())
+            return filter.get('shape') === 'ellipse';
+        return filter.getDouble('radius') < 0;
+    }
 
     function setControls() {
         var position = getPosition();
         blockUpdate = true;
-        slider.value = filter.getDouble('radius', position) * slider.maximumValue;
+        // resetProperty() emits changed while radius is missing. Do not pull that 0 into the slider.
+        if (filter.get('radius') !== '') {
+            var radius = filter.getDouble('radius', position);
+            if (radius >= 0)
+                slider.value = radius * slider.maximumValue;
+        }
         colorSwatch.value = filter.getColor('color', position);
-        insideCheckbox.checked = filter.get('inside') === '1';
+        insideCheckbox.checked = filter.get(insideProperty()) === '1';
+        ellipseCheckbox.checked = isEllipse();
         radiusKeyframesButton.checked = filter.animateIn <= 0 && filter.animateOut <= 0 && filter.keyframeCount('radius') > 0;
         colorKeyframesButton.checked = filter.keyframeCount('color') > 0 && filter.animateIn <= 0 && filter.animateOut <= 0;
         blockUpdate = false;
-        slider.enabled = position <= 0 || (position >= (filter.animateIn - 1) && position <= (filter.duration - filter.animateOut)) || position >= (filter.duration - 1);
+        var timeEnabled = position <= 0 || (position >= (filter.animateIn - 1) && position <= (filter.duration - filter.animateOut)) || position >= (filter.duration - 1);
+        slider.enabled = timeEnabled && !ellipseCheckbox.checked;
+        radiusKeyframesButton.enabled = !ellipseCheckbox.checked;
+        radiusUndo.enabled = !ellipseCheckbox.checked;
+    }
+
+    function setRectControls() {
+        var position = getPosition();
+        var newValue = filter.getRect(rectProperty, position);
+        if (filterRect !== newValue) {
+            filterRect = newValue;
+            rectX.value = filterRect.x.toFixed();
+            rectY.value = filterRect.y.toFixed();
+            rectW.value = filterRect.width.toFixed();
+            rectH.value = filterRect.height.toFixed();
+        }
+        rectTimeEnabled = position <= 0 || (position >= (filter.animateIn - 1) && position <= (filter.duration - filter.animateOut)) || position >= (filter.duration - 1);
+        rectX.enabled = rectTimeEnabled;
+        rectY.enabled = rectTimeEnabled;
+        rectW.enabled = rectTimeEnabled && ellipseCheckbox.checked;
+        rectH.enabled = rectTimeEnabled && ellipseCheckbox.checked;
+        sizeUndo.enabled = ellipseCheckbox.checked;
+        positionKeyframesButton.checked = filter.keyframeCount(rectProperty) > 0 && filter.animateIn <= 0 && filter.animateOut <= 0;
+    }
+
+    function updateFilterRect(position) {
+        var rect;
+        if (position !== null) {
+            filter.blockSignals = true;
+            if (position <= 0 && filter.animateIn > 0)
+                filter.set(startValueRect, filterRect);
+            else if (position >= filter.duration - 1 && filter.animateOut > 0)
+                filter.set(endValueRect, filterRect);
+            else
+                filter.set(middleValueRect, filterRect);
+            filter.blockSignals = false;
+        }
+        if (filter.animateIn > 0 || filter.animateOut > 0) {
+            filter.resetProperty(rectProperty);
+            positionKeyframesButton.checked = false;
+            if (filter.animateIn > 0) {
+                rect = filter.getRect(startValueRect);
+                filter.set(rectProperty, rect, 0);
+                rect = filter.getRect(middleValueRect);
+                filter.set(rectProperty, rect, filter.animateIn - 1);
+            }
+            if (filter.animateOut > 0) {
+                rect = filter.getRect(middleValueRect);
+                filter.set(rectProperty, rect, filter.duration - filter.animateOut);
+                rect = filter.getRect(endValueRect);
+                filter.set(rectProperty, rect, filter.duration - 1);
+            }
+        } else if (!positionKeyframesButton.checked) {
+            filter.resetProperty(rectProperty);
+            rect = filter.getRect(middleValueRect);
+            filter.set(rectProperty, rect);
+        } else if (position !== null) {
+            filter.set(rectProperty, filterRect, position);
+        }
+    }
+
+    function reloadRadiusSamples() {
+        var index = keyframableParameters.indexOf('radius');
+        if (index < 0 || filter.get('radius') === '')
+            return;
+        var radius = filter.getDouble('radius', filter.animateIn);
+        if (radius >= 0)
+            middleValues[index] = radius;
+        if (filter.animateIn > 0) {
+            radius = filter.getDouble('radius', 0);
+            if (radius >= 0)
+                startValues[index] = radius;
+        }
+        if (filter.animateOut > 0) {
+            radius = filter.getDouble('radius', filter.duration - 1);
+            if (radius >= 0)
+                endValues[index] = radius;
+        }
+    }
+
+    function useEllipse() {
+        blockUpdate = true;
+        if (!isGpu()) {
+            var current = filter.getDouble('radius');
+            if (current >= 0)
+                filter.set('_shotcut:circleRadius', current);
+            filter.resetProperty('radius');
+            filter.set('radius', -1);
+        } else {
+            filter.set('shape', 'ellipse');
+        }
+        if (!(filterRect.width > 0) || !(filterRect.height > 0)) {
+            var cx = filterRect.x + filterRect.width / 2;
+            var cy = filterRect.y + filterRect.height / 2;
+            var w = Math.round(profile.width / 2);
+            var h = Math.round(profile.height / 2);
+            filterRect = Qt.rect(cx - w / 2, cy - h / 2, w, h);
+            updateFilterRect(getPosition());
+        }
+        blockUpdate = false;
+        setControls();
+        setRectControls();
+    }
+
+    function useCircle() {
+        blockUpdate = true;
+        var cx = filterRect.x + filterRect.width / 2;
+        var cy = filterRect.y + filterRect.height / 2;
+        filterRect = Qt.rect(cx, cy, 0, 0);
+        updateFilterRect(getPosition());
+        if (!isGpu()) {
+            var saved = 0.5;
+            if (filter.get('_shotcut:circleRadius') !== '')
+                saved = filter.getDouble('_shotcut:circleRadius');
+            if (saved < 0)
+                saved = 0.5;
+            filter.resetProperty('radius');
+            filter.set('radius', saved);
+        } else {
+            filter.set('shape', 'circle');
+        }
+        blockUpdate = false;
+        setControls();
+        setRectControls();
+    }
+
+    function collapseCircleRect() {
+        if (isEllipse() || filter.keyframeCount(rectProperty) > 0)
+            return;
+        var rect = filter.getRect(rectProperty);
+        if (rect.width === 0 && rect.height === 0)
+            return;
+        filter.setRectNoUndo(rectProperty, Qt.rect(rect.x + rect.width / 2, rect.y + rect.height / 2, 0, 0));
     }
 
     function updateParameters() {
-        updateFilter('radius', slider.value / slider.maximumValue, radiusKeyframesButton, null);
+        updateFilterRect(null);
+        if (!isEllipse() || isGpu())
+            updateFilter('radius', slider.value / slider.maximumValue, radiusKeyframesButton, null);
         updateFilter('color', colorSwatch.value, colorKeyframesButton, null);
     }
 
@@ -53,28 +217,47 @@ Shotcut.KeyframableFilter {
     }
 
     width: 400
-    height: 140
+    height: 270
     Component.onCompleted: {
-        filter.set('circle', 1);
+        if (!isGpu())
+            filter.set('circle', 1);
+        filter.blockSignals = true;
+        filter.set(startValueRect, Qt.rect(profile.width / 2, profile.height / 2, 0, 0));
+        filter.set(middleValueRect, Qt.rect(profile.width / 2, profile.height / 2, 0, 0));
+        filter.set(endValueRect, Qt.rect(profile.width / 2, profile.height / 2, 0, 0));
         if (filter.isNew) {
-            // Set default parameter values
+            if (isGpu()) {
+                filter.set('shape', 'circle');
+                filter.set('operation', 'fill');
+            }
+            filter.set('rect', '50%/50%:0%x0%');
             filter.set('color', Qt.rgba(0, 0, 0, 1));
             filter.set('radius', 0.5);
-            if (filter.isAtLeastVersion(4))
-                filter.set('inside', 0);
+            if (supportsInside())
+                filter.set(insideProperty(), 0);
             filter.savePreset(preset.parameters);
             // Older qtcrop has no inside property, so a white draw preset would paint outside the circle.
-            if (filter.isAtLeastVersion(4)) {
+            if (supportsInside()) {
                 filter.set('color', Qt.rgba(1, 1, 1, 1));
                 filter.set('radius', circleDrawRadius());
-                filter.set('inside', 1);
+                filter.set(insideProperty(), 1);
                 filter.savePreset(preset.parameters, qsTr('Draw Circle'));
                 filter.set('color', Qt.rgba(0, 0, 0, 1));
                 filter.set('radius', 0.5);
-                filter.set('inside', 0);
+                filter.set(insideProperty(), 0);
             }
+            filter.set('rect', filter.getRect('rect'));
+        } else {
+            filter.set(middleValueRect, filter.getRect(rectProperty, filter.animateIn + 1));
+            if (filter.animateIn > 0)
+                filter.set(startValueRect, filter.getRect(rectProperty, 0));
+            if (filter.animateOut > 0)
+                filter.set(endValueRect, filter.getRect(rectProperty, filter.duration - 1));
+            collapseCircleRect();
         }
+        filter.blockSignals = false;
         setControls();
+        setRectControls();
     }
 
     GridLayout {
@@ -90,12 +273,47 @@ Shotcut.KeyframableFilter {
         Shotcut.Preset {
             id: preset
 
-            parameters: filter.isAtLeastVersion(4) ? ['radius', 'color', 'inside'] : ['radius', 'color']
+            parameters: {
+                var names = ['rect', 'radius', 'color'];
+                if (isGpu()) {
+                    names.push('invert');
+                    names.push('shape');
+                } else if (filter.isAtLeastVersion(4)) {
+                    names.push('inside');
+                }
+                return names;
+            }
             Layout.columnSpan: 3
             onBeforePresetLoaded: resetSimpleKeyframes()
             onPresetSelected: {
                 setControls();
+                setRectControls();
                 initializeSimpleKeyframes();
+                collapseCircleRect();
+                setRectControls();
+            }
+        }
+
+        Item {
+            width: 1
+        }
+
+        CheckBox {
+            id: ellipseCheckbox
+
+            Layout.columnSpan: 3
+            text: qsTr('Ellipse')
+            onCheckedChanged: {
+                if (blockUpdate)
+                    return;
+                if (checked)
+                    useEllipse();
+                else
+                    useCircle();
+            }
+
+            Shotcut.HoverTip {
+                text: qsTr('Draw an ellipse inside the rectangle')
             }
         }
 
@@ -115,6 +333,8 @@ Shotcut.KeyframableFilter {
         }
 
         Shotcut.UndoButton {
+            id: radiusUndo
+
             onClicked: slider.value = 50
         }
 
@@ -124,6 +344,149 @@ Shotcut.KeyframableFilter {
             onToggled: {
                 toggleKeyframes(checked, 'radius', slider.value / slider.maximumValue);
                 setControls();
+            }
+        }
+
+        Label {
+            text: qsTr('Position')
+            Layout.alignment: Qt.AlignRight
+        }
+
+        RowLayout {
+            Shotcut.DoubleSpinBox {
+                id: rectX
+
+                Layout.minimumWidth: 100
+                horizontalAlignment: Qt.AlignRight
+                decimals: 0
+                stepSize: 1
+                from: -1e+09
+                to: 1e+09
+                onValueModified: {
+                    if (filterRect.x !== value) {
+                        filterRect.x = value;
+                        updateFilterRect(getPosition());
+                    }
+                }
+            }
+
+            Label {
+                text: ','
+                Layout.minimumWidth: 20
+                horizontalAlignment: Qt.AlignHCenter
+            }
+
+            Shotcut.DoubleSpinBox {
+                id: rectY
+
+                Layout.minimumWidth: 100
+                horizontalAlignment: Qt.AlignRight
+                decimals: 0
+                stepSize: 1
+                from: -1e+09
+                to: 1e+09
+                onValueModified: {
+                    if (filterRect.y !== value) {
+                        filterRect.y = value;
+                        updateFilterRect(getPosition());
+                    }
+                }
+            }
+        }
+
+        Shotcut.UndoButton {
+            onClicked: {
+                if (ellipseCheckbox.checked) {
+                    rectX.value = rectY.value = 0;
+                    filterRect.x = filterRect.y = 0;
+                } else {
+                    rectX.value = profile.width / 2;
+                    rectY.value = profile.height / 2;
+                    filterRect.x = profile.width / 2;
+                    filterRect.y = profile.height / 2;
+                    filterRect.width = 0;
+                    filterRect.height = 0;
+                }
+                updateFilterRect(getPosition());
+            }
+        }
+
+        Shotcut.KeyframesButton {
+            id: positionKeyframesButton
+
+            Layout.rowSpan: 2
+            onToggled: {
+                if (checked) {
+                    filter.blockSignals = true;
+                    filter.clearSimpleAnimation(rectProperty);
+                    filter.blockSignals = false;
+                    filter.set(rectProperty, filterRect, getPosition());
+                } else {
+                    filter.blockSignals = true;
+                    filter.resetProperty(rectProperty);
+                    filter.blockSignals = false;
+                    filter.set(rectProperty, filterRect);
+                }
+                checked = filter.keyframeCount(rectProperty) > 0 && filter.animateIn <= 0 && filter.animateOut <= 0;
+            }
+        }
+
+        Label {
+            text: qsTr('Size')
+            Layout.alignment: Qt.AlignRight
+        }
+
+        RowLayout {
+            Shotcut.DoubleSpinBox {
+                id: rectW
+
+                Layout.minimumWidth: 100
+                horizontalAlignment: Qt.AlignRight
+                decimals: 0
+                stepSize: 1
+                from: -1e+09
+                to: 1e+09
+                onValueModified: {
+                    if (filterRect.width !== value) {
+                        filterRect.width = value;
+                        updateFilterRect(getPosition());
+                    }
+                }
+            }
+
+            Label {
+                text: 'x'
+                Layout.minimumWidth: 20
+                horizontalAlignment: Qt.AlignHCenter
+            }
+
+            Shotcut.DoubleSpinBox {
+                id: rectH
+
+                Layout.minimumWidth: 100
+                horizontalAlignment: Qt.AlignRight
+                decimals: 0
+                stepSize: 1
+                from: -1e+09
+                to: 1e+09
+                onValueModified: {
+                    if (filterRect.height !== value) {
+                        filterRect.height = value;
+                        updateFilterRect(getPosition());
+                    }
+                }
+            }
+        }
+
+        Shotcut.UndoButton {
+            id: sizeUndo
+
+            onClicked: {
+                rectW.value = profile.width;
+                rectH.value = profile.height;
+                filterRect.width = profile.width;
+                filterRect.height = profile.height;
+                updateFilterRect(getPosition());
             }
         }
 
@@ -158,10 +521,10 @@ Shotcut.KeyframableFilter {
                 id: insideCheckbox
 
                 text: qsTr('Inside')
-                visible: filter.isAtLeastVersion(4)
+                visible: supportsInside()
                 onCheckedChanged: {
                     if (!blockUpdate)
-                        filter.set('inside', checked);
+                        filter.set(insideProperty(), checked);
                 }
 
                 Shotcut.HoverTip {
@@ -189,7 +552,9 @@ Shotcut.KeyframableFilter {
 
     Connections {
         function onChanged() {
+            reloadRadiusSamples();
             setControls();
+            setRectControls();
         }
 
         function onInChanged() {
@@ -210,6 +575,7 @@ Shotcut.KeyframableFilter {
 
         function onPropertyChanged(name) {
             setControls();
+            setRectControls();
         }
 
         target: filter
@@ -218,6 +584,7 @@ Shotcut.KeyframableFilter {
     Connections {
         function onPositionChanged() {
             setControls();
+            setRectControls();
         }
 
         target: producer

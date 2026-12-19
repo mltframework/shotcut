@@ -31,6 +31,7 @@ Item {
     property bool isReframe: false
     property alias rectangle: rectangle
     property color handleColor: Qt.rgba(1, 1, 1, enabled ? 0.9 : 0.2)
+    property bool showSizeHandles: true
     property int snapMargin: 10
     property alias withRotation: rotationHandle.visible
     property alias rotation: rotationGroup.rotation
@@ -479,7 +480,7 @@ Item {
     Rectangle {
         id: topLeftHandle
 
-        visible: !isRotated()
+        visible: showSizeHandles && !isRotated()
         color: handleColor
         width: handleSize
         height: handleSize
@@ -545,7 +546,7 @@ Item {
         color: handleColor
         width: handleSize
         height: handleSize
-        visible: aspectRatio !== 0 ? false : !isRotated()
+        visible: showSizeHandles && aspectRatio === 0 && !isRotated()
         border.width: borderSize
         border.color: Qt.rgba(0, 0, 0, item.enabled ? 0.4 : 0.2)
 
@@ -586,7 +587,7 @@ Item {
         color: handleColor
         width: handleSize
         height: handleSize
-        visible: aspectRatio !== 0 ? false : !isRotated()
+        visible: showSizeHandles && aspectRatio === 0 && !isRotated()
         border.width: borderSize
         border.color: Qt.rgba(0, 0, 0, item.enabled ? 0.4 : 0.2)
 
@@ -627,7 +628,7 @@ Item {
         color: handleColor
         width: handleSize
         height: handleSize
-        visible: aspectRatio !== 0 ? false : !isRotated()
+        visible: showSizeHandles && aspectRatio === 0 && !isRotated()
         border.width: borderSize
         border.color: Qt.rgba(0, 0, 0, item.enabled ? 0.4 : 0.2)
 
@@ -668,7 +669,7 @@ Item {
         color: handleColor
         width: handleSize
         height: handleSize
-        visible: aspectRatio !== 0 ? false : !isRotated()
+        visible: showSizeHandles && aspectRatio === 0 && !isRotated()
         border.width: borderSize
         border.color: Qt.rgba(0, 0, 0, item.enabled ? 0.4 : 0.2)
 
@@ -706,7 +707,7 @@ Item {
     Rectangle {
         id: topRightHandle
 
-        visible: !isRotated()
+        visible: showSizeHandles && !isRotated()
         color: handleColor
         width: handleSize
         height: handleSize
@@ -765,7 +766,7 @@ Item {
     Rectangle {
         id: bottomLeftHandle
 
-        visible: !isRotated()
+        visible: showSizeHandles && !isRotated()
         color: handleColor
         width: handleSize
         height: handleSize
@@ -824,7 +825,7 @@ Item {
     Rectangle {
         id: bottomRightHandle
 
-        visible: !isRotated()
+        visible: showSizeHandles && !isRotated()
         color: handleColor
         width: handleSize
         height: handleSize
