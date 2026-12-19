@@ -88,7 +88,11 @@ Shotcut.KeyframableFilter {
 
             parameters: ['radius', 'color', 'invert']
             Layout.columnSpan: 3
-            onPresetSelected: setControls()
+            onBeforePresetLoaded: resetSimpleKeyframes()
+            onPresetSelected: {
+                setControls();
+                initializeSimpleKeyframes();
+            }
         }
 
         Label {

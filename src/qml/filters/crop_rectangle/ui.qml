@@ -163,17 +163,18 @@ Shotcut.KeyframableFilter {
             if (filter.isAtLeastVersion(4))
                 filter.set('inside', 0);
             filter.savePreset(preset.parameters);
-            filter.set(rectProperty, '25%/25%:50%x50%');
-            filter.set('color', Qt.rgba(1, 1, 1, 1));
-            filter.set('radius', 0);
-            if (filter.isAtLeastVersion(4))
+            // Older qtcrop has no inside property, so a white draw preset would paint outside the rectangle.
+            if (filter.isAtLeastVersion(4)) {
+                filter.set(rectProperty, '25%/25%:50%x50%');
+                filter.set('color', Qt.rgba(1, 1, 1, 1));
+                filter.set('radius', 0);
                 filter.set('inside', 1);
-            filter.savePreset(preset.parameters, qsTr('Draw Box'));
-            filter.set('color', Qt.rgba(0, 0, 0, 1));
-            filter.set('radius', 0);
-            filter.set(rectProperty, '0%/0%:100%x100%');
-            if (filter.isAtLeastVersion(4))
+                filter.savePreset(preset.parameters, qsTr('Draw Box'));
+                filter.set('color', Qt.rgba(0, 0, 0, 1));
+                filter.set('radius', 0);
+                filter.set(rectProperty, '0%/0%:100%x100%');
                 filter.set('inside', 0);
+            }
         } else {
             filter.set(middleValueRect, filter.getRect(rectProperty, filter.animateIn + 1));
             if (filter.animateIn > 0) {
