@@ -68,7 +68,6 @@ class VideoWidget : public QQuickWidget, public Controller
     Q_PROPERTY(bool snapToGrid READ snapToGrid NOTIFY snapToGridChanged)
     Q_PROPERTY(float zoom READ zoom NOTIFY zoomChanged)
     Q_PROPERTY(QPoint offset READ offset NOTIFY offsetChanged)
-    Q_PROPERTY(double speed READ speed NOTIFY speedChanged)
     Q_PROPERTY(bool oldVideoOutput READ oldVideoOutput CONSTANT)
     Q_PROPERTY(bool vulkanPreview READ vulkanPreview CONSTANT)
 
@@ -85,7 +84,6 @@ public:
     void play(double speed = 1.0) override
     {
         Controller::play(speed);
-        updateSpeed(speed);
         if (speed == 0)
             emit paused();
         else
@@ -94,16 +92,13 @@ public:
     void seek(int position) override
     {
         Controller::seek(position);
-        if (Settings.playerPauseAfterSeek()) {
-            updateSpeed(0.0);
+        if (Settings.playerPauseAfterSeek())
             emit paused();
-        }
     }
     void refreshConsumer(bool scrubAudio = false) override;
     void pause(int position = -1) override
     {
         Controller::pause();
-        updateSpeed(0.0);
         emit paused();
     }
     int displayWidth() const override { return m_rect.width(); }
@@ -117,7 +112,6 @@ public:
         return m_zoom * MLT.profile().height() * MLT.profile().dar() / m_rect.width();
     }
     QPoint offset() const;
-    double speed() const { return m_speed; }
     QImage image() const;
     bool imageIsProxy() const;
     void requestImage();
@@ -154,7 +148,6 @@ signals:
     void gridChanged();
     void zoomChanged();
     void offsetChanged(const QPoint &offset = QPoint());
-    void speedChanged();
     void imageReady();
     void snapToGridChanged();
     void toggleZoom(bool);
@@ -181,7 +174,6 @@ private:
     const bool m_oldVideoOutput;
     float m_zoom;
     QPoint m_offset;
-    double m_speed{0.0};
     QUrl m_savedQmlSource;
     bool m_hideVui;
     bool m_snapToGrid;
@@ -193,7 +185,6 @@ private:
     FrameRenderer *m_frameRenderer;
 
     static void on_frame_show(mlt_consumer, VideoWidget *widget, mlt_event_data);
-    void updateSpeed(double speed);
     static void onPlaybackPropertyChanged(mlt_properties, VideoWidget *widget, mlt_event_data);
     void pushFrameToSink(const SharedFrame &frame, QByteArray p016Buffer = {});
     struct P016Pool

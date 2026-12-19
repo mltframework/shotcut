@@ -130,11 +130,6 @@ VideoWidget::VideoWidget(QObject *parent)
             Qt::QueuedConnection);
     connect(&m_refreshTimer, &QTimer::timeout, this, &VideoWidget::onRefreshTimeout);
     connect(this, &VideoWidget::rectChanged, this, &VideoWidget::zoomChanged);
-    connect(this,
-            &VideoWidget::playbackSpeedChanged,
-            this,
-            &VideoWidget::updateSpeed,
-            Qt::QueuedConnection);
     VulkanPreview::syncHdrSettings();
     VulkanPreview::prepare(quickWindow());
     VulkanPreview::setHostVisible(quickWindow(), isVisible());
@@ -320,7 +315,6 @@ void VideoWidget::onFrameDisplayed(const SharedFrame &frame)
     m_mutex.lock();
     m_sharedFrame = frame;
     m_mutex.unlock();
-    updateSpeed(m_producer && m_producer->is_valid() ? playbackSpeed() : 0.0);
     bool isVui = frame.get_int(kShotcutVuiMetaProperty) && !m_hideVui;
     if (!isVui && source() != QmlUtilities::blankVui()) {
         m_savedQmlSource = source();
@@ -403,7 +397,6 @@ int VideoWidget::setProducer(Mlt::Producer *producer, bool isMulti)
             resizeVideo(width(), height());
         }
     }
-    updateSpeed(m_producer && m_producer->is_valid() ? playbackSpeed() : 0.0);
     if (resumeConsumer && m_consumer && m_consumer->is_valid() && m_consumer->is_stopped())
         m_consumer->start();
     return error;
@@ -1132,7 +1125,6 @@ void VideoWidget::showFrame(Mlt::Frame frame, QByteArray p016Buffer)
     m_mutex.lock();
     m_sharedFrame = SharedFrame(frame);
     m_mutex.unlock();
-    updateSpeed(m_producer && m_producer->is_valid() ? playbackSpeed() : 0.0);
     bool isVui = m_sharedFrame.get_int(kShotcutVuiMetaProperty) && !m_hideVui;
     if (!isVui && source() != QmlUtilities::blankVui()) {
         m_savedQmlSource = source();
@@ -1157,14 +1149,6 @@ void VideoWidget::setGrid(int grid)
     m_grid = grid;
     emit gridChanged();
     quickWindow()->update();
-}
-
-void VideoWidget::updateSpeed(double speed)
-{
-    if (m_speed != speed) {
-        m_speed = speed;
-        emit speedChanged();
-    }
 }
 
 void VideoWidget::setZoom(float zoom)
