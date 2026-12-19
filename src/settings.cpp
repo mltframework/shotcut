@@ -850,6 +850,16 @@ void ShotcutSettings::setPlayerMuted(bool b)
     settings.setValue("player/muted", b);
 }
 
+bool ShotcutSettings::playerPitchCompensation() const
+{
+    return settings.value("player/pitchCompensation", false).toBool();
+}
+
+void ShotcutSettings::setPlayerPitchCompensation(bool b)
+{
+    settings.setValue("player/pitchCompensation", b);
+}
+
 QString ShotcutSettings::playerProfile() const
 {
     return settings.value("player/profile", "").toString();

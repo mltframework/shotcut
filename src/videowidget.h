@@ -33,6 +33,7 @@ inline HdrTransfer hdrTransferFromTrc(const QString &trc)
     return HdrTransfer::SDR;
 }
 
+#include <atomic>
 #include <memory>
 #include <QAbstractVideoBuffer>
 #include <QMutex>
@@ -160,6 +161,7 @@ signals:
     void stepZoom(float, float);
     void videoFrameReady(const QVideoFrame &frame);
     void hdrTransferChanged(HdrTransfer transfer);
+    void playbackSpeedChanged(double speed);
 
 private:
     QRectF m_rect;
@@ -172,6 +174,8 @@ private:
     std::unique_ptr<Event> m_threadStopEvent;
     std::unique_ptr<Event> m_threadCreateEvent;
     std::unique_ptr<Event> m_threadJoinEvent;
+    std::unique_ptr<Event> m_playbackSpeedEvent;
+    std::atomic<double> m_lastPlaybackSpeed{0.0};
     QSemaphore m_frameSemaphore;
     bool m_imageRequested;
     const bool m_oldVideoOutput;
@@ -190,6 +194,7 @@ private:
 
     static void on_frame_show(mlt_consumer, VideoWidget *widget, mlt_event_data);
     void updateSpeed(double speed);
+    static void onPlaybackPropertyChanged(mlt_properties, VideoWidget *widget, mlt_event_data);
     void pushFrameToSink(const SharedFrame &frame, QByteArray p016Buffer = {});
     struct P016Pool
     {
