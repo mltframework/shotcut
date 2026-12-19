@@ -548,6 +548,8 @@ int VideoWidget::reconfigure(bool isMulti)
         if (m_producer && m_producer->is_valid()) {
             if (!m_consumer->is_stopped())
                 m_consumer->stop();
+            const int position = m_producer->position();
+            const double sourceFps = m_producer->get_fps();
             mlt_consumer_connect(m_consumer->get_consumer(), nullptr);
             m_producer->set("ignore_points", 1);
             m_consumer->set("playback_control", 1);
@@ -559,7 +561,8 @@ int VideoWidget::reconfigure(bool isMulti)
                 Controller::close();
                 return 2;
             }
-            m_consumer->set("playback_seek_position", 0);
+            m_consumer->set("playback_seek_position",
+                            qRound(position * previewProfile().fps() / sourceFps));
         }
 #else
         // Connect the producer to the consumer - tell it to "run" later

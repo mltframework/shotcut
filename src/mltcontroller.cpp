@@ -338,6 +338,21 @@ int Controller::playbackPosition() const
 #endif
 }
 
+double Controller::playbackPositionTime() const
+{
+    const double fps = m_profile.fps();
+    if (!m_consumer || !m_consumer->is_valid() || !std::isfinite(fps) || fps <= 0.0) {
+        LOG_ERROR() << "Cannot capture playback time with an invalid consumer or frame rate" << fps;
+        return -1.0;
+    }
+#ifdef CONSUMER_PLAYBACK_CONTROL
+    const int position = playbackPosition();
+#else
+    const int position = m_consumer->position();
+#endif
+    return position / fps;
+}
+
 int Controller::pausePlaybackPosition() const
 {
 #ifdef CONSUMER_PLAYBACK_CONTROL
@@ -1081,11 +1096,17 @@ void Controller::reload(const QString &xml)
 {
     if (!m_consumer || !m_consumer->is_valid() || !m_producer || !m_producer->is_valid())
         return;
-#ifdef CONSUMER_PLAYBACK_CONTROL
-    int position = playbackPosition();
-#else
-    const char *position = m_consumer->frames_to_time(m_consumer->position());
-#endif
+    reload(xml, playbackPositionTime());
+}
+
+void Controller::reload(const QString &xml, double position)
+{
+    if (!m_consumer || !m_consumer->is_valid() || !m_producer || !m_producer->is_valid())
+        return;
+    if (!std::isfinite(position) || position < 0.0) {
+        LOG_ERROR() << "Cannot reload with invalid playback time" << position;
+        return;
+    }
     double speed = playbackSpeed();
     QString loadXml = xml;
     if (loadXml.isEmpty())
@@ -1094,9 +1115,9 @@ void Controller::reload(const QString &xml)
     if (!setProducer(new Mlt::Producer(profile(), "xml-string", loadXml.toUtf8().constData()))) {
         if (m_producer && m_producer->is_valid()) {
 #ifdef CONSUMER_PLAYBACK_CONTROL
-            seek(position);
+            seek(qRound(position * profile().fps()));
 #else
-            m_producer->seek(position);
+            m_producer->seek(qRound(position * profile().fps()));
 #endif
         }
         play(speed);
@@ -1849,6 +1870,12 @@ void Controller::adjustClipFilters(
 
 void Controller::setSavedProducer(Mlt::Producer *producer)
 {
+#ifdef CONSUMER_PLAYBACK_CONTROL
+    m_savedProducerPosition = producer && producer == m_producer.data() && m_consumer
+                                      && m_consumer->is_valid()
+                                  ? playbackPosition()
+                                  : -1;
+#endif
     m_savedProducer.reset(new Mlt::Producer(producer));
 }
 

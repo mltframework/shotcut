@@ -88,6 +88,7 @@ public:
     bool isPaused() const;
     double playbackSpeed() const;
     int playbackPosition() const;
+    double playbackPositionTime() const;
     virtual void pause(int position = -1);
     void stop();
     bool enableJack(bool enable = true);
@@ -127,6 +128,7 @@ public:
     void setOut(int);
     void fixLengthProperties(Service &service);
     void reload(const QString &xml);
+    void reload(const QString &xml, double position);
     void resetURL();
     QImage image(Frame *frame, int width, int height);
     QImage image(Mlt::Producer &producer, int frameNumber, int width, int height);
@@ -170,6 +172,7 @@ public:
     const QString &URL() const { return m_url; }
     const TransportControllable *transportControl() const { return &m_transportControl; }
     Mlt::Producer *savedProducer() const { return m_savedProducer.data(); }
+    int savedProducerPosition() const { return m_savedProducerPosition; }
     void setSavedProducer(Mlt::Producer *producer);
     static Mlt::Filter *getFilter(const QString &name, Mlt::Service *service);
     static Mlt::Link *getLink(const QString &name, Mlt::Service *service);
@@ -220,6 +223,7 @@ private:
     double m_volume{1.0};
     TransportControl m_transportControl;
     QScopedPointer<Mlt::Producer> m_savedProducer;
+    int m_savedProducerPosition{-1};
     QScopedPointer<Mlt::Producer> m_filtersClipboard;
     unsigned m_skipJackEvents{0};
     QString m_projectFolder;
