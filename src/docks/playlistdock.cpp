@@ -1644,8 +1644,7 @@ void PlaylistDock::onLogEventActionTriggered()
         return;
 
     // Get current playback position
-    int currentPosition = MLT.producer() && MLT.producer()->is_valid() ? MLT.producer()->position()
-                                                                       : 0;
+    int currentPosition = MLT.playbackPosition();
     double fps = MLT.profile().fps();
 
     int inPoint = currentPosition - qFloor(3.0 * fps) - 1;
@@ -1855,7 +1854,7 @@ void PlaylistDock::onItemUpdated(const QModelIndex &topLeft,
                                                      : Mlt::Producer(*info->producer);
     if (MLT.uuid(displayed) != MLT.uuid(updated))
         return;
-    const int position = qBound(info->frame_in, MLT.producer()->position(), info->frame_out);
+    const int position = qBound(info->frame_in, MLT.playbackPosition(), info->frame_out);
     const bool play = !MLT.isPaused();
     auto producer = new Mlt::Producer(info->producer);
     producer->set_in_and_out(info->frame_in, info->frame_out);

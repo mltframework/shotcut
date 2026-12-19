@@ -198,6 +198,8 @@ public:
     void setPlayerKeyerMode(int);
     bool playerMuted() const;
     void setPlayerMuted(bool);
+    bool playerPitchCompensation() const;
+    void setPlayerPitchCompensation(bool);
     QString playerProfile() const;
     void setPlayerProfile(const QString &);
     bool playerProgressive() const;

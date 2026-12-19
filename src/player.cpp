@@ -984,7 +984,11 @@ void Player::onProducerOpened(bool play)
                 pause();
             } else {
                 pause(0);
+#ifdef CONSUMER_PLAYBACK_CONTROL
+                MLT.seek(0);
+#else
                 MLT.producer()->seek(0);
+#endif
             }
         } else {
             // Closing the previous producer might call pause() milliseconds before
@@ -1011,7 +1015,7 @@ void Player::onDurationChanged()
     m_scrubber->setMarkers(QList<int>());
     m_durationLabel->setText(QString(MLT.producer()->get_length_time(Settings.timeFormat())));
     MLT.producer()->get_length_time(mlt_time_clock);
-    if (MLT.producer()->get_speed() == 0)
+    if (MLT.playbackSpeed() == 0)
         seek(m_position);
     else if (m_position >= m_duration)
         pause(m_duration - 1);
@@ -1043,8 +1047,12 @@ void Player::onFrameDisplayed(const SharedFrame &frame)
         }
     }
     if (loop) {
+#ifdef CONSUMER_PLAYBACK_CONTROL
+        MLT.consumer()->set("playback_seek_position", m_loopStart);
+#else
         MLT.producer()->seek(m_loopStart);
         MLT.consumer()->purge();
+#endif
     } else if (position >= m_duration - 1) {
         emit endOfStream();
     }
@@ -1092,14 +1100,19 @@ void Player::onOutChanged(int out)
 
 void Player::rewind(bool forceChangeDirection)
 {
-    if (m_isSeekable)
+    if (m_isSeekable) {
         emit rewound(forceChangeDirection);
+        if (MLT.isPaused())
+            showPaused();
+    }
 }
 
 void Player::fastForward(bool forceChangeDirection)
 {
     if (m_isSeekable) {
         emit fastForwarded(forceChangeDirection);
+        if (MLT.isPaused())
+            showPaused();
         m_playPosition = m_position;
     } else {
         play();
