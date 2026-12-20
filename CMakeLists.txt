@@ -172,11 +172,16 @@ if(CLANG_FORMAT)
     list(FILTER FORMAT_FILES EXCLUDE REGEX "/.*/spatialmedia/")
     list(FILTER FORMAT_FILES EXCLUDE REGEX "/.*/defaultlayouts.h")
     list(FILTER FORMAT_FILES EXCLUDE REGEX "/.*/*_autogen/")
+    # Passing every source on one command line exceeds the Windows limit.
+    list(JOIN FORMAT_FILES "\n" FORMAT_FILES_LINES)
+    set(FORMAT_FILES_LIST "${CMAKE_BINARY_DIR}/clang-format-files.txt")
+    file(WRITE "${FORMAT_FILES_LIST}" "${FORMAT_FILES_LINES}\n")
+    file(TO_CMAKE_PATH "${FORMAT_FILES_LIST}" FORMAT_FILES_LIST)
     add_custom_target(clang-format COMMAND
-      ${CLANGFORMAT_EXECUTABLE} -style=file -i ${FORMAT_FILES}
+      ${CLANGFORMAT_EXECUTABLE} -style=file -i "@${FORMAT_FILES_LIST}"
     )
     add_custom_target(clang-format-check COMMAND
-      ${CLANGFORMAT_EXECUTABLE} --dry-run --Werror -style=file -i ${FORMAT_FILES}
+      ${CLANGFORMAT_EXECUTABLE} --dry-run --Werror -style=file -i "@${FORMAT_FILES_LIST}"
     )
   else()
     set(CLANG_FORMAT OFF)
