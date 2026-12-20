@@ -1609,8 +1609,7 @@ void PlaylistDock::onLogEventActionTriggered()
         return;
 
     // Get current playback position
-    int currentPosition = MLT.producer() && MLT.producer()->is_valid() ? MLT.producer()->position()
-                                                                       : 0;
+    int currentPosition = MLT.playbackPosition();
     double fps = MLT.profile().fps();
 
     int inPoint = currentPosition - qFloor(3.0 * fps) - 1;
