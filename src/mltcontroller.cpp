@@ -302,6 +302,7 @@ bool Controller::isPaused() const
 
 int Controller::setPlaybackSpeed(double speed)
 {
+    speed = qBound(-8.0, speed, 8.0);
 #ifdef CONSUMER_PLAYBACK_CONTROL
     return m_consumer ? m_consumer->set("playback_speed", speed) : 1;
 #else
