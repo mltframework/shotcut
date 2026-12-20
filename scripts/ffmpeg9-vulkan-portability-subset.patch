@@ -1,0 +1,15 @@
+diff --git a/libavutil/hwcontext_vulkan.c b/libavutil/hwcontext_vulkan.c
+--- a/libavutil/hwcontext_vulkan.c
++++ b/libavutil/hwcontext_vulkan.c
+@@ -71,7 +71,11 @@
+ #include "hwcontext_cuda_internal.h"
+ #include "cuda_check.h"
+ #define CHECK_CU(x) FF_CUDA_CHECK_DL(cuda_cu, cu, x)
+ #endif
++/* Vulkan-Headers 1.4.370 removed this name from vulkan_beta.h. */
++#ifndef VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME
++#define VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME "VK_KHR_portability_subset"
++#endif
+ 
+ typedef struct VulkanDeviceFeatures {
+     VkPhysicalDeviceFeatures2 device;

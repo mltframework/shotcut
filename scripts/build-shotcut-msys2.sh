@@ -935,15 +935,19 @@ function get_subproject {
           [ "$SDK" = "1" -a "shotcut" != "$1" -a "mlt" != "$1" ] && cmd rm -rf .git
       fi
 
-      # Apply FFmpeg patch from the shotcut subproject
+      # Apply FFmpeg patches from the shotcut subproject
       if test "shotcut" = "$1" ; then
-           PATCH_FILE="$SOURCE_DIR/shotcut/scripts/ffmpeg9-hwcontext_d3d11va.patch"
-           if test -f "$PATCH_FILE" ; then
-               feedback_status "Applying FFmpeg patch"
-               cmd cd "$SOURCE_DIR/FFmpeg" || die "Unable to change to directory $SOURCE_DIR/FFmpeg"
-               cmd patch -p1 -i "$PATCH_FILE" || die "Unable to apply patch $PATCH_FILE for $1"
-               feedback_status "Done applying patch for $1"
-           fi
+           cmd cd "$SOURCE_DIR/FFmpeg" || die "Unable to change to directory $SOURCE_DIR/FFmpeg"
+           for PATCH_FILE in \
+               "$SOURCE_DIR/shotcut/scripts/ffmpeg9-hwcontext_d3d11va.patch" \
+               "$SOURCE_DIR/shotcut/scripts/ffmpeg9-vulkan-portability-subset.patch"
+           do
+               if test -f "$PATCH_FILE" ; then
+                   feedback_status "Applying FFmpeg patch $PATCH_FILE"
+                   cmd patch -p1 -i "$PATCH_FILE" || die "Unable to apply patch $PATCH_FILE for $1"
+               fi
+           done
+           feedback_status "Done applying FFmpeg patches for $1"
        fi
   elif test "svn" = "$REPOTYPE" ; then
       # Create subdir if not exist
