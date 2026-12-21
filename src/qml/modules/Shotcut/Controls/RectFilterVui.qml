@@ -18,16 +18,20 @@ import QtQuick
 import Shotcut.Controls as Shotcut
 
 Shotcut.VuiBase {
+    id: vui
+
     property string rectProperty: 'geometry'
-    property string halignProperty: 'valign'
-    property string valignProperty: 'halign'
-    property string useFontSizeProperty: 'shotcut:usePointSize'
+    property string statusMessage: qsTr('Click in rectangle + hold Shift to drag, Wheel to zoom')
+    property bool positionOnly: false
     property real zoom: (video.zoom > 0) ? video.zoom : 1
     property rect filterRect: Qt.rect(-1, -1, -1, -1)
     property bool blockUpdate: false
     property string startValue: '_shotcut:startValue'
     property string middleValue: '_shotcut:middleValue'
     property string endValue: '_shotcut:endValue'
+
+    signal refreshed(int position)
+    signal wheelScrolled(int deltaY)
 
     function getPosition() {
         return Math.max(producer.position - (filter.in - producer.in), 0);
@@ -37,6 +41,7 @@ Shotcut.VuiBase {
         if (blockUpdate)
             return;
         var position = getPosition();
+        refreshed(position);
         var newValue = filter.getRect(rectProperty, position);
         if (filterRect !== newValue) {
             filterRect = newValue;
@@ -49,8 +54,13 @@ Shotcut.VuiBase {
         var rect = rectangle.rectangle;
         filterRect.x = Math.round(rect.x / rectangle.widthScale);
         filterRect.y = Math.round(rect.y / rectangle.heightScale);
-        filterRect.width = Math.round(rect.width / rectangle.widthScale);
-        filterRect.height = Math.round(rect.height / rectangle.heightScale);
+        if (positionOnly) {
+            filterRect.width = 0;
+            filterRect.height = 0;
+        } else {
+            filterRect.width = Math.round(rect.width / rectangle.widthScale);
+            filterRect.height = Math.round(rect.height / rectangle.heightScale);
+        }
         commitRect(position);
     }
 
@@ -86,8 +96,30 @@ Shotcut.VuiBase {
     }
 
     Component.onCompleted: {
-        application.showStatusMessage(qsTr('Click in rectangle + hold Shift to drag, Wheel to zoom'));
+        application.showStatusMessage(statusMessage);
         setRectangleControl();
+    }
+
+    MouseArea {
+        // Keep before the RectangleControl container so handle cursorShape takes precedence.
+        anchors.fill: parent
+        acceptedButtons: Qt.NoButton
+        scrollGestureEnabled: true
+        onWheel: wheel => {
+            // filterRect is the rect passed to setHandles. Do not substitute a full frame.
+            if (blockUpdate || !rectangle.enabled)
+                return;
+            if (positionOnly) {
+                wheelScrolled(wheel.angleDelta.y);
+                return;
+            }
+            var next = Shotcut.RectZoom.rectAfterWheel(filterRect, profile.width, wheel.angleDelta.y);
+            if (!next)
+                return;
+            filterRect = next;
+            rectangle.setHandles(filterRect);
+            commitRect(getPosition());
+        }
     }
 
     Item {
@@ -110,6 +142,7 @@ Shotcut.VuiBase {
                 heightScale: video.rect.height / profile.height
                 handleSize: Math.max(Math.round(8 / zoom), 4)
                 borderSize: Math.max(Math.round(1.33 / zoom), 1)
+                showSizeHandles: !vui.positionOnly
                 onWidthScaleChanged: setHandles(filterRect)
                 onHeightScaleChanged: setHandles(filterRect)
                 onRectChanged: updateFilter(getPosition())
@@ -132,22 +165,5 @@ Shotcut.VuiBase {
         }
 
         target: producer
-    }
-
-    MouseArea {
-        anchors.fill: parent
-        acceptedButtons: Qt.NoButton
-        scrollGestureEnabled: true
-        onWheel: wheel => {
-            // filterRect is the rect passed to setHandles. Do not substitute a full frame.
-            if (blockUpdate || !rectangle.enabled)
-                return;
-            var next = Shotcut.RectZoom.rectAfterWheel(filterRect, profile.width, wheel.angleDelta.y);
-            if (!next)
-                return;
-            filterRect = next;
-            rectangle.setHandles(filterRect);
-            commitRect(getPosition());
-        }
     }
 }

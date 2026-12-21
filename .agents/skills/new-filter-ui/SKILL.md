@@ -153,7 +153,7 @@ For a rectangle-based VUI, delegate to the shared component:
 ```qml
 import Shotcut.Controls as Shotcut
 
-Shotcut.TextFilterVui {
+Shotcut.RectFilterVui {
     rectProperty: 'rect'
 }
 ```

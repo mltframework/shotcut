@@ -16,6 +16,6 @@
  */
 import Shotcut.Controls as Shotcut
 
-Shotcut.TextFilterVui {
+Shotcut.RectFilterVui {
     rectProperty: 'filter.rect'
 }

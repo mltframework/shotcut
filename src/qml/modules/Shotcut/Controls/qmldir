@@ -15,7 +15,7 @@ RectZoom 1.0 RectZoom.js
 RectangleVui 1.0 RectangleVui.qml
 SimplePropertyUI 1.0 SimplePropertyUI.qml
 TextFilterUi 1.0 TextFilterUi.qml
-TextFilterVui 1.0 TextFilterVui.qml
+RectFilterVui 1.0 RectFilterVui.qml
 ToggleButton 1.0 ToggleButton.qml
 VuiBase 1.0 VuiBase.qml
 KeyframableFilter 1.0 KeyframableFilter.qml
