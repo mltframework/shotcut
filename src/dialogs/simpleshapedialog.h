@@ -54,7 +54,7 @@ private:
     QPixmap shapePixmap(Shape shape) const;
 
     Shape m_shape{Circle};
-    QColor m_color{Qt::white};
+    QColor m_color{Qt::black};
     QString m_defaultTitle;
     QLineEdit *m_nameEdit;
     QLabel *m_colorLabel;

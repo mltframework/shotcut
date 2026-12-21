@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2012-2025 Meltytech, LLC
+ * Copyright (c) 2012-2026 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -22,6 +22,7 @@
 #include "qmltypes/qmlapplication.h"
 #include "settings.h"
 
+#include <QColor>
 #include <QDir>
 #include <QInputDialog>
 #include <QMessageBox>
@@ -63,6 +64,22 @@ void ServicePresetWidget::loadPresets()
     }
 }
 
+static QDir presetDir(const QString &widgetName)
+{
+    QDir dir(Settings.appDataLocation());
+    if (!dir.exists())
+        dir.mkpath(dir.path());
+    if (!dir.cd("presets")) {
+        if (dir.mkdir("presets"))
+            dir.cd("presets");
+    }
+    if (!dir.cd(widgetName)) {
+        if (dir.mkdir(widgetName))
+            dir.cd(widgetName);
+    }
+    return dir;
+}
+
 static void saveProperties(const Mlt::Properties &properties, const QString &filePath)
 {
     // Save properties as YAML to file.
@@ -83,6 +100,41 @@ void ServicePresetWidget::saveDefaultPreset(const Mlt::Properties &properties)
     savePreset(properties, tr("(defaults)"));
 }
 
+void ServicePresetWidget::saveColorPresets()
+{
+    const struct
+    {
+        Qt::GlobalColor color;
+        QString name;
+    } kPresets[] = {
+        {Qt::black, tr("black")},
+        {Qt::white, tr("white")},
+        {Qt::darkGray, tr("dark gray")},
+        {Qt::gray, tr("gray")},
+        {Qt::lightGray, tr("light gray")},
+        {Qt::red, tr("red")},
+        {Qt::green, tr("green")},
+        {Qt::blue, tr("blue")},
+        {Qt::cyan, tr("cyan")},
+        {Qt::magenta, tr("magenta")},
+        {Qt::yellow, tr("yellow")},
+        {Qt::darkRed, tr("dark red")},
+        {Qt::darkGreen, tr("dark green")},
+        {Qt::darkBlue, tr("dark blue")},
+        {Qt::darkCyan, tr("dark cyan")},
+        {Qt::darkMagenta, tr("dark magenta")},
+        {Qt::darkYellow, tr("dark yellow")},
+        {Qt::transparent, tr("transparent")},
+    };
+    QDir dir = presetDir(m_widgetName);
+    Mlt::Properties preset;
+    for (const auto &entry : kPresets) {
+        const QString resource = QColor(entry.color).name(QColor::HexArgb).toUpper();
+        preset.set("resource", resource.toLatin1().constData());
+        saveProperties(preset, dir.filePath(entry.name));
+    }
+}
+
 void ServicePresetWidget::savePreset(const Mlt::Properties &properties)
 {
     QInputDialog dialog(this);
@@ -93,18 +145,7 @@ void ServicePresetWidget::savePreset(const Mlt::Properties &properties)
     int r = dialog.exec();
     QString preset = dialog.textValue();
     if (r == QDialog::Accepted && !preset.isEmpty()) {
-        QDir dir(Settings.appDataLocation());
-
-        if (!dir.exists())
-            dir.mkpath(dir.path());
-        if (!dir.cd("presets")) {
-            if (dir.mkdir("presets"))
-                dir.cd("presets");
-        }
-        if (!dir.cd(m_widgetName)) {
-            if (dir.mkdir(m_widgetName))
-                dir.cd(m_widgetName);
-        }
+        QDir dir = presetDir(m_widgetName);
         saveProperties(properties, dir.filePath(preset));
 
         // add the preset and select it
@@ -120,18 +161,7 @@ void ServicePresetWidget::savePreset(const Mlt::Properties &properties)
 
 void ServicePresetWidget::savePreset(const Mlt::Properties &properties, QString name)
 {
-    QDir dir(Settings.appDataLocation());
-
-    if (!dir.exists())
-        dir.mkpath(dir.path());
-    if (!dir.cd("presets")) {
-        if (dir.mkdir("presets"))
-            dir.cd("presets");
-    }
-    if (!dir.cd(m_widgetName)) {
-        if (dir.mkdir(m_widgetName))
-            dir.cd(m_widgetName);
-    }
+    QDir dir = presetDir(m_widgetName);
     saveProperties(properties, dir.filePath(name));
 }
 

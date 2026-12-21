@@ -36,14 +36,14 @@
 
 static const QString kTransparent = QObject::tr("transparent");
 
+static QString colorToResource(const QColor &color)
+{
+    return color.name(QColor::HexArgb).toUpper();
+}
+
 static QString colorToString(const QColor &color)
 {
-    return (color == QColor(0, 0, 0, 0)) ? kTransparent
-                                         : QString::asprintf("#%02X%02X%02X%02X",
-                                                             qAlpha(color.rgba()),
-                                                             qRed(color.rgba()),
-                                                             qGreen(color.rgba()),
-                                                             qBlue(color.rgba()));
+    return (color == QColor(0, 0, 0, 0)) ? kTransparent : colorToResource(color);
 }
 
 static QString colorStringToResource(const QString &s)
@@ -69,12 +69,9 @@ SimpleShapeDialog::SimpleShapeDialog(QWidget *parent)
 
     m_preset = new ServicePresetWidget(this);
     Mlt::Properties preset;
-    preset.set("resource", "#FFFFFFFF");
+    preset.set("resource", colorToResource(Qt::black).toLatin1().constData());
     m_preset->saveDefaultPreset(preset);
-    preset.set("resource", "#FF000000");
-    m_preset->savePreset(preset, tr("black"));
-    preset.set("resource", "#00000000");
-    m_preset->savePreset(preset, tr("transparent"));
+    m_preset->saveColorPresets();
     m_preset->loadPresets();
     connect(m_preset, &ServicePresetWidget::selected, this, [this](void *properties) {
         std::unique_ptr<Mlt::Properties> loaded(static_cast<Mlt::Properties *>(properties));
@@ -122,7 +119,7 @@ SimpleShapeDialog::SimpleShapeDialog(QWidget *parent)
     auto buttons = new QDialogButtonBox(QDialogButtonBox::Cancel, this);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     layout->addWidget(buttons);
-    setColor(Qt::white);
+    setColor(Qt::black);
 }
 
 QString SimpleShapeDialog::shapeName() const

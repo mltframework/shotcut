@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018-2025 Meltytech, LLC
+ * Copyright (c) 2018-2026 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -55,11 +55,7 @@ TextProducerWidget::TextProducerWidget(QWidget *parent)
     ui->colorLabel->setText(kTransparent);
     Util::setColorsToHighlight(ui->label_2);
     ui->preset->saveDefaultPreset(getPreset());
-    Mlt::Properties p;
-    p.set("resource", "#FF000000");
-    ui->preset->savePreset(p, tr("black"));
-    p.set("resource", "#00000000");
-    ui->preset->savePreset(p, tr("transparent"));
+    ui->preset->saveColorPresets();
     ui->preset->loadPresets();
 }
 

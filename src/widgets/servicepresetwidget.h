@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2012-2025 Meltytech, LLC
+ * Copyright (c) 2012-2026 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -35,6 +35,7 @@ public:
 
     void loadPresets();
     void saveDefaultPreset(const Mlt::Properties &);
+    void saveColorPresets();
     void savePreset(const Mlt::Properties &);
     void savePreset(const Mlt::Properties &properties, QString name);
     void setPreset(const QString &name);
