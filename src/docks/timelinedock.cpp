@@ -320,6 +320,7 @@ TimelineDock::TimelineDock(QWidget *parent)
     markerMenu->addAction(Actions["timelineMarkSelectedClipAction"]);
     markerMenu->addAction(Actions["timelineCycleMarkerColorAction"]);
     m_mainMenu->addMenu(markerMenu);
+    m_mainMenu->addMenu(Actions["timelineNewGenerator"]->menu());
     Actions.loadFromMenu(m_mainMenu);
 
     m_clipMenu = new QMenu(tr("Timeline Clip"), this);
@@ -1569,7 +1570,7 @@ void TimelineDock::setupActions()
     {
         QScopedPointer<Mlt::Properties> mltProducers(MLT.repository()->producers());
         QScopedPointer<Mlt::Properties> mltFilters(MLT.repository()->filters());
-        auto menu = new QMenu;
+        auto menu = new QMenu(tr("Generate"), this);
         if (mltProducers->get_data("color")) {
             menu->addAction(tr("Color"), this, SLOT(addGenerator()))->setObjectName("color");
             if (mltProducers->get_data("qtext") && mltFilters->get_data("dynamictext")) {
