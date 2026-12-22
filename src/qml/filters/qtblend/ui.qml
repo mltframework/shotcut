@@ -105,24 +105,43 @@ Shotcut.KeyframableFilter {
         }
     }
 
+    function writeAnchor(value, pos) {
+        if (pos === null)
+            filter.set('rotate_anchor', value);
+        else
+            filter.set('rotate_anchor', value, pos);
+    }
+
+    function toggleRectKeyframes(property, checked, rect, writer) {
+        if (checked) {
+            blockUpdate = true;
+            filter.blockSignals = true;
+            filter.clearSimpleAnimation(property);
+            filter.blockSignals = false;
+            blockUpdate = false;
+            writer(rect, getPosition());
+        } else {
+            filter.blockSignals = true;
+            filter.resetProperty(property);
+            filter.blockSignals = false;
+            writer(rect, null);
+        }
+        return isAdvancedKeyframed(property);
+    }
+
     function setRectFilter(position) {
         var rect = Qt.rect(rectangleX.value, rectangleY.value, rectangleW.value, rectangleH.value);
         applySimpleKeyframedRect('rect', '_shotcut:startValue', '_shotcut:middleValue', '_shotcut:endValue', rect, position, writeRect);
     }
 
     function setAnchorFilter(x, y, position) {
-        var rect = Qt.rect(x, y, 0, 0);
-        applySimpleKeyframedRect('rotate_anchor', '_shotcut:pointStart:rotate_anchor', '_shotcut:pointMiddle:rotate_anchor', '_shotcut:pointEnd:rotate_anchor', rect, position, function (value, pos) {
-            if (pos === null)
-                filter.set('rotate_anchor', value);
-            else
-                filter.set('rotate_anchor', value, pos);
-        });
+        applySimpleKeyframedRect('rotate_anchor', '_shotcut:pointStart:rotate_anchor', '_shotcut:pointMiddle:rotate_anchor', '_shotcut:pointEnd:rotate_anchor', Qt.rect(x, y, 0, 0), position, writeAnchor);
     }
 
     function seedSimpleRectAndAnchor() {
-        var middle = filter.animateIn > 0 ? Math.max(filter.animateIn - 1, 0) : 0;
         var end = Math.max(filter.duration - 1, 0);
+        var middle = Math.min(filter.animateIn, end);
+        var wasBlocked = filter.blockSignals;
         filter.blockSignals = true;
         filter.set('_shotcut:startValue', filter.getRect('rect', 0));
         filter.set('_shotcut:middleValue', filter.getRect('rect', middle));
@@ -130,7 +149,7 @@ Shotcut.KeyframableFilter {
         filter.set('_shotcut:pointStart:rotate_anchor', readAnchor(0));
         filter.set('_shotcut:pointMiddle:rotate_anchor', readAnchor(middle));
         filter.set('_shotcut:pointEnd:rotate_anchor', readAnchor(end));
-        filter.blockSignals = false;
+        filter.blockSignals = wasBlocked;
     }
 
     function consumeVuiRotation() {
@@ -153,14 +172,8 @@ Shotcut.KeyframableFilter {
     }
 
     function rewriteSimpleKeyframes() {
-        var rect = Qt.rect(rectangleX.value, rectangleY.value, rectangleW.value, rectangleH.value);
-        applySimpleKeyframedRect('rect', '_shotcut:startValue', '_shotcut:middleValue', '_shotcut:endValue', rect, null, writeRect);
-        applySimpleKeyframedRect('rotate_anchor', '_shotcut:pointStart:rotate_anchor', '_shotcut:pointMiddle:rotate_anchor', '_shotcut:pointEnd:rotate_anchor', Qt.rect(anchorPoint.valueX, anchorPoint.valueY, 0, 0), null, function (value, pos) {
-            if (pos === null)
-                filter.set('rotate_anchor', value);
-            else
-                filter.set('rotate_anchor', value, pos);
-        });
+        setRectFilter(null);
+        setAnchorFilter(anchorPoint.valueX, anchorPoint.valueY, null);
         updateFilter('rotation', filter.getDouble('rotation', getPosition()), rotationKeyframes, null);
         updateFilter('background_color', readBackgroundColor(getPosition()), backgroundColorKeyframes, null);
         updateFilter('shutter_angle', filter.getDouble('shutter_angle', getPosition()), shutterAngleKeyframes, null);
@@ -203,16 +216,82 @@ Shotcut.KeyframableFilter {
         blockUpdate = false;
     }
 
+    function saveMotionPresets() {
+        var params = presetParameters.filter(function (p) {
+            return p !== 'shotcut:rectPixels';
+        });
+        var animInParams = params.concat('shotcut:animIn');
+        var animOutParams = params.concat('shotcut:animOut');
+
+        var slideIn = [
+            [qsTr('Slide In From Left'), '0=-100%/0%:100%x100%; :1.0=0%/0%:100%x100%'],
+            [qsTr('Slide In From Right'), '0=100%/0%:100%x100%; :1.0=0%/0%:100%x100%'],
+            [qsTr('Slide In From Top'), '0=0%/-100%:100%x100%; :1.0=0%/0%:100%x100%'],
+            [qsTr('Slide In From Bottom'), '0=0%/100%:100%x100%; :1.0=0%/0%:100%x100%']
+        ];
+        filter.animateIn = Math.round(profile.fps);
+        for (var i = 0; i < slideIn.length; ++i) {
+            filter.set('rect', slideIn[i][1]);
+            filter.savePreset(animInParams, slideIn[i][0]);
+        }
+
+        var slideOut = [
+            [qsTr('Slide Out Left'), ':-1.0=0%/0%:100%x100%; -1=-100%/0%:100%x100%'],
+            [qsTr('Slide Out Right'), ':-1.0=0%/0%:100%x100%; -1=100%/0%:100%x100%'],
+            [qsTr('Slide Out Top'), ':-1.0=0%/0%:100%x100%; -1=0%/-100%:100%x100%'],
+            [qsTr('Slide Out Bottom'), ':-1.0=0%/0%:100%x100%; -1=0%/100%:100%x100%']
+        ];
+        filter.animateIn = 0;
+        filter.animateOut = Math.round(profile.fps);
+        for (var j = 0; j < slideOut.length; ++j) {
+            filter.set('rect', slideOut[j][1]);
+            filter.savePreset(animOutParams, slideOut[j][0]);
+        }
+
+        var slowMoves = [
+            [qsTr('Slow Zoom In'), '0=0%/0%:100%x100%; -1=-5%/-5%:110%x110%'],
+            [qsTr('Slow Zoom Out'), '0=-5%/-5%:110%x110%; -1=0%/0%:100%x100%'],
+            [qsTr('Slow Move Left'), '0=-5%/-5%:110%x110%; -1=-10%/-5%:110%x110%'],
+            [qsTr('Slow Move Right'), '0=-5%/-5%:110%x110%; -1=0%/-5%:110%x110%'],
+            [qsTr('Slow Move Up'), '0=-5%/-5%:110%x110%; -1=-5%/-10%:110%x110%'],
+            [qsTr('Slow Move Down'), '0=-5%/-5%:110%x110%; -1=-5%/0%:110%x110%'],
+            [qsTr('Slow Zoom In, Move Up Left'), '0=0%/0%:100%x100%; -1=-10%/-10%:110%x110%'],
+            [qsTr('Slow Zoom In, Move Down Right'), '0=0%/0%:100%x100%; -1=0%/0%:110%x110%'],
+            [qsTr('Slow Zoom Out, Move Up Right'), '0=-10%/0%:110%x110%; -1=0%/0%:100%x100%'],
+            [qsTr('Slow Zoom Out, Move Down Left'), '0=0%/-10%:110%x110%; -1=0%/0%:100%x100%'],
+            [qsTr('Slow Zoom In, Hold Bottom'), '0=0%/0%:100%x100%; -1=-5%/-10%:110%x110%'],
+            [qsTr('Slow Zoom In, Hold Top'), '0=0%/0%:100%x100%; -1=-5%/0%:110%x110%'],
+            [qsTr('Slow Zoom In, Hold Left'), '0=0%/0%:100%x100%; -1=0%/-5%:110%x110%'],
+            [qsTr('Slow Zoom In, Hold Right'), '0=0%/0%:100%x100%; -1=-10%/-5%:110%x110%'],
+            [qsTr('Slow Zoom Out, Hold Bottom'), '0=-5%/-10%:110%x110%; -1=0%/0%:100%x100%'],
+            [qsTr('Slow Zoom Out, Hold Top'), '0=-5%/0%:110%x110%; -1=0%/0%:100%x100%'],
+            [qsTr('Slow Zoom Out, Hold Left'), '0=0%/-5%:110%x110%; -1=0%/0%:100%x100%'],
+            [qsTr('Slow Zoom Out, Hold Right'), '0=-10%/-5%:110%x110%; -1=0%/0%:100%x100%']
+        ];
+        filter.animateOut = 0;
+        filter.animateIn = filter.duration;
+        for (var k = 0; k < slowMoves.length; ++k) {
+            filter.set('rect', slowMoves[k][1]);
+            filter.savePreset(animInParams, slowMoves[k][0]);
+        }
+
+        filter.animateIn = 0;
+        filter.resetProperty('rect');
+    }
+
     Component.onCompleted: {
         if (filter.isNew) {
-            filter.set('rect', '0 0 ' + profile.width + ' ' + profile.height + ' 1');
-            filter.set('shotcut:rectPixels', 1);
+            filter.blockSignals = true;
             filter.set('rotation', 0);
             filter.set('rotate_anchor', defaultAnchor());
             filter.set('background_color', '#00000000');
             filter.set('shutter_angle', 0);
             filter.set('samples', 10);
+            saveMotionPresets();
+            filter.set('rect', '0 0 ' + profile.width + ' ' + profile.height + ' 1');
+            filter.set('shotcut:rectPixels', 1);
             filter.savePreset(presetParameters);
+            filter.blockSignals = false;
         }
         setControls();
         seedSimpleRectAndAnchor();
@@ -260,12 +339,12 @@ Shotcut.KeyframableFilter {
             onBeforePresetLoaded: {
                 filter.resetProperty('shotcut:animIn');
                 filter.resetProperty('shotcut:animOut');
-                filter.resetProperty('shotcut:rectPixels');
-                resetSimpleKeyframes();
                 for (var i = 0; i < root.presetParameters.length; ++i)
                     filter.resetProperty(root.presetParameters[i]);
             }
             onPresetSelected: {
+                filter.removeRectPercents('rect');
+                filter.set('shotcut:rectPixels', 1);
                 filter.animateIn = Math.round(filter.getDouble('shotcut:animIn'));
                 filter.animateOut = Math.round(filter.getDouble('shotcut:animOut'));
                 root.seedSimpleRectAndAnchor();
@@ -326,23 +405,7 @@ Shotcut.KeyframableFilter {
             id: rectangleKeyframesButton
             Layout.rowSpan: 2
             Layout.alignment: Qt.AlignHCenter | Qt.AlignVCenter
-            onToggled: {
-                var rect = Qt.rect(rectangleX.value, rectangleY.value, rectangleW.value, rectangleH.value);
-                if (checked) {
-                    root.blockUpdate = true;
-                    filter.blockSignals = true;
-                    filter.clearSimpleAnimation('rect');
-                    filter.blockSignals = false;
-                    root.blockUpdate = false;
-                    root.writeRect(rect, root.getPosition());
-                } else {
-                    filter.blockSignals = true;
-                    filter.resetProperty('rect');
-                    filter.blockSignals = false;
-                    root.writeRect(rect, null);
-                }
-                checked = root.isAdvancedKeyframed('rect');
-            }
+            onToggled: checked = root.toggleRectKeyframes('rect', checked, Qt.rect(rectangleX.value, rectangleY.value, rectangleW.value, rectangleH.value), root.writeRect)
         }
 
         Label {
@@ -505,23 +568,7 @@ Shotcut.KeyframableFilter {
 
         Shotcut.KeyframesButton {
             id: anchorKeyframes
-            onToggled: {
-                var rect = Qt.rect(anchorPoint.valueX, anchorPoint.valueY, 0, 0);
-                if (checked) {
-                    root.blockUpdate = true;
-                    filter.blockSignals = true;
-                    filter.clearSimpleAnimation('rotate_anchor');
-                    filter.blockSignals = false;
-                    root.blockUpdate = false;
-                    filter.set('rotate_anchor', rect, root.getPosition());
-                } else {
-                    filter.blockSignals = true;
-                    filter.resetProperty('rotate_anchor');
-                    filter.blockSignals = false;
-                    filter.set('rotate_anchor', rect);
-                }
-                checked = root.isAdvancedKeyframed('rotate_anchor');
-            }
+            onToggled: checked = root.toggleRectKeyframes('rotate_anchor', checked, Qt.rect(anchorPoint.valueX, anchorPoint.valueY, 0, 0), root.writeAnchor)
         }
 
         Label {
