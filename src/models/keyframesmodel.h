@@ -124,6 +124,7 @@ public:
     Q_INVOKABLE void removeAdvancedKeyframes();
     Q_INVOKABLE bool simpleKeyframesInUse();
     Q_INVOKABLE void removeSimpleKeyframes();
+    Q_INVOKABLE static QString interpolationName(int type);
     int keyframeCount(int index) const;
 
 signals:

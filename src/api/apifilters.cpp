@@ -845,6 +845,8 @@ QVariant ApiFilters::setKeyframes(const QVariantMap &target,
         return fail(ErrorCode::InvalidArgument, error);
     values.set(kShotcutAnimInProperty, 0);
     values.set(kShotcutAnimOutProperty, 0);
+    values.set(kShotcutAnimInTypeProperty, int(mlt_keyframe_linear));
+    values.set(kShotcutAnimOutTypeProperty, int(mlt_keyframe_linear));
     if (!applyParameters(resolved, index, values).isValid())
         return {};
     return keyframes(target, index, parameter);
@@ -902,6 +904,8 @@ QVariant ApiFilters::removeKeyframes(const QVariantMap &target,
     }
     values.set(kShotcutAnimInProperty, 0);
     values.set(kShotcutAnimOutProperty, 0);
+    values.set(kShotcutAnimInTypeProperty, int(mlt_keyframe_linear));
+    values.set(kShotcutAnimOutTypeProperty, int(mlt_keyframe_linear));
     if (!applyParameters(resolved, index, values).isValid())
         return {};
     return keyframes(target, index, parameter);

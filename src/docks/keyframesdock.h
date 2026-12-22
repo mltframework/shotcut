@@ -30,6 +30,7 @@ class QmlMetadata;
 class AttachedFiltersModel;
 class QmlProducer;
 class QMenu;
+class QActionGroup;
 
 class KeyframesDock : public QDockWidget
 {
@@ -75,9 +76,13 @@ private slots:
     void onDockRightClicked();
     void onKeyframeRightClicked();
     void onClipRightClicked();
+    void onAnimateInRightClicked();
+    void onAnimateOutRightClicked();
 
 private:
     void setupActions();
+    void setupSimpleEasingMenu();
+    void showSimpleEasingMenu(bool isOut);
     QQuickWidget m_qview;
     KeyframesModel m_model;
     QmlMetadata *m_metadata;
@@ -88,6 +93,9 @@ private:
     QMenu *m_keyTypePrevMenu;
     QMenu *m_keyTypeNextMenu;
     QMenu *m_clipMenu;
+    QMenu *m_simpleEasingMenu;
+    QActionGroup *m_simpleEasingActionGroup;
+    bool m_simpleEasingIsOut{false};
     double m_timeScale{1.0};
 };
 

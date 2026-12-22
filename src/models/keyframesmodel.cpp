@@ -132,109 +132,8 @@ QVariant KeyframesModel::data(const QModelIndex &index, int role) const
                     switch (role) {
                     case Qt::DisplayRole:
                     case NameRole: {
-                        QString type = tr("Linear");
-                        switch (const_cast<Mlt::Animation &>(animation).key_get_type(index.row())) {
-                        case mlt_keyframe_discrete:
-                            type = tr("Hold");
-                            break;
-                        case mlt_keyframe_smooth_loose:
-                        case mlt_keyframe_smooth_natural:
-                        case mlt_keyframe_smooth_tight:
-                            type = tr("Smooth");
-                            break;
-                        case mlt_keyframe_sinusoidal_in:
-                            type = tr("Ease In Sinusoidal");
-                            break;
-                        case mlt_keyframe_sinusoidal_out:
-                            type = tr("Ease Out Sinusoidal");
-                            break;
-                        case mlt_keyframe_sinusoidal_in_out:
-                            type = tr("Ease In/Out Sinusoidal");
-                            break;
-                        case mlt_keyframe_quadratic_in:
-                            type = tr("Ease In Quadratic");
-                            break;
-                        case mlt_keyframe_quadratic_out:
-                            type = tr("Ease Out Quadratic");
-                            break;
-                        case mlt_keyframe_quadratic_in_out:
-                            type = tr("Ease In/Out Quadratic");
-                            break;
-                        case mlt_keyframe_cubic_in:
-                            type = tr("Ease In Cubic");
-                            break;
-                        case mlt_keyframe_cubic_out:
-                            type = tr("Ease Out Cubic");
-                            break;
-                        case mlt_keyframe_cubic_in_out:
-                            type = tr("Ease In/Out Cubic");
-                            break;
-                        case mlt_keyframe_quartic_in:
-                            type = tr("Ease In Quartic");
-                            break;
-                        case mlt_keyframe_quartic_out:
-                            type = tr("Ease Out Quartic");
-                            break;
-                        case mlt_keyframe_quartic_in_out:
-                            type = tr("Ease In/Out Quartic");
-                            break;
-                        case mlt_keyframe_quintic_in:
-                            type = tr("Ease In Quintic");
-                            break;
-                        case mlt_keyframe_quintic_out:
-                            type = tr("Ease Out Quintic");
-                            break;
-                        case mlt_keyframe_quintic_in_out:
-                            type = tr("Ease In/Out Quintic");
-                            break;
-                        case mlt_keyframe_exponential_in:
-                            type = tr("Ease In Exponential");
-                            break;
-                        case mlt_keyframe_exponential_out:
-                            type = tr("Ease Out Exponential");
-                            break;
-                        case mlt_keyframe_exponential_in_out:
-                            type = tr("Ease In/Out Exponential");
-                            break;
-                        case mlt_keyframe_circular_in:
-                            type = tr("Ease In Circular");
-                            break;
-                        case mlt_keyframe_circular_out:
-                            type = tr("Ease Out Circular");
-                            break;
-                        case mlt_keyframe_circular_in_out:
-                            type = tr("Ease In/Out Circular");
-                            break;
-                        case mlt_keyframe_back_in:
-                            type = tr("Ease In Back");
-                            break;
-                        case mlt_keyframe_back_out:
-                            type = tr("Ease Out Back");
-                            break;
-                        case mlt_keyframe_back_in_out:
-                            type = tr("Ease In/Out Back");
-                            break;
-                        case mlt_keyframe_elastic_in:
-                            type = tr("Ease In Elastic");
-                            break;
-                        case mlt_keyframe_elastic_out:
-                            type = tr("Ease Out Elastic");
-                            break;
-                        case mlt_keyframe_elastic_in_out:
-                            type = tr("Ease In/Out Elastic");
-                            break;
-                        case mlt_keyframe_bounce_in:
-                            type = tr("Ease In Bounce");
-                            break;
-                        case mlt_keyframe_bounce_out:
-                            type = tr("Ease Out Bounce");
-                            break;
-                        case mlt_keyframe_bounce_in_out:
-                            type = tr("Ease In/Out Bounce");
-                            break;
-                        default:
-                            break;
-                        }
+                        QString type = interpolationName(
+                            const_cast<Mlt::Animation &>(animation).key_get_type(index.row()));
                         double value = m_filter->getDouble(name, position);
                         QString units = m_metadata->keyframes()
                                             ->parameter(m_metadataIndex[index.internalId()])
@@ -1116,6 +1015,86 @@ void KeyframesModel::removeSimpleKeyframes()
             }
         }
         m_filter->clearAnimateInOut();
+    }
+}
+
+/*!
+    \qmlmethod string KeyframesModel::interpolationName(int type)
+    \brief Returns the localized display name for interpolation \a type (\c mlt_keyframe_type).
+*/
+
+QString KeyframesModel::interpolationName(int type)
+{
+    switch (type) {
+    case mlt_keyframe_discrete:
+        return tr("Hold");
+    case mlt_keyframe_smooth_loose:
+    case mlt_keyframe_smooth_natural:
+    case mlt_keyframe_smooth_tight:
+        return tr("Smooth");
+    case mlt_keyframe_sinusoidal_in:
+        return tr("Ease In Sinusoidal");
+    case mlt_keyframe_sinusoidal_out:
+        return tr("Ease Out Sinusoidal");
+    case mlt_keyframe_sinusoidal_in_out:
+        return tr("Ease In/Out Sinusoidal");
+    case mlt_keyframe_quadratic_in:
+        return tr("Ease In Quadratic");
+    case mlt_keyframe_quadratic_out:
+        return tr("Ease Out Quadratic");
+    case mlt_keyframe_quadratic_in_out:
+        return tr("Ease In/Out Quadratic");
+    case mlt_keyframe_cubic_in:
+        return tr("Ease In Cubic");
+    case mlt_keyframe_cubic_out:
+        return tr("Ease Out Cubic");
+    case mlt_keyframe_cubic_in_out:
+        return tr("Ease In/Out Cubic");
+    case mlt_keyframe_quartic_in:
+        return tr("Ease In Quartic");
+    case mlt_keyframe_quartic_out:
+        return tr("Ease Out Quartic");
+    case mlt_keyframe_quartic_in_out:
+        return tr("Ease In/Out Quartic");
+    case mlt_keyframe_quintic_in:
+        return tr("Ease In Quintic");
+    case mlt_keyframe_quintic_out:
+        return tr("Ease Out Quintic");
+    case mlt_keyframe_quintic_in_out:
+        return tr("Ease In/Out Quintic");
+    case mlt_keyframe_exponential_in:
+        return tr("Ease In Exponential");
+    case mlt_keyframe_exponential_out:
+        return tr("Ease Out Exponential");
+    case mlt_keyframe_exponential_in_out:
+        return tr("Ease In/Out Exponential");
+    case mlt_keyframe_circular_in:
+        return tr("Ease In Circular");
+    case mlt_keyframe_circular_out:
+        return tr("Ease Out Circular");
+    case mlt_keyframe_circular_in_out:
+        return tr("Ease In/Out Circular");
+    case mlt_keyframe_back_in:
+        return tr("Ease In Back");
+    case mlt_keyframe_back_out:
+        return tr("Ease Out Back");
+    case mlt_keyframe_back_in_out:
+        return tr("Ease In/Out Back");
+    case mlt_keyframe_elastic_in:
+        return tr("Ease In Elastic");
+    case mlt_keyframe_elastic_out:
+        return tr("Ease Out Elastic");
+    case mlt_keyframe_elastic_in_out:
+        return tr("Ease In/Out Elastic");
+    case mlt_keyframe_bounce_in:
+        return tr("Ease In Bounce");
+    case mlt_keyframe_bounce_out:
+        return tr("Ease Out Bounce");
+    case mlt_keyframe_bounce_in_out:
+        return tr("Ease In/Out Bounce");
+    case mlt_keyframe_linear:
+    default:
+        return tr("Linear");
     }
 }
 

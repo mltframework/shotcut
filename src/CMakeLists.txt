@@ -194,6 +194,7 @@ add_executable(shotcut WIN32 MACOSX_BUNDLE
   spatialmedia/sa3d.cpp spatialmedia/sa3d.h
   spatialmedia/spatialmedia.cpp spatialmedia/spatialmedia.h
   transportcontrol.h
+  simplekeyframeeasing.cpp simplekeyframeeasing.h
   util.cpp util.h
   util_resource.cpp
   vulkanpreview.cpp vulkanpreview.h vulkanpreview_p.h

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Meltytech, LLC
+ * Copyright (c) 2014-2026 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -24,10 +24,10 @@ Item {
     property bool _blockUpdate: false
 
     function updateFilter() {
+        var keyType = filter.animateOutType;
         filter.resetProperty('level');
-        filter.set('level', 0, filter.duration - Math.max(duration, 2));
+        filter.set('level', 0, filter.duration - Math.max(duration, 2), keyType);
         filter.set('level', -60, filter.duration - 1);
-        filter.setKeyFrameType('level', 0, curveCombo.currentValue);
     }
 
     width: 100
@@ -38,7 +38,7 @@ Item {
         if (filter.isNew) {
             duration = Math.ceil(settings.audioOutDuration * profile.fps);
             filter.animateOut = duration;
-            curveCombo.setCurrentValue(settings.audioOutCurve);
+            filter.animateOutType = settings.audioOutCurve;
             updateFilter();
         } else if (filter.animateOut === 0) {
             // Convert legacy filter.
@@ -48,15 +48,25 @@ Item {
         } else {
             duration = filter.animateOut;
         }
-        curveCombo.setCurrentValue(filter.getKeyFrameType('level', 0));
+        var idx = curveCombo.indexOfValue(filter.animateOutType);
+        curveCombo.currentIndex = idx;
         _blockUpdate = false;
     }
 
     Connections {
         function onAnimateOutChanged() {
+            var prev = _blockUpdate;
             _blockUpdate = true;
             duration = filter.animateOut;
-            _blockUpdate = false;
+            _blockUpdate = prev;
+        }
+
+        function onAnimateOutTypeChanged() {
+            var prev = _blockUpdate;
+            _blockUpdate = true;
+            var idx = curveCombo.indexOfValue(filter.animateOutType);
+            curveCombo.currentIndex = idx;
+            _blockUpdate = prev;
         }
 
         target: filter
@@ -117,7 +127,7 @@ Item {
                 if (_blockUpdate)
                     return;
                 filter.startUndoParameterCommand(curveLabel.text);
-                filter.setKeyFrameType('level', 0, curveCombo.currentValue);
+                filter.animateOutType = curveCombo.currentValue;
                 filter.endUndoCommand();
             }
         }
@@ -125,12 +135,17 @@ Item {
         Shotcut.UndoButton {
             id: undoButton
 
-            onClicked: curveCombo.setCurrentValue(settings.audioOutCurve)
+            onClicked: {
+                filter.startUndoParameterCommand(curveLabel.text);
+                filter.animateOutType = settings.audioOutCurve;
+                filter.endUndoCommand();
+            }
         }
 
         Shotcut.SaveDefaultButton {
             id: saveButton
 
+            enabled: curveCombo.currentIndex >= 0
             onClicked: settings.audioOutCurve = curveCombo.currentValue
         }
 

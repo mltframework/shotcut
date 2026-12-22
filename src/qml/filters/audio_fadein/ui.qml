@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Meltytech, LLC
+ * Copyright (c) 2014-2026 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -31,10 +31,10 @@ Item {
         if (filter.isNew) {
             duration = Math.ceil(settings.audioInDuration * profile.fps);
             filter.animateIn = duration;
+            filter.animateInType = settings.audioInCurve;
             filter.resetProperty('level');
             filter.set('level', -60, 0);
             filter.set('level', 0, Math.max(Math.min(duration, filter.duration), 2) - 1);
-            filter.setKeyFrameType('level', 0, settings.audioInCurve);
         } else if (filter.animateIn === 0) {
             // Convert legacy filter.
             duration = filter.duration;
@@ -43,15 +43,24 @@ Item {
         } else {
             duration = filter.animateIn;
         }
-        curveCombo.setCurrentValue(filter.getKeyFrameType('level', 0));
+        curveCombo.currentIndex = curveCombo.indexOfValue(filter.animateInType);
         _blockUpdate = false;
     }
 
     Connections {
         function onAnimateInChanged() {
+            var prev = _blockUpdate;
             _blockUpdate = true;
             duration = filter.animateIn;
-            _blockUpdate = false;
+            _blockUpdate = prev;
+        }
+
+        function onAnimateInTypeChanged() {
+            var prev = _blockUpdate;
+            _blockUpdate = true;
+            var idx = curveCombo.indexOfValue(filter.animateInType);
+            curveCombo.currentIndex = idx;
+            _blockUpdate = prev;
         }
 
         target: filter
@@ -79,10 +88,11 @@ Item {
                 if (_blockUpdate)
                     return;
                 filter.startUndoParameterCommand(durationLabel.text);
+                var keyType = filter.animateInType;
                 filter.animateIn = duration;
                 filter.resetProperty('level');
-                filter.set('level', -60, 0, curveCombo.currentValue);
-                filter.set('level', 0, Math.min(duration, filter.duration) - 1);
+                filter.set('level', -60, 0, keyType);
+                filter.set('level', 0, Math.max(Math.min(duration, filter.duration), 2) - 1);
                 filter.endUndoCommand();
             }
         }
@@ -114,16 +124,21 @@ Item {
                 if (_blockUpdate)
                     return;
                 filter.startUndoParameterCommand(curveLabel.text);
-                filter.setKeyFrameType('level', 0, curveCombo.currentValue);
+                filter.animateInType = curveCombo.currentValue;
                 filter.endUndoCommand();
             }
         }
 
         Shotcut.UndoButton {
-            onClicked: curveCombo.setCurrentValue(settings.audioInCurve)
+            onClicked: {
+                filter.startUndoParameterCommand(curveLabel.text);
+                filter.animateInType = settings.audioInCurve;
+                filter.endUndoCommand();
+            }
         }
 
         Shotcut.SaveDefaultButton {
+            enabled: curveCombo.currentIndex >= 0
             onClicked: settings.audioInCurve = curveCombo.currentValue
         }
 

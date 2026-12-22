@@ -25,6 +25,7 @@
 #include "qmltypes/qmlmetadata.h"
 #include "settings.h"
 #include "shotcut_mlt_properties.h"
+#include "simplekeyframeeasing.h"
 #include "util.h"
 #include "videowidget.h"
 #include "vulkanpreview.h"
@@ -1496,6 +1497,39 @@ void Controller::pasteFilters(Mlt::Producer *producer, Producer *fromProducer)
     }
 }
 
+static bool rebuildFadeOutKeyframes(Mlt::Filter *filter, const QString &filterName)
+{
+    const char *key = nullptr;
+    double startValue = 1.0;
+    double endValue = 0.0;
+    mlt_keyframe_type defaultType = mlt_keyframe_linear;
+
+    if (filterName == "fadeOutBrightness") {
+        key = filter->get_int("alpha") != 1 ? "alpha" : "level";
+    } else if (filterName == "fadeOutMovit" || filterName == "fadeOutVulkan") {
+        key = (filterName == "fadeOutVulkan") ? "param.opacity" : "opacity";
+        defaultType = mlt_keyframe_smooth_natural;
+    } else if (filterName == "fadeOutVolume") {
+        key = "level";
+        startValue = 0.0;
+        endValue = -60.0;
+    } else {
+        return false;
+    }
+
+    const int length = filter->get_length();
+    const auto keyType
+        = SimpleKeyframeEasing::fadeKeyframeType(*filter, key, true, length, defaultType);
+    filter->clear(key);
+    filter->anim_set(key,
+                     startValue,
+                     length - std::max(filter->get_int(kShotcutAnimOutProperty), 2),
+                     0,
+                     keyType);
+    filter->anim_set(key, endValue, length - 1);
+    return true;
+}
+
 static void promoteSimpleKeyframeProperty(Mlt::Filter &filter,
                                           QmlMetadata *meta,
                                           const QString &name)
@@ -1503,15 +1537,13 @@ static void promoteSimpleKeyframeProperty(Mlt::Filter &filter,
     if (!meta || !meta->keyframes() || filter.get_animation(name.toUtf8().constData()))
         return;
 
-    // Cause a string property to be interpreted as an animated value.
-    const QByteArray key = name.toUtf8();
     QmlKeyframesParameter *parameter = meta->keyframes()->parameter(name);
-    if (parameter && parameter->isColor())
-        filter.anim_get_color(key.constData(), 0, filter.get_length());
-    else if (parameter && parameter->isRectangle())
-        filter.anim_get_rect(key.constData(), 0, filter.get_length());
-    else
-        filter.anim_get_double(key.constData(), 0, filter.get_length());
+    const auto kind = (parameter && parameter->isColor())
+                          ? SimpleKeyframeEasing::PropertyKind::Color
+                          : ((parameter && parameter->isRectangle())
+                                 ? SimpleKeyframeEasing::PropertyKind::Rect
+                                 : SimpleKeyframeEasing::PropertyKind::Double);
+    SimpleKeyframeEasing::ensureAnimation(filter, {name, kind}, filter.get_length());
 }
 
 void Controller::adjustFilters(Producer &producer, int index)
@@ -1545,32 +1577,8 @@ void Controller::adjustFilters(Producer &producer, int index)
                 filter->set_in_and_out(filterIn, filterOut);
                 changed = true;
 
-                if (filterName == "fadeOutBrightness") {
-                    const char *key = filter->get_int("alpha") != 1 ? "alpha" : "level";
-                    filter->clear(key);
-                    filter->anim_set(key,
-                                     1,
-                                     filter->get_length()
-                                         - std::max(filter->get_int(kShotcutAnimOutProperty), 2));
-                    filter->anim_set(key, 0, filter->get_length() - 1);
-                } else if (filterName == "fadeOutMovit" || filterName == "fadeOutVulkan") {
-                    const char *key = (filterName == "fadeOutVulkan") ? "param.opacity" : "opacity";
-                    filter->clear(key);
-                    filter->anim_set(key,
-                                     1,
-                                     filter->get_length()
-                                         - std::max(filter->get_int(kShotcutAnimOutProperty), 2),
-                                     0,
-                                     mlt_keyframe_smooth_natural);
-                    filter->anim_set(key, 0, filter->get_length() - 1);
-                } else if (filterName == "fadeOutVolume") {
-                    filter->clear("level");
-                    filter->anim_set("level",
-                                     0,
-                                     filter->get_length()
-                                         - std::max(filter->get_int(kShotcutAnimOutProperty), 2));
-                    filter->anim_set("level", -60, filter->get_length() - 1);
-                } else if (filter->get_int(kShotcutAnimOutProperty) > 0) {
+                if (!rebuildFadeOutKeyframes(filter.data(), filterName)
+                    && filter->get_int(kShotcutAnimOutProperty) > 0) {
                     // Update simple keyframes.
                     QmlMetadata *meta = MAIN.filterController()->metadataForService(filter.data());
                     if (meta && meta->keyframes()) {
@@ -1708,32 +1716,7 @@ void Controller::adjustFilter(
                 filter->set(kShotcutAnimOutProperty, filter->get_length());
             }
             filter->set_in_and_out(in + inDelta, filter->get_out());
-            if (filterName == "fadeOutBrightness") {
-                const char *key = filter->get_int("alpha") != 1 ? "alpha" : "level";
-                filter->clear(key);
-                filter->anim_set(key,
-                                 1,
-                                 filter->get_length()
-                                     - std::max(filter->get_int(kShotcutAnimOutProperty), 2));
-                filter->anim_set(key, 0, filter->get_length() - 1);
-            } else if (filterName == "fadeOutMovit" || filterName == "fadeOutVulkan") {
-                const char *key = (filterName == "fadeOutVulkan") ? "param.opacity" : "opacity";
-                filter->clear(key);
-                filter->anim_set(key,
-                                 1,
-                                 filter->get_length()
-                                     - std::max(filter->get_int(kShotcutAnimOutProperty), 2),
-                                 0,
-                                 mlt_keyframe_smooth_natural);
-                filter->anim_set(key, 0, filter->get_length() - 1);
-            } else if (filterName == "fadeOutVolume") {
-                filter->clear("level");
-                filter->anim_set("level",
-                                 0,
-                                 filter->get_length()
-                                     - std::max(filter->get_int(kShotcutAnimOutProperty), 2));
-                filter->anim_set("level", -60, filter->get_length() - 1);
-            }
+            rebuildFadeOutKeyframes(filter, filterName);
             emit MAIN.serviceInChanged(inDelta, filter);
         } else if (Util::isUserFilter(filter) && filter->get_in() <= in) {
             filter->set_in_and_out(in + inDelta, filter->get_out());
@@ -1748,32 +1731,7 @@ void Controller::adjustFilter(
                 filter->set(kShotcutAnimOutProperty, filter->get_length());
             }
             filter->set_in_and_out(filter->get_in(), out - outDelta);
-            if (filterName == "fadeOutBrightness") {
-                const char *key = filter->get_int("alpha") != 1 ? "alpha" : "level";
-                filter->clear(key);
-                filter->anim_set(key,
-                                 1,
-                                 filter->get_length()
-                                     - std::max(filter->get_int(kShotcutAnimOutProperty), 2));
-                filter->anim_set(key, 0, filter->get_length() - 1);
-            } else if (filterName == "fadeOutMovit" || filterName == "fadeOutVulkan") {
-                const char *key = (filterName == "fadeOutVulkan") ? "param.opacity" : "opacity";
-                filter->clear(key);
-                filter->anim_set(key,
-                                 1,
-                                 filter->get_length()
-                                     - std::max(filter->get_int(kShotcutAnimOutProperty), 2),
-                                 0,
-                                 mlt_keyframe_smooth_natural);
-                filter->anim_set(key, 0, filter->get_length() - 1);
-            } else if (filterName == "fadeOutVolume") {
-                filter->clear("level");
-                filter->anim_set("level",
-                                 0,
-                                 filter->get_length()
-                                     - std::max(filter->get_int(kShotcutAnimOutProperty), 2));
-                filter->anim_set("level", -60, filter->get_length() - 1);
-            }
+            rebuildFadeOutKeyframes(filter, filterName);
             emit MAIN.serviceOutChanged(outDelta, filter);
         } else if (Util::isUserFilter(filter) && filter->get_out() >= out) {
             filter->set_in_and_out(filter->get_in(), out - outDelta);

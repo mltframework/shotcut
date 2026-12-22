@@ -28,33 +28,43 @@ Item {
     property string alphaParam: _prefix + 'alpha'
 
     function updateFilter() {
-        var filterDuration = producer.duration;
-        filter.set(opacityParam, '%1$=1; %2=0'.arg(filterDuration - Math.max(duration, 2)).arg(filterDuration - 1));
+        var keyType = filter.animateOutType;
+        filter.resetProperty(opacityParam);
+        filter.set(opacityParam, 1, filter.duration - Math.max(duration, 2), keyType);
+        filter.set(opacityParam, 0, filter.duration - 1);
     }
 
     width: 100
     height: 50
     objectName: 'fadeOut'
     Component.onCompleted: {
+        _blockUpdate = true;
         if (filter.isNew) {
             filter.set(alphaParam, 1);
             duration = Math.ceil(settings.videoOutDuration * profile.fps);
+            filter.animateOut = duration;
+            filter.animateOutType = KeyframesModel.SmoothNaturalInterpolation;
+            updateFilter();
         } else if (filter.animateOut === 0) {
             // Convert legacy filter.
             duration = filter.duration;
             filter.set('in', producer.in);
             filter.set('out', producer.out);
+            filter.animateOut = duration;
+            updateFilter();
         } else {
             duration = filter.animateOut;
         }
         alphaCheckbox.checked = filter.get(alphaParam) != 1;
+        _blockUpdate = false;
     }
 
     Connections {
         function onAnimateOutChanged() {
+            var prev = _blockUpdate;
             _blockUpdate = true;
             duration = filter.animateOut;
-            _blockUpdate = false;
+            _blockUpdate = prev;
         }
 
         target: filter

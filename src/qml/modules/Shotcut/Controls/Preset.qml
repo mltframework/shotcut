@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2013-2024 Meltytech, LLC
+ * Copyright (c) 2013-2026 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -54,6 +54,8 @@ RowLayout {
                 filter.changed();
                 filter.animateInChanged();
                 filter.animateOutChanged();
+                filter.animateInTypeChanged();
+                filter.animateOutTypeChanged();
                 enabled = true;
                 filter.endUndoCommand();
             }
@@ -98,9 +100,12 @@ RowLayout {
         id: nameDialog
 
         function acceptName() {
-            var params = parameters;
-            params.push('shotcut:animIn');
-            params.push('shotcut:animOut');
+            var params = parameters.concat([
+                'shotcut:animIn',
+                'shotcut:animOut',
+                'shotcut:animInType',
+                'shotcut:animOutType'
+            ]);
             presetCombo.currentIndex = filter.savePreset(params, nameField.text);
             nameDialog.close();
         }

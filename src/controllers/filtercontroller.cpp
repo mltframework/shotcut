@@ -508,6 +508,10 @@ void FilterController::onFilterEdited(Mlt::Service &service, const QStringList &
             emit m_currentFilter->animateInChanged();
         if (properties.contains(kShotcutAnimOutProperty))
             emit m_currentFilter->animateOutChanged();
+        if (properties.contains(kShotcutAnimInTypeProperty))
+            emit m_currentFilter->animateInTypeChanged();
+        if (properties.contains(kShotcutAnimOutTypeProperty))
+            emit m_currentFilter->animateOutTypeChanged();
         for (const auto &property : properties)
             emit m_currentFilter->changed(property);
         resumeUndoTracking();

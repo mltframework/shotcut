@@ -55,6 +55,8 @@
 #define kShotcutSkipConvertProperty "shotcut:skipConvert"
 #define kShotcutAnimInProperty "shotcut:animIn"
 #define kShotcutAnimOutProperty "shotcut:animOut"
+#define kShotcutAnimInTypeProperty "shotcut:animInType"
+#define kShotcutAnimOutTypeProperty "shotcut:animOutType"
 #define kShotcutMarkersProperty "shotcut:markers"
 #define kShotcutGroupProperty "shotcut:group"
 // Shotcut's VUI (video user interface) components set this so that glwidget can
