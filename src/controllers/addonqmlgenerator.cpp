@@ -674,8 +674,8 @@ bool AddOnQmlGenerator::generate(const AddOnFilterDescriptor &descriptor,
                                                           quotedJsString(parameter.widget));
         }
         if (!parameter.unit.isEmpty()) {
-            quotedUnits << QStringLiteral("%1: %2").arg(quotedJsString(parameter.name),
-                                                        quotedJsString(parameter.unit));
+            quotedUnits << QStringLiteral("%1: qsTr(%2)")
+                               .arg(quotedJsString(parameter.name), quotedJsString(parameter.unit));
         }
         if (!parameter.minimum.isEmpty()) {
             quotedMinimums << QStringLiteral("%1: %2").arg(quotedJsString(parameter.name),

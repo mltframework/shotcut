@@ -406,7 +406,13 @@ bool FilterController::ensureAddOnFilterQml(QmlMetadata *meta)
 
     meta->setPath(tempDir);
     meta->setQmlFileName(cachedFileName);
-    meta->setVuiFileName(QFileInfo::exists(tempDir.filePath(vuiFileName)) ? vuiFileName : QString());
+    const QString vuiFilePath = tempDir.filePath(vuiFileName);
+    if (QFileInfo::exists(vuiFilePath)) {
+        LOG_INFO() << "Generated add-on VUI QML file:" << vuiFilePath;
+        meta->setVuiFileName(vuiFileName);
+    } else {
+        meta->setVuiFileName(QString());
+    }
     return true;
 }
 

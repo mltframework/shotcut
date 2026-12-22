@@ -25,6 +25,7 @@ Shotcut.VuiBase {
     property bool rectKeyframes: false
     property bool rotationKeyframes: false
     property bool normalizedCoordinates: false
+    property alias aspectRatio: rectangle.aspectRatio
     property var points: []
     property real zoom: (video.zoom > 0) ? video.zoom : 1
     property rect filterRect: Qt.rect(-1, -1, -1, -1)
