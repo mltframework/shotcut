@@ -1878,21 +1878,25 @@ void MainWindow::setupOpenOtherMenu()
     ui->actionOpenOther2->setMenu(otherMenu);
     ui->menuNew->addSeparator();
 
+    const auto addNewGeneratorAction =
+        [&](const QString &label, const QString &objectName, const QString &generatorId) {
+            auto *action = ui->menuNew->addAction(label, this, SLOT(onOpenOtherTriggered()));
+            action->setObjectName(objectName);
+            action->setData(generatorId);
+            otherMenu->addAction(action);
+        };
+
     // populate the generators
     if (mltProducers->get_data("color")) {
-        ui->menuNew->addAction(tr("Color"), this, SLOT(onOpenOtherTriggered()))
-            ->setObjectName("color");
-        otherMenu->addAction(ui->menuNew->actions().constLast());
+        addNewGeneratorAction(tr("Color"), QStringLiteral("fileNewColor"), QStringLiteral("color"));
         if (mltProducers->get_data("qtext") && mltFilters->get_data("dynamictext")) {
-            ui->menuNew->addAction(tr("Text"), this, SLOT(onOpenOtherTriggered()))
-                ->setObjectName("text");
-            otherMenu->addAction(ui->menuNew->actions().constLast());
+            addNewGeneratorAction(tr("Text"), QStringLiteral("fileNewText"), QStringLiteral("text"));
         }
     }
     if (mltProducers->get_data("glaxnimate")) {
-        ui->menuNew->addAction(tr("Drawing/Animation"), this, SLOT(onOpenOtherTriggered()))
-            ->setObjectName("glaxnimate");
-        otherMenu->addAction(ui->menuNew->actions().constLast());
+        addNewGeneratorAction(tr("Drawing/Animation"),
+                              QStringLiteral("fileNewGlaxnimate"),
+                              QStringLiteral("glaxnimate"));
 
         ui->menuView->addAction(m_elementsDock->toggleViewAction());
         ui->menuNew->addAction(tr("Elements"), this, SLOT(onElementsDockTriggered()));
@@ -1904,29 +1908,25 @@ void MainWindow::setupOpenOtherMenu()
 #endif
     otherMenu->addAction(ui->menuNew->actions().constLast());
     if (mltProducers->get_data("noise")) {
-        ui->menuNew->addAction(tr("Noise"), this, SLOT(onOpenOtherTriggered()))
-            ->setObjectName("noise");
-        otherMenu->addAction(ui->menuNew->actions().constLast());
+        addNewGeneratorAction(tr("Noise"), QStringLiteral("fileNewNoise"), QStringLiteral("noise"));
     }
     if (mltProducers->get_data("frei0r.test_pat_B")) {
-        ui->menuNew->addAction(tr("Color Bars"), this, SLOT(onOpenOtherTriggered()))
-            ->setObjectName("test_pat_B");
-        otherMenu->addAction(ui->menuNew->actions().constLast());
+        addNewGeneratorAction(tr("Color Bars"),
+                              QStringLiteral("fileNewTestPatB"),
+                              QStringLiteral("test_pat_B"));
     }
     if (mltProducers->get_data("tone")) {
-        ui->menuNew->addAction(tr("Audio Tone"), this, SLOT(onOpenOtherTriggered()))
-            ->setObjectName("tone");
-        otherMenu->addAction(ui->menuNew->actions().constLast());
+        addNewGeneratorAction(tr("Audio Tone"),
+                              QStringLiteral("fileNewTone"),
+                              QStringLiteral("tone"));
     }
     if (mltProducers->get_data("count")) {
-        ui->menuNew->addAction(tr("Count"), this, SLOT(onOpenOtherTriggered()))
-            ->setObjectName("count");
-        otherMenu->addAction(ui->menuNew->actions().constLast());
+        addNewGeneratorAction(tr("Count"), QStringLiteral("fileNewCount"), QStringLiteral("count"));
     }
     if (mltProducers->get_data("blipflash")) {
-        ui->menuNew->addAction(tr("Blip Flash"), this, SLOT(onOpenOtherTriggered()))
-            ->setObjectName("blipflash");
-        otherMenu->addAction(ui->menuNew->actions().constLast());
+        addNewGeneratorAction(tr("Blip Flash"),
+                              QStringLiteral("fileNewBlipflash"),
+                              QStringLiteral("blipflash"));
     }
 #if defined(EXTERNAL_LAUNCHERS)
     ui->actionScreenSnapshot->setVisible(true);
@@ -6555,27 +6555,31 @@ void MainWindow::onOpenOtherFinished(int result)
 
 void MainWindow::onOpenOtherTriggered()
 {
-    if (sender()->objectName() == "color")
+    const auto *action = qobject_cast<const QAction *>(sender());
+    const QString name = (action && !action->data().isNull())
+                             ? action->data().toString()
+                             : (sender() ? sender()->objectName() : QString());
+    if (name == "color")
         onOpenOtherTriggered(new ColorProducerWidget(this));
-    else if (sender()->objectName() == "text")
+    else if (name == "text")
         onOpenOtherTriggered(new TextProducerWidget(this));
-    else if (sender()->objectName() == "glaxnimate")
+    else if (name == "glaxnimate")
         onOpenOtherTriggered(new GlaxnimateProducerWidget(this));
-    else if (sender()->objectName() == "noise")
+    else if (name == "noise")
         onOpenOtherTriggered(new NoiseWidget(this));
-    else if (sender()->objectName() == "ising0r")
+    else if (name == "ising0r")
         onOpenOtherTriggered(new IsingWidget(this));
-    else if (sender()->objectName() == "lissajous0r")
+    else if (name == "lissajous0r")
         onOpenOtherTriggered(new LissajousWidget(this));
-    else if (sender()->objectName() == "plasma")
+    else if (name == "plasma")
         onOpenOtherTriggered(new PlasmaWidget(this));
-    else if (sender()->objectName() == "test_pat_B")
+    else if (name == "test_pat_B")
         onOpenOtherTriggered(new ColorBarsWidget(this));
-    else if (sender()->objectName() == "tone")
+    else if (name == "tone")
         onOpenOtherTriggered(new ToneProducerWidget(this));
-    else if (sender()->objectName() == "count")
+    else if (name == "count")
         onOpenOtherTriggered(new CountProducerWidget(this));
-    else if (sender()->objectName() == "blipflash")
+    else if (name == "blipflash")
         onOpenOtherTriggered(new BlipProducerWidget(this));
 }
 
