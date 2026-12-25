@@ -1353,6 +1353,7 @@ void SubtitlesDock::speechToText()
     QTemporaryFile *tmpWav = Util::writableTemporaryFile(tmpLocation, "shotcut-XXXXXX.wav");
     if (!tmpWav->open()) {
         LOG_ERROR() << "Failed to open temporary file" << tmpWav->fileName();
+        delete tmpWav;
         return;
     }
     tmpWav->close();
@@ -1376,9 +1377,10 @@ void SubtitlesDock::speechToText()
     QTemporaryFile *tmpSrt = Util::writableTemporaryFile(tmpLocation, "shotcut-XXXXXX.srt");
     if (!tmpSrt->open()) {
         LOG_ERROR() << "Failed to open temporary file" << tmpSrt->fileName();
+        delete tmpSrt;
         return;
     }
-    tmpWav->close();
+    tmpSrt->close();
 
     // Run speech transcription on the wav file
     jobName = tr("Speech to Text");
