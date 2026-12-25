@@ -602,7 +602,6 @@ void MainWindow::setupAndConnectDocks()
     ui->menuEdit->addAction(Actions["timelineCopyAction"]);
     ui->menuEdit->addAction(Actions["timelinePasteAction"]);
     ui->menuTimeline->addAction(Actions["timelineSnapAction"]);
-    ui->menuTimeline->addAction(Actions["timelineSnapAction"]);
     ui->menuTimeline->addAction(Actions["timelineScrubDragAction"]);
     ui->menuTimeline->addAction(Actions["timelineRippleAction"]);
     ui->menuTimeline->addAction(Actions["timelineRippleAllTracksAction"]);
