@@ -194,8 +194,8 @@ MeltJob *createAnalysisJob(
         error = QObject::tr("Invalid analysis XML: %1").arg(parseError);
         return nullptr;
     }
-    auto output = std::make_unique<QTemporaryFile>(Util::writableTemporaryFile({}));
-    if (!output->open()) {
+    std::unique_ptr<QTemporaryFile> output(Util::writableTemporaryFile({}));
+    if (!output->isOpen() && !output->open()) {
         error = QObject::tr("Cannot create analysis output: %1").arg(output->errorString());
         return nullptr;
     }
