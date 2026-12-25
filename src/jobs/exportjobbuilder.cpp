@@ -260,8 +260,8 @@ MeltJob *ExportJobBuilder::create(Mlt::Producer *service,
         }
     }
 
-    auto tmp = new QTemporaryFile{Util::writableTemporaryFile(target)};
-    if (!tmp->open()) {
+    QTemporaryFile *tmp = Util::writableTemporaryFile(target);
+    if (!tmp->isOpen() && !tmp->open()) {
         delete tmp;
         return fail(QObject::tr("Cannot create temporary export XML."), Logger::Error);
     }
