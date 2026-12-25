@@ -203,6 +203,8 @@ private:
     TimelineDock *m_timelineDock;
     QString m_currentFile;
     bool m_isKKeyPressed;
+    void markNonUndoableModified();
+    bool m_hasNonUndoableChanges{false};
     QUndoStack *m_undoStack;
     QDockWidget *m_historyDock;
     QActionGroup *m_profileGroup;
