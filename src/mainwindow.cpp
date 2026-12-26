@@ -315,6 +315,12 @@ void MainWindow::setupAndConnectUndoStack()
 {
     m_undoStack = new QUndoStack(this);
     m_undoStack->setUndoLimit(Settings.undoLimit());
+    connect(m_undoStack, &QUndoStack::cleanChanged, this, [this](bool clean) {
+        if (!clean)
+            setWindowModified(true);
+        else if (!m_hasNonUndoableChanges)
+            setWindowModified(false);
+    });
     QAction *undoAction = m_undoStack->createUndoAction(this);
     QAction *redoAction = m_undoStack->createRedoAction(this);
     undoAction->setIcon(
@@ -1313,7 +1319,7 @@ void MainWindow::setupSettingsMenu()
             if (changed
                 && (isMultitrackValid() || (playlist() && playlist()->count() > 0)
                     || !m_currentFile.isEmpty() || MLT.isProjectProducer(MLT.producer())))
-                setWindowModified(true);
+                markNonUndoableModified();
         });
     }
 
@@ -2577,6 +2583,7 @@ bool MainWindow::open(QString url, const Mlt::Properties *properties, bool play,
         // let the new project change the profile
         if (modified || QFile::exists(url)) {
             MLT.profile().set_explicit(false);
+            m_hasNonUndoableChanges = modified;
             setWindowModified(modified);
             resetSourceUpdated();
         }
@@ -2585,6 +2592,7 @@ bool MainWindow::open(QString url, const Mlt::Properties *properties, bool play,
         if (!modified && !continueModified())
             return true;
         setCurrentFile("");
+        m_hasNonUndoableChanges = modified;
         setWindowModified(modified);
         sourceUpdated();
         MLT.resetURL();
@@ -3501,6 +3509,7 @@ void MainWindow::newProject(const QString &filename, bool isProjectFolder)
         else
             m_autosaveFile.reset(new AutoSaveFile(filename));
         setCurrentFile(filename);
+        m_hasNonUndoableChanges = false;
         setWindowModified(false);
         resetSourceUpdated();
         if (MLT.producer())
@@ -3821,6 +3830,7 @@ bool MainWindow::on_actionSave_triggered()
         QMutexLocker locker(&m_autosaveMutex);
         m_autosaveFile.reset(new AutoSaveFile(m_currentFile));
         setCurrentFile(m_currentFile);
+        m_hasNonUndoableChanges = false;
         setWindowModified(false);
         if (success) {
             showStatusMessage(tr("Saved %1").arg(m_currentFile));
@@ -4218,6 +4228,7 @@ void MainWindow::onPlaylistClosed()
     setAudioChannels(Settings.playerAudioChannels());
     setTonemapping(Settings.playerTonemapping());
     setCurrentFile("");
+    m_hasNonUndoableChanges = false;
     setWindowModified(false);
     resetSourceUpdated();
     m_undoStack->clear();
@@ -4252,6 +4263,7 @@ void MainWindow::onMultitrackClosed()
     setProfile(Settings.playerProfile());
     resetVideoModeMenu();
     setCurrentFile("");
+    m_hasNonUndoableChanges = false;
     setWindowModified(false);
     resetSourceUpdated();
     m_undoStack->clear();
@@ -4311,20 +4323,26 @@ void MainWindow::onMultitrackDurationChanged()
         m_player->onDurationChanged();
 }
 
+void MainWindow::markNonUndoableModified()
+{
+    m_hasNonUndoableChanges = true;
+    setWindowModified(true);
+}
+
 void MainWindow::onNoteModified()
 {
-    setWindowModified(true);
+    markNonUndoableModified();
 }
 
 void MainWindow::onSubtitleModified()
 {
-    setWindowModified(true);
+    markNonUndoableModified();
 }
 
 void MainWindow::onCutModified()
 {
     if (!playlist() && !multitrack()) {
-        setWindowModified(true);
+        markNonUndoableModified();
     }
     if (playlist()) {
         emit m_playlistDock->enableUpdate(true);
@@ -4334,7 +4352,7 @@ void MainWindow::onCutModified()
 
 void MainWindow::onProducerModified()
 {
-    setWindowModified(true);
+    markNonUndoableModified();
     sourceUpdated();
     MLT.refreshConsumer();
 }
@@ -4342,7 +4360,7 @@ void MainWindow::onProducerModified()
 void MainWindow::onFilterModelChanged()
 {
     MLT.refreshConsumer();
-    setWindowModified(true);
+    markNonUndoableModified();
     sourceUpdated();
     if (playlist()) {
         emit m_playlistDock->enableUpdate(true);
@@ -5382,7 +5400,7 @@ void MainWindow::onProfileTriggered(QAction *action)
         setProfile(action->data().toString());
         MLT.reload(xml);
         m_undoStack->clear();
-        setWindowModified(true);
+        markNonUndoableModified();
         emit producerOpened(false);
     } else {
         Settings.setPlayerProfile(action->data().toString());
@@ -5424,7 +5442,7 @@ void MainWindow::on_actionAddCustomProfile_triggered()
         if (!xml.isEmpty()) {
             MLT.reload(xml);
             m_undoStack->clear();
-            setWindowModified(true);
+            markNonUndoableModified();
             emit producerOpened(false);
         }
     }
