@@ -148,12 +148,15 @@ Controller::~Controller()
     close();
     closeConsumer();
     savePlaceboCache();
+    if (instance == this)
+        instance = nullptr;
     LOG_DEBUG() << "end";
 }
 
 void Controller::destroy()
 {
     delete instance;
+    instance = nullptr;
 }
 
 void Controller::savePlaceboCache()
