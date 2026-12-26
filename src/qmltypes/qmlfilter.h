@@ -189,6 +189,7 @@ private:
     int readSimpleKeyframeType(bool isOut);
     void setSimpleKeyframeType(bool isOut, int type);
     bool resetSimpleKeyframeType(bool isOut, int prevType);
+    void ensureSimpleKeyframeTypesPersisted();
     Mlt::Properties propertiesForValueRead(const QString &name, int position);
 };
 

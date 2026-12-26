@@ -876,6 +876,8 @@ void QmlFilter::setAnimateIn(int value)
 {
     value = qBound(0, value, duration());
     if (value != m_service.time_to_frames(m_service.get(kShotcutAnimInProperty))) {
+        if (value > 0)
+            ensureSimpleKeyframeTypesPersisted();
         const int prevType = animateInType();
         m_service.set(kShotcutAnimInProperty, m_service.frames_to_time(value, mlt_time_clock));
         if (value == 0 && m_service.time_to_frames(m_service.get(kShotcutAnimOutProperty)) == 0) {
@@ -920,6 +922,8 @@ void QmlFilter::setAnimateOut(int value)
 {
     value = qBound(0, value, duration());
     if (value != m_service.time_to_frames(m_service.get(kShotcutAnimOutProperty))) {
+        if (value > 0)
+            ensureSimpleKeyframeTypesPersisted();
         const int prevType = animateOutType();
         m_service.set(kShotcutAnimOutProperty, m_service.frames_to_time(value, mlt_time_clock));
         if (value == 0 && m_service.time_to_frames(m_service.get(kShotcutAnimInProperty)) == 0) {
@@ -944,7 +948,8 @@ void QmlFilter::setAnimateOut(int value)
     }
 }
 
-static QVector<SimpleKeyframeEasing::PropertySpec> simplePropertySpecs(const QmlMetadata *metadata)
+static QVector<SimpleKeyframeEasing::PropertySpec> simplePropertySpecs(const QmlMetadata *metadata,
+                                                                       Mlt::Properties &service)
 {
     using SimpleKeyframeEasing::PropertyKind;
     using SimpleKeyframeEasing::PropertySpec;
@@ -979,9 +984,19 @@ static QVector<SimpleKeyframeEasing::PropertySpec> simplePropertySpecs(const Qml
                 upsert(gangedRect, PropertyKind::Rect);
         }
     }
-    if (specs.isEmpty()) {
-        for (const char *fallback : {"level", "alpha", "opacity", "param.opacity"})
-            upsert(QString::fromLatin1(fallback), PropertyKind::Double);
+    // Include any additional animated renderer properties on the service (e.g., gradient 5..8,
+    // contrast gain_g/gain_b, or fade filters without simpleProperties metadata).
+    for (int i = 0; i < service.count(); ++i) {
+        const char *key = service.get_name(i);
+        if (!key || key[0] == '_' || !::strncmp(key, "mlt_", 4) || !::strncmp(key, "shotcut:", 8)
+            || !::strcmp(key, "argument") || !::strcmp(key, "html") || !::strcmp(key, "resource"))
+            continue;
+        if (service.get_animation(key)) {
+            upsert(QString::fromUtf8(key), PropertyKind::Double);
+        } else if (const char *raw = service.get(i);
+                   raw && ::strchr(raw, '=') && ::strchr(raw, ';')) {
+            upsert(QString::fromUtf8(key), PropertyKind::Double);
+        }
     }
     return specs;
 }
@@ -1025,7 +1040,7 @@ int QmlFilter::readSimpleKeyframeType(bool isOut)
     if (!m_service.is_valid())
         return mlt_keyframe_linear;
     return int(SimpleKeyframeEasing::readType(m_service,
-                                              simplePropertySpecs(m_metadata),
+                                              simplePropertySpecs(m_metadata, m_service),
                                               isOut,
                                               duration(),
                                               animateIn(),
@@ -1044,7 +1059,8 @@ void QmlFilter::setSimpleKeyframeType(bool isOut, int type)
     updateUndoCommand(propName);
     if ((isOut ? animateOut() : animateIn()) > 0) {
         const QStringList modified = SimpleKeyframeEasing::applyType(m_service,
-                                                                     simplePropertySpecs(m_metadata),
+                                                                     simplePropertySpecs(m_metadata,
+                                                                                         m_service),
                                                                      isOut,
                                                                      duration(),
                                                                      animateOut(),
@@ -1070,6 +1086,24 @@ bool QmlFilter::resetSimpleKeyframeType(bool isOut, int prevType)
     m_service.set(propName, int(mlt_keyframe_linear));
     updateUndoCommand(propName);
     return true;
+}
+
+void QmlFilter::ensureSimpleKeyframeTypesPersisted()
+{
+    if (!m_service.is_valid())
+        return;
+    auto persist = [this](bool isOut, const char *propName) {
+        if ((isOut ? animateOut() : animateIn()) <= 0 || m_service.property_exists(propName))
+            return;
+        const int type = readSimpleKeyframeType(isOut);
+        if (type != int(mlt_keyframe_linear)) {
+            m_service.set(propName, type);
+            if (m_changeInProgress > 0)
+                updateUndoCommand(propName);
+        }
+    };
+    persist(false, kShotcutAnimInTypeProperty);
+    persist(true, kShotcutAnimOutTypeProperty);
 }
 
 void QmlFilter::clearAnimateInOut()
@@ -1149,6 +1183,7 @@ int QmlFilter::keyframeCount(const QString &name)
 
 void QmlFilter::resetProperty(const QString &name)
 {
+    ensureSimpleKeyframeTypesPersisted();
     m_service.clear(qUtf8Printable(name));
     emit changed(name.toUtf8().constData());
 }

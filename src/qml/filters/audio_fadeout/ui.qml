@@ -42,9 +42,14 @@ Item {
             updateFilter();
         } else if (filter.animateOut === 0) {
             // Convert legacy filter.
+            var keyType = filter.getKeyFrameType('level', 0);
             duration = filter.duration;
             filter.set('in', producer.in);
             filter.set('out', producer.out);
+            filter.animateOut = duration;
+            if (keyType >= 0)
+                filter.animateOutType = keyType;
+            updateFilter();
         } else {
             duration = filter.animateOut;
         }

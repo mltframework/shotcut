@@ -37,9 +37,16 @@ Item {
             filter.set('level', 0, Math.max(Math.min(duration, filter.duration), 2) - 1);
         } else if (filter.animateIn === 0) {
             // Convert legacy filter.
+            var keyType = filter.getKeyFrameType('level', 0);
             duration = filter.duration;
             filter.set('in', producer.in);
             filter.set('out', producer.out);
+            filter.animateIn = duration;
+            if (keyType >= 0)
+                filter.animateInType = keyType;
+            filter.resetProperty('level');
+            filter.set('level', -60, 0);
+            filter.set('level', 0, Math.max(Math.min(duration, filter.duration), 2) - 1);
         } else {
             duration = filter.animateIn;
         }
