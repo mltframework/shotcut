@@ -138,3 +138,11 @@ add_executable(test_proxymanager
 target_include_directories(test_proxymanager PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_proxymanager PRIVATE Qt6::Core Qt6::Test)
 add_test(NAME proxymanager COMMAND test_proxymanager)
+
+add_executable(test_simplekeyframeseasing
+  test_simplekeyframeseasing.cpp
+  ${CMAKE_SOURCE_DIR}/src/simplekeyframeeasing.cpp
+)
+target_include_directories(test_simplekeyframeseasing PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_simplekeyframeseasing PRIVATE Qt6::Core Qt6::Test PkgConfig::mlt++)
+add_test(NAME simplekeyframeseasing COMMAND test_simplekeyframeseasing)

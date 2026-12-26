@@ -24,6 +24,7 @@
 #include "qmltypes/qmlutilities.h"
 #include "qmltypes/qmlview.h"
 #include "settings.h"
+#include "simplekeyframeeasing.h"
 #include "widgets/docktoolbar.h"
 
 #include <QAction>
@@ -200,6 +201,8 @@ KeyframesDock::KeyframesDock(QmlProducer *qmlProducer, QWidget *parent)
     m_clipMenu = new QMenu(tr("Keyframes Clip"), this);
     m_clipMenu->addAction(Actions["keyframesRebuildAudioWaveformAction"]);
     Actions.loadFromMenu(m_clipMenu);
+
+    setupSimpleEasingMenu();
 
     QVBoxLayout *vboxLayout = new QVBoxLayout();
     vboxLayout->setSpacing(0);
@@ -1148,6 +1151,96 @@ void KeyframesDock::setupActions()
     Actions.add("keyframesToggleKeyframeAction", action);
 }
 
+void KeyframesDock::setupSimpleEasingMenu()
+{
+    m_simpleEasingMenu = new QMenu(tr("Simple Keyframe Easing"), this);
+    m_simpleEasingActionGroup = new QActionGroup(this);
+    m_simpleEasingActionGroup->setExclusive(true);
+
+    auto iconFor = [](const QString &name) {
+        return QIcon::fromTheme(name,
+                                QIcon(QStringLiteral(":/icons/oxygen/32x32/actions/%1.png")
+                                          .arg(name)));
+    };
+
+    auto addEasingAction = [this, &iconFor](QMenu *menu,
+                                            mlt_keyframe_type type,
+                                            const QString &iconName,
+                                            bool overshoots = false) {
+        QAction *action = new QAction(KeyframesModel::interpolationName(type), this);
+        action->setCheckable(true);
+        action->setData(int(type));
+        action->setProperty("overshoot", overshoots);
+        action->setIcon(iconFor(iconName));
+        connect(action, &QAction::triggered, this, [this, type = int(type)]() {
+            if (!m_filter)
+                return;
+            if (m_simpleEasingIsOut)
+                m_filter->setAnimateOutType(type);
+            else
+                m_filter->setAnimateInType(type);
+        });
+        m_simpleEasingActionGroup->addAction(action);
+        menu->addAction(action);
+    };
+
+    addEasingAction(m_simpleEasingMenu, mlt_keyframe_discrete, QStringLiteral("keyframe-hold"));
+    addEasingAction(m_simpleEasingMenu, mlt_keyframe_linear, QStringLiteral("keyframe-linear"));
+    addEasingAction(m_simpleEasingMenu,
+                    mlt_keyframe_smooth_natural,
+                    QStringLiteral("keyframe-smooth"));
+
+    using SimpleKeyframeEasing::EasingFamily;
+    struct SubmenuSpec
+    {
+        QString title;
+        const char *menuIcon;
+        const char *actionIconPrefix;
+        mlt_keyframe_type EasingFamily::*member;
+    };
+    const SubmenuSpec submenus[] = {
+        {tr("Ease In"), "keyframe-ease-in", "ease-in-", &EasingFamily::inType},
+        {tr("Ease Out"), "keyframe-ease-out", "ease-out-", &EasingFamily::outType},
+        {tr("Ease In/Out"), "keyframe-ease-inout", "ease-inout-", &EasingFamily::inOutType},
+    };
+
+    for (const auto &sub : submenus) {
+        QMenu *menu = new QMenu(sub.title, this);
+        menu->setIcon(iconFor(QString::fromLatin1(sub.menuIcon)));
+        for (const auto &family : SimpleKeyframeEasing::easingFamilies()) {
+            addEasingAction(menu,
+                            family.*(sub.member),
+                            QString::fromLatin1(sub.actionIconPrefix)
+                                + QString::fromLatin1(family.iconSuffix),
+                            family.overshoots);
+        }
+        m_simpleEasingMenu->addMenu(menu);
+    }
+}
+
+void KeyframesDock::showSimpleEasingMenu(bool isOut)
+{
+    if (!m_filter || !m_simpleEasingMenu)
+        return;
+    m_simpleEasingIsOut = isOut;
+    const bool allowOvershoot = !m_metadata || !m_metadata->keyframes()
+                                || m_metadata->keyframes()->allowOvershoot();
+    int currentType = isOut ? m_filter->animateOutType() : m_filter->animateInType();
+    if (currentType == KeyframesModel::SmoothLooseInterpolation
+        || currentType == KeyframesModel::SmoothTightInterpolation)
+        currentType = KeyframesModel::SmoothNaturalInterpolation;
+    if (QAction *checked = m_simpleEasingActionGroup->checkedAction())
+        checked->setChecked(false);
+    for (QAction *action : m_simpleEasingActionGroup->actions()) {
+        const bool allowed = allowOvershoot || !action->property("overshoot").toBool();
+        action->setVisible(allowed);
+        action->setEnabled(allowed);
+        if (action->data().toInt() == currentType)
+            action->setChecked(true);
+    }
+    m_simpleEasingMenu->popup(QCursor::pos());
+}
+
 /*!
     \qmlmethod int KeyframesDock::seekPrevious()
     \brief Seeks the playhead to the previous keyframe position.
@@ -1283,6 +1376,14 @@ void KeyframesDock::load(bool force)
                 this,
                 SLOT(onKeyframeRightClicked()));
         connect(m_qview.rootObject(), SIGNAL(clipRightClicked()), this, SLOT(onClipRightClicked()));
+        connect(m_qview.rootObject(),
+                SIGNAL(animateInRightClicked()),
+                this,
+                SLOT(onAnimateInRightClicked()));
+        connect(m_qview.rootObject(),
+                SIGNAL(animateOutRightClicked()),
+                this,
+                SLOT(onAnimateOutRightClicked()));
         emit timeScaleChanged();
     }
 }
@@ -1335,4 +1436,14 @@ void KeyframesDock::onKeyframeRightClicked()
 void KeyframesDock::onClipRightClicked()
 {
     m_clipMenu->popup(QCursor::pos());
+}
+
+void KeyframesDock::onAnimateInRightClicked()
+{
+    showSimpleEasingMenu(false);
+}
+
+void KeyframesDock::onAnimateOutRightClicked()
+{
+    showSimpleEasingMenu(true);
 }

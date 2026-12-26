@@ -39,6 +39,8 @@ Rectangle {
     signal rightClicked
     signal keyframeRightClicked
     signal clipRightClicked
+    signal animateInRightClicked
+    signal animateOutRightClicked
 
     function snapToDevicePixel(value) {
         var dpr = Screen.devicePixelRatio;
@@ -416,6 +418,8 @@ Rectangle {
                                         outPoint: filter !== null ? filter.out : 0
                                         animateIn: filter !== null ? filter.animateIn : 0
                                         animateOut: filter !== null ? filter.animateOut : 0
+                                        animateInType: filter !== null ? filter.animateInType : Shotcut.KeyframesModel.LinearInterpolation
+                                        animateOutType: filter !== null ? filter.animateOutType : Shotcut.KeyframesModel.LinearInterpolation
                                         height: trackRoot.height
                                         hash: producer.hash
                                         speed: producer.speed
@@ -447,6 +451,8 @@ Rectangle {
                                         }
                                         onTrimmedOut: bubbleHelp.hide()
                                         onRightClicked: root.clipRightClicked()
+                                        onAnimateInRightClicked: root.animateInRightClicked()
+                                        onAnimateOutRightClicked: root.animateOutRightClicked()
                                     }
 
                                     KeyframeClip {

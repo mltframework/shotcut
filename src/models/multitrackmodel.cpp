@@ -30,6 +30,7 @@
 #include "settings.h"
 #include "sharedframe.h"
 #include "shotcut_mlt_properties.h"
+#include "simplekeyframeeasing.h"
 #include "util.h"
 
 #include <QApplication>
@@ -2197,17 +2198,29 @@ static bool serviceIs(Mlt::Service *service, const char *name)
 static void setOpacityFadeIn(Mlt::Filter *filter, int duration)
 {
     const char *key = serviceIs(filter, "placebo.movit.opacity") ? "param.opacity" : "opacity";
+    const auto keyType = SimpleKeyframeEasing::fadeKeyframeType(*filter,
+                                                                key,
+                                                                false,
+                                                                filter->get_length(),
+                                                                mlt_keyframe_smooth_natural);
     filter->clear(key);
-    filter->anim_set(key, 0, 0, 0, mlt_keyframe_smooth_natural);
+    filter->anim_set(key, 0, 0, 0, keyType);
     filter->anim_set(key, 1, duration - 1);
+    filter->set(kShotcutAnimInTypeProperty, int(keyType));
 }
 
 static void setOpacityFadeOut(Mlt::Filter *filter, int frameCount, int duration)
 {
     const char *key = serviceIs(filter, "placebo.movit.opacity") ? "param.opacity" : "opacity";
+    const auto keyType = SimpleKeyframeEasing::fadeKeyframeType(*filter,
+                                                                key,
+                                                                true,
+                                                                frameCount,
+                                                                mlt_keyframe_smooth_natural);
     filter->clear(key);
-    filter->anim_set(key, 1, frameCount - std::max(duration, 2), 0, mlt_keyframe_smooth_natural);
+    filter->anim_set(key, 1, frameCount - std::max(duration, 2), 0, keyType);
     filter->anim_set(key, 0, frameCount - 1);
+    filter->set(kShotcutAnimOutTypeProperty, int(keyType));
 }
 
 /*!
@@ -2277,9 +2290,16 @@ void MultitrackModel::fadeIn(int trackIndex, int clipIndex, int duration)
                     } else {
                         // Special handling for animation keyframes on brightness.
                         const char *key = filter->get_int("alpha") != 1 ? "alpha" : "level";
+                        const auto keyType
+                            = SimpleKeyframeEasing::fadeKeyframeType(*filter,
+                                                                     key,
+                                                                     false,
+                                                                     filter->get_length(),
+                                                                     mlt_keyframe_linear);
                         filter->clear(key);
-                        filter->anim_set(key, 0, 0);
+                        filter->anim_set(key, 0, 0, 0, keyType);
                         filter->anim_set(key, 1, duration - 1);
+                        filter->set(kShotcutAnimInTypeProperty, int(keyType));
                     }
                     filter->set(kShotcutAnimInProperty, duration);
                     isChanged = true;
@@ -2308,10 +2328,11 @@ void MultitrackModel::fadeIn(int trackIndex, int clipIndex, int duration)
                         filter.reset(new Mlt::Filter(f));
                         filter->set_in_and_out(info->frame_in, info->frame_out);
                     } else {
-                        Mlt::Animation animation(filter->get_animation("level"));
-                        if (animation.is_valid()) {
-                            type = animation.key_get_type(0);
-                        }
+                        type = SimpleKeyframeEasing::fadeKeyframeType(*filter,
+                                                                      "level",
+                                                                      false,
+                                                                      filter->get_length(),
+                                                                      type);
                     }
 
                     // Adjust audio filter.
@@ -2321,6 +2342,7 @@ void MultitrackModel::fadeIn(int trackIndex, int clipIndex, int duration)
                     Mlt::Animation animation(filter->get_animation("level"));
                     animation.key_set_type(0, type);
                     filter->set(kShotcutAnimInProperty, duration);
+                    filter->set(kShotcutAnimInTypeProperty, int(type));
                     isChanged = true;
                 } else if (filter) {
                     // Remove the audio filter.
@@ -2410,9 +2432,20 @@ void MultitrackModel::fadeOut(int trackIndex, int clipIndex, int duration)
                     } else {
                         // Special handling for animation keyframes on brightness.
                         const char *key = filter->get_int("alpha") != 1 ? "alpha" : "level";
+                        const auto keyType
+                            = SimpleKeyframeEasing::fadeKeyframeType(*filter,
+                                                                     key,
+                                                                     true,
+                                                                     info->frame_count,
+                                                                     mlt_keyframe_linear);
                         filter->clear(key);
-                        filter->anim_set(key, 1, info->frame_count - std::max(duration, 2));
+                        filter->anim_set(key,
+                                         1,
+                                         info->frame_count - std::max(duration, 2),
+                                         0,
+                                         keyType);
                         filter->anim_set(key, 0, info->frame_count - 1);
+                        filter->set(kShotcutAnimOutTypeProperty, int(keyType));
                     }
                     filter->set(kShotcutAnimOutProperty, duration);
                     isChanged = true;
@@ -2441,10 +2474,11 @@ void MultitrackModel::fadeOut(int trackIndex, int clipIndex, int duration)
                         filter.reset(new Mlt::Filter(f));
                         filter->set_in_and_out(info->frame_in, info->frame_out);
                     } else {
-                        Mlt::Animation animation(filter->get_animation("level"));
-                        if (animation.is_valid()) {
-                            type = animation.key_get_type(0);
-                        }
+                        type = SimpleKeyframeEasing::fadeKeyframeType(*filter,
+                                                                      "level",
+                                                                      true,
+                                                                      info->frame_count,
+                                                                      type);
                     }
 
                     // Adjust audio filter.
@@ -2454,6 +2488,7 @@ void MultitrackModel::fadeOut(int trackIndex, int clipIndex, int duration)
                     Mlt::Animation animation(filter->get_animation("level"));
                     animation.key_set_type(0, type);
                     filter->set(kShotcutAnimOutProperty, duration);
+                    filter->set(kShotcutAnimOutTypeProperty, int(type));
                     isChanged = true;
                 } else if (filter) {
                     // Remove the audio filter.

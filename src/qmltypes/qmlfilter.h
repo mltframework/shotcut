@@ -46,6 +46,10 @@ class QmlFilter : public QObject
     Q_PROPERTY(int out READ out NOTIFY outChanged)
     Q_PROPERTY(int animateIn READ animateIn WRITE setAnimateIn NOTIFY animateInChanged)
     Q_PROPERTY(int animateOut READ animateOut WRITE setAnimateOut NOTIFY animateOutChanged)
+    Q_PROPERTY(
+        int animateInType READ animateInType WRITE setAnimateInType NOTIFY animateInTypeChanged)
+    Q_PROPERTY(
+        int animateOutType READ animateOutType WRITE setAnimateOutType NOTIFY animateOutTypeChanged)
     Q_PROPERTY(int duration READ duration NOTIFY durationChanged)
     Q_PROPERTY(bool blockSignals READ signalsBlocked WRITE blockSignals)
 
@@ -116,6 +120,10 @@ public:
     void setAnimateIn(int value);
     int animateOut();
     void setAnimateOut(int value);
+    int animateInType();
+    void setAnimateInType(int type);
+    int animateOutType();
+    void setAnimateOutType(int type);
     void clearAnimateInOut();
     int duration();
     Q_INVOKABLE void resetProperty(const QString &name);
@@ -161,6 +169,8 @@ signals:
     void outChanged(int delta);
     void animateInChanged();
     void animateOutChanged();
+    void animateInTypeChanged();
+    void animateOutTypeChanged();
     void animateInOutChanged();
     void durationChanged();
     void propertyChanged(QString name); // Use to let QML know when a specific property has changed
@@ -176,6 +186,10 @@ private:
     int m_changeInProgress;
 
     int keyframeIndex(Mlt::Animation &animation, int position);
+    int readSimpleKeyframeType(bool isOut);
+    void setSimpleKeyframeType(bool isOut, int type);
+    bool resetSimpleKeyframeType(bool isOut, int prevType);
+    void ensureSimpleKeyframeTypesPersisted();
     Mlt::Properties propertiesForValueRead(const QString &name, int position);
 };
 

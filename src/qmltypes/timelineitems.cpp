@@ -23,15 +23,20 @@
 #include "qmltypes/qmlapplication.h"
 #include "qmltypes/qmlproducer.h"
 #include "settings.h"
+#include "simplekeyframeeasing.h"
 
 #include <QLinearGradient>
 #include <QModelIndex>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPalette>
+#include <QPen>
 #include <QPointer>
 #include <QQmlContext>
 #include <QQuickPaintedItem>
+#include <QtMath>
+
+#include <cmath>
 
 class TimelineTransition : public QQuickPaintedItem
 {
@@ -85,6 +90,10 @@ class TimelineTriangle : public QQuickPaintedItem
 {
     Q_OBJECT
     Q_PROPERTY(qreal cornerRadius READ cornerRadius WRITE setCornerRadius NOTIFY cornerRadiusChanged)
+    Q_PROPERTY(
+        int interpolation READ interpolation WRITE setInterpolation NOTIFY interpolationChanged)
+    Q_PROPERTY(bool reverse READ reverse WRITE setReverse NOTIFY reverseChanged)
+    Q_PROPERTY(QColor fillColor READ fillColor WRITE setFillColor NOTIFY fillColorChanged)
 
 public:
     TimelineTriangle() { setAntialiasing(true); }
@@ -101,6 +110,39 @@ public:
         update();
     }
 
+    int interpolation() const { return m_interpolation; }
+
+    void setInterpolation(int interpolation)
+    {
+        if (m_interpolation == interpolation)
+            return;
+        m_interpolation = interpolation;
+        emit interpolationChanged();
+        update();
+    }
+
+    bool reverse() const { return m_reverse; }
+
+    void setReverse(bool reverse)
+    {
+        if (m_reverse == reverse)
+            return;
+        m_reverse = reverse;
+        emit reverseChanged();
+        update();
+    }
+
+    QColor fillColor() const { return m_fillColor; }
+
+    void setFillColor(const QColor &color)
+    {
+        if (m_fillColor == color)
+            return;
+        m_fillColor = color;
+        emit fillColorChanged();
+        update();
+    }
+
     void paint(QPainter *painter)
     {
         const qreal w = width();
@@ -109,26 +151,87 @@ public:
             return;
 
         const qreal radius = qMin(m_cornerRadius, qMin(w, h));
-        QPainterPath path;
-        if (radius > 0.0) {
-            path.moveTo(0, h);
-            path.lineTo(0, radius);
-            path.quadTo(0, 0, radius, 0);
-            path.lineTo(w, 0);
+        QVector<QPointF> fillPoints;
+        QVector<QPointF> strokePoints;
+
+        if (m_interpolation == mlt_keyframe_linear) {
+            fillPoints = m_reverse ? QVector<QPointF>{QPointF(0, 0), QPointF(w, h)}
+                                   : QVector<QPointF>{QPointF(0, h), QPointF(w, 0)};
+        } else if (m_interpolation == mlt_keyframe_discrete) {
+            const qreal insetX = qMax<qreal>(0.0, w - 0.75);
+            if (!m_reverse) {
+                const qreal insetY = qMax<qreal>(0.0, h - 0.75);
+                fillPoints = {QPointF(0, h), QPointF(w, h), QPointF(w, 0)};
+                strokePoints = {QPointF(0, insetY), QPointF(insetX, insetY), QPointF(insetX, 0)};
+            } else {
+                const qreal topY = qMin<qreal>(h, 0.75);
+                strokePoints = {QPointF(0, topY), QPointF(insetX, topY), QPointF(insetX, h)};
+            }
         } else {
-            path.moveTo(0, 0);
-            path.lineTo(w, 0);
-            path.lineTo(0, h);
+            const int steps = qBound(16, int(std::ceil(w / 2.0)), 256);
+            const QVector<double> samples = SimpleKeyframeEasing::sampleCurve(m_interpolation,
+                                                                              steps);
+            strokePoints.reserve(samples.size());
+            for (int i = 0; i < samples.size(); ++i) {
+                const qreal x = (qreal(i) * w) / steps;
+                const qreal y = m_reverse ? qBound<qreal>(0.0, samples[i] * h, h)
+                                          : qBound<qreal>(0.0, (1.0 - samples[i]) * h, h);
+                strokePoints.append(QPointF(x, y));
+            }
+            fillPoints = strokePoints;
         }
-        path.closeSubpath();
-        painter->fillPath(path, Qt::black);
+
+        if (!fillPoints.isEmpty()) {
+            QPainterPath fillPath;
+            if (!m_reverse) {
+                if (radius > 0.0) {
+                    fillPath.moveTo(0, fillPoints.first().y());
+                    fillPath.lineTo(0, radius);
+                    fillPath.quadTo(0, 0, radius, 0);
+                    fillPath.lineTo(w, 0);
+                } else {
+                    fillPath.moveTo(0, 0);
+                    fillPath.lineTo(w, 0);
+                }
+            } else {
+                if (radius > 0.0) {
+                    fillPath.moveTo(0, 0);
+                    fillPath.lineTo(w - radius, 0);
+                    fillPath.quadTo(w, 0, w, radius);
+                    fillPath.lineTo(w, fillPoints.last().y());
+                } else {
+                    fillPath.moveTo(0, 0);
+                    fillPath.lineTo(w, 0);
+                }
+            }
+            for (int i = fillPoints.size() - 1; i >= 0; --i)
+                fillPath.lineTo(fillPoints[i]);
+            fillPath.closeSubpath();
+            painter->fillPath(fillPath, m_fillColor);
+        }
+
+        if (!strokePoints.isEmpty()) {
+            QPainterPath curvePath;
+            curvePath.moveTo(strokePoints.first());
+            for (int i = 1; i < strokePoints.size(); ++i)
+                curvePath.lineTo(strokePoints[i]);
+            QPen pen(QColor(255, 255, 255, 220), 1.5);
+            pen.setCosmetic(true);
+            painter->strokePath(curvePath, pen);
+        }
     }
 
 signals:
     void cornerRadiusChanged();
+    void interpolationChanged();
+    void reverseChanged();
+    void fillColorChanged();
 
 private:
     qreal m_cornerRadius{0.0};
+    int m_interpolation{mlt_keyframe_linear};
+    bool m_reverse{false};
+    QColor m_fillColor{Qt::black};
 };
 
 class TimelineWaveform : public QQuickPaintedItem
