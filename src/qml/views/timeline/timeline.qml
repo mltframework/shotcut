@@ -529,19 +529,18 @@ Rectangle {
                         selectionBox.height = Math.abs(mouse.y - startY);
                     }
                 }
-            }
+                Timer {
+                    id: scrubTimer
 
-            Timer {
-                id: scrubTimer
-
-                interval: 25
-                repeat: true
-                running: parent.skim && parent.containsMouse && (parent.mouseX < 50 || parent.mouseX > parent.width - 50) && (timeline.position * multitrack.scaleFactor >= 50)
-                onTriggered: {
-                    if (parent.mouseX < 50)
-                        timeline.position -= 10;
-                    else
-                        timeline.position += 10;
+                    interval: 25
+                    repeat: true
+                    running: parent.skim && parent.containsMouse && (parent.mouseX < 50 || parent.mouseX > parent.width - 50) && (timeline.position * multitrack.scaleFactor >= 50)
+                    onTriggered: {
+                        if (parent.mouseX < 50)
+                            timeline.position -= 10;
+                        else
+                            timeline.position += 10;
+                    }
                 }
             }
 
