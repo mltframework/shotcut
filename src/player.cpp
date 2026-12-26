@@ -641,6 +641,54 @@ void Player::setupActions()
     connect(action, &QAction::triggered, this, &Player::fastForward);
     Actions.add("playerFastForwardAction", action);
 
+    action = new QAction(tr("Slower"), this);
+    action->setShortcut(QKeySequence(Qt::SHIFT | Qt::Key_J));
+    action->setDisabled(true);
+    action->setToolTip(tr("Decrease playback speed"));
+    connect(action, &QAction::triggered, this, &Player::slower);
+    Actions.add("playerSlowerAction", action, tr("Player"));
+
+    action = new QAction(tr("Faster"), this);
+    action->setShortcut(QKeySequence(Qt::SHIFT | Qt::Key_L));
+    action->setDisabled(true);
+    action->setToolTip(tr("Increase playback speed"));
+    connect(action, &QAction::triggered, this, &Player::faster);
+    Actions.add("playerFasterAction", action, tr("Player"));
+
+    struct SpeedPreset
+    {
+        const char *key;
+        const char *label;
+        double speed;
+    };
+    static const SpeedPreset kSpeedPresets[] = {
+        {"playerPlayReverse8xAction", QT_TR_NOOP("Play -8x"), -8.0},
+        {"playerPlayReverse4xAction", QT_TR_NOOP("Play -4x"), -4.0},
+        {"playerPlayReverse2xAction", QT_TR_NOOP("Play -2x"), -2.0},
+        {"playerPlayReverse1_5xAction", QT_TR_NOOP("Play -1.5x"), -1.5},
+        {"playerPlayReverse1xAction", QT_TR_NOOP("Play -1x"), -1.0},
+        {"playerPlayReverse0_5xAction", QT_TR_NOOP("Play -0.5x"), -0.5},
+        {"playerPlayReverse0_25xAction", QT_TR_NOOP("Play -0.25x"), -0.25},
+        {"playerPlay0_25xAction", QT_TR_NOOP("Play 0.25x"), 0.25},
+        {"playerPlay0_5xAction", QT_TR_NOOP("Play 0.5x"), 0.5},
+        {"playerPlay1xAction", QT_TR_NOOP("Play 1x"), 1.0},
+        {"playerPlay1_5xAction", QT_TR_NOOP("Play 1.5x"), 1.5},
+        {"playerPlay2xAction", QT_TR_NOOP("Play 2x"), 2.0},
+        {"playerPlay4xAction", QT_TR_NOOP("Play 4x"), 4.0},
+        {"playerPlay8xAction", QT_TR_NOOP("Play 8x"), 8.0},
+    };
+    for (const auto &preset : kSpeedPresets) {
+        action = new QAction(tr(preset.label), this);
+        action->setDisabled(true);
+        double speed = preset.speed;
+        connect(action, &QAction::triggered, this, [this, speed]() {
+            if (m_isSeekable)
+                play(speed);
+        });
+        Actions.add(preset.key, action, tr("Player"));
+        m_speedActions.append(action);
+    }
+
     action = new QAction(tr("Seek Start"), this);
     action->setShortcut(QKeySequence(Qt::Key_Home));
     connect(action, &QAction::triggered, this, [&]() { seek(0); });
@@ -789,8 +837,9 @@ void Player::setupActions()
     action = new QAction(tr("Pause"), this);
     action->setProperty(Actions.hardKeyProperty, "K");
     action->setIcon(m_pauseIcon);
+    action->setDisabled(true);
     action->setToolTip(tr("Pause playback"));
-    connect(action, &QAction::triggered, this, &Player::pause);
+    connect(action, &QAction::triggered, this, [this]() { pause(); });
     Actions.add("playerPauseAction", action, tr("Player"));
 
     action = new QAction(tr("Focus Player"), this);
@@ -870,7 +919,7 @@ void Player::keyPressEvent(QKeyEvent *event)
 void Player::play(double speed)
 {
     // Start from beginning if trying to start at the end.
-    if (m_position >= m_duration - 1 && !MLT.isMultitrack()) {
+    if (speed > 0.0 && m_position >= m_duration - 1 && !MLT.isMultitrack()) {
         emit seeked(m_previousIn);
         m_position = m_previousIn;
     }
@@ -919,10 +968,15 @@ void Player::reset()
     m_positionSpinner->setValue(0);
     m_positionSpinner->setDisabled(true);
     Actions["playerPlayPauseAction"]->setDisabled(true);
+    Actions["playerPauseAction"]->setDisabled(true);
     Actions["playerSkipPreviousAction"]->setDisabled(true);
     Actions["playerSkipNextAction"]->setDisabled(true);
     Actions["playerRewindAction"]->setDisabled(true);
     Actions["playerFastForwardAction"]->setDisabled(true);
+    Actions["playerSlowerAction"]->setDisabled(true);
+    Actions["playerFasterAction"]->setDisabled(true);
+    for (QAction *action : m_speedActions)
+        action->setDisabled(true);
     m_videoWidget->hide();
     m_projectWidget->show();
     m_previousIn = m_previousOut = -1;
@@ -970,10 +1024,15 @@ void Player::onProducerOpened(bool play)
     toggleZoom(Settings.playerZoom() > 0.0f);
 
     Actions["playerPlayPauseAction"]->setEnabled(true);
+    Actions["playerPauseAction"]->setEnabled(true);
     Actions["playerSkipPreviousAction"]->setEnabled(m_isSeekable);
     Actions["playerSkipNextAction"]->setEnabled(m_isSeekable);
     Actions["playerRewindAction"]->setEnabled(m_isSeekable);
     Actions["playerFastForwardAction"]->setEnabled(m_isSeekable);
+    Actions["playerSlowerAction"]->setEnabled(m_isSeekable);
+    Actions["playerFasterAction"]->setEnabled(m_isSeekable);
+    for (QAction *action : m_speedActions)
+        action->setEnabled(m_isSeekable);
 
     connectTransport(MLT.transportControl());
 
@@ -1104,6 +1163,34 @@ void Player::fastForward(bool forceChangeDirection)
     } else {
         play();
     }
+}
+
+void Player::stepSpeed(int direction)
+{
+    if (!m_isSeekable || !MLT.producer() || !MLT.producer()->is_valid())
+        return;
+    const double current = MLT.producer()->get_speed();
+    const double eps = 1e-6;
+    double step;
+    if (direction > 0)
+        step = (current >= -0.5 - eps && current < 0.5 - eps) ? 0.25 : 0.5;
+    else
+        step = (current > -0.5 + eps && current <= 0.5 + eps) ? -0.25 : -0.5;
+    double next = current + step;
+    if (qAbs(next) < eps)
+        pause();
+    else
+        play(next);
+}
+
+void Player::slower()
+{
+    stepSpeed(-1);
+}
+
+void Player::faster()
+{
+    stepSpeed(1);
 }
 
 void Player::showPaused()
