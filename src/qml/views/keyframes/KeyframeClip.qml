@@ -43,6 +43,7 @@ Rectangle {
     property double speed: 1
     property bool inThumbnailVisible: true
     property bool outThumbnailVisible: true
+    property int defaultCursorShape: Qt.ArrowCursor
     readonly property bool hasAudio: parseInt(producer.audioIndex) > -1 || producer.audioIndex === 'all'
 
     signal trimmingIn(var clip, real delta, var mouse)
@@ -222,7 +223,7 @@ Rectangle {
         anchors.fill: parent
         acceptedButtons: Qt.RightButton
         propagateComposedEvents: true
-        cursorShape: (trimInMouseArea.drag.active || trimOutMouseArea.drag.active) ? Qt.SizeHorCursor : (animateInMouseArea.drag.active || animateOutMouseArea.drag.active) ? Qt.PointingHandCursor : Qt.ArrowCursor
+        cursorShape: (trimInMouseArea.drag.active || trimOutMouseArea.drag.active) ? Qt.SizeHorCursor : (animateInMouseArea.drag.active || animateOutMouseArea.drag.active) ? Qt.PointingHandCursor : clipRoot.defaultCursorShape
         onClicked: clipRoot.rightClicked()
     }
 

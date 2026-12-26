@@ -205,6 +205,10 @@ Rectangle {
         Item {
             id: tracksArea
 
+            function isOverPlayhead(x) {
+                return playhead.visible && x >= playhead.x && x <= playhead.x + playhead.width;
+            }
+
             width: root.width - headerWidth
             height: root.height
             focus: true
@@ -284,13 +288,15 @@ Rectangle {
             }
 
             MouseArea {
+                id: tracksAreaMiddleMouse
+
                 property real startX: mouseX
                 property real startY: mouseY
 
                 // This provides drag-scrolling the timeline with the middle mouse button.
                 anchors.fill: parent
                 acceptedButtons: Qt.MiddleButton
-                cursorShape: drag.active ? Qt.ClosedHandCursor : Qt.ArrowCursor
+                cursorShape: drag.active ? Qt.ClosedHandCursor : tracksArea.isOverPlayhead(tracksAreaMouse.mouseX) ? Qt.SizeHorCursor : Qt.ArrowCursor
                 drag.axis: Drag.XAndYAxis
                 drag.filterChildren: true
                 onPressed: mouse => {
@@ -394,6 +400,7 @@ Rectangle {
                                         hash: producer.hash
                                         speed: producer.speed
                                         outThumbnailVisible: false
+                                        defaultCursorShape: tracksAreaMiddleMouse.cursorShape
                                         onRightClicked: root.clipRightClicked()
                                         onOutPointChanged: generateWaveform()
                                     }
@@ -412,6 +419,7 @@ Rectangle {
                                         height: trackRoot.height
                                         hash: producer.hash
                                         speed: producer.speed
+                                        defaultCursorShape: tracksAreaMiddleMouse.cursorShape
                                         onTrimmingIn: (clip, delta, mouse) => {
                                             var n = filter.in + delta;
                                             if (delta !== 0 && n >= producer.in && n <= filter.out) {
@@ -454,6 +462,7 @@ Rectangle {
                                         hash: producer.hash
                                         speed: producer.speed
                                         inThumbnailVisible: false
+                                        defaultCursorShape: tracksAreaMiddleMouse.cursorShape
                                         onRightClicked: root.clipRightClicked()
                                         onInPointChanged: generateWaveform()
                                     }

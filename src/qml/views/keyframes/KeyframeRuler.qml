@@ -54,6 +54,7 @@ Rectangle {
         anchors.fill: parent
         hoverEnabled: true
         acceptedButtons: Qt.NoButton
+        cursorShape: tracksArea.isOverPlayhead(mouseX - tracksFlickable.contentX) ? Qt.SizeHorCursor : Qt.ArrowCursor
         onExited: bubbleHelp.hide()
         onPositionChanged: mouse => {
             var text = application.timeFromFrames(mouse.x / timeScale);
