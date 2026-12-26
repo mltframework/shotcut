@@ -26,14 +26,6 @@
 
 namespace SimpleKeyframeEasing {
 
-enum class PropertyKind { Double, Color, Rect };
-
-struct PropertySpec
-{
-    QString name;
-    PropertyKind kind{PropertyKind::Double};
-};
-
 struct EasingFamily
 {
     const char *iconSuffix;
@@ -46,8 +38,11 @@ struct EasingFamily
 /// Returns the 10 easing curve families (Sinusoidal through Bounce).
 const QVector<EasingFamily> &easingFamilies();
 
+/// Returns true if raw looks like a multi-keyframe MLT animation string (e.g. "0=0; 24=1").
+bool looksLikeAnimationString(const char *raw);
+
 /// Ensures an unparsed animation string property on properties is promoted to an Mlt::Animation.
-Mlt::Animation ensureAnimation(Mlt::Properties &properties, const PropertySpec &spec, int duration);
+Mlt::Animation ensureAnimation(Mlt::Properties &properties, const QString &name, int duration);
 
 bool isValidType(int type);
 
@@ -80,16 +75,16 @@ int targetKeyframeIndex(Mlt::Animation &animation, bool isOut, int duration, int
 /// Reads the Animate In or Animate Out easing type from MLT properties (falling back to
 /// existing animation keyframes, then mlt_keyframe_linear).
 mlt_keyframe_type readType(Mlt::Properties &properties,
-                           const QVector<PropertySpec> &specs,
+                           const QStringList &propertyNames,
                            bool isOut,
                            int duration,
                            int animateIn,
                            int animateOut);
 
-/// Applies type to the Animate In or Animate Out keyframe of all animated properties in specs.
+/// Applies type to the Animate In or Animate Out keyframe of all animated properties in propertyNames.
 /// Returns the list of properties whose keyframe type changed.
 QStringList applyType(Mlt::Properties &properties,
-                      const QVector<PropertySpec> &specs,
+                      const QStringList &propertyNames,
                       bool isOut,
                       int duration,
                       int animateOut,

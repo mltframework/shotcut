@@ -948,40 +948,25 @@ void QmlFilter::setAnimateOut(int value)
     }
 }
 
-static QVector<SimpleKeyframeEasing::PropertySpec> simplePropertySpecs(const QmlMetadata *metadata,
-                                                                       Mlt::Properties &service)
+static QStringList simpleAnimatedPropertyNames(const QmlMetadata *metadata, Mlt::Properties &service)
 {
-    using SimpleKeyframeEasing::PropertyKind;
-    using SimpleKeyframeEasing::PropertySpec;
-    QVector<PropertySpec> specs;
-    auto upsert = [&specs](const QString &name, PropertyKind kind) {
-        if (name.isEmpty())
-            return;
-        for (PropertySpec &existing : specs) {
-            if (existing.name == name) {
-                if (existing.kind == PropertyKind::Double && kind != PropertyKind::Double)
-                    existing.kind = kind;
-                return;
-            }
-        }
-        specs.append({name, kind});
+    QStringList names;
+    auto appendUnique = [&names](const QString &name) {
+        if (!name.isEmpty() && !names.contains(name))
+            names.append(name);
     };
     if (metadata && metadata->keyframes()) {
         for (const QString &name : metadata->keyframes()->simpleProperties())
-            upsert(name, PropertyKind::Double);
+            appendUnique(name);
         for (int i = 0; i < metadata->keyframes()->parameterCount(); ++i) {
             auto *param = metadata->keyframes()->parameter(i);
             if (!param)
                 continue;
-            const PropertyKind kind = param->isColor()
-                                          ? PropertyKind::Color
-                                          : (param->isRectangle() ? PropertyKind::Rect
-                                                                  : PropertyKind::Double);
-            upsert(param->property(), kind);
+            appendUnique(param->property());
             for (const QString &ganged : param->gangedProperties())
-                upsert(ganged, param->isColor() ? PropertyKind::Color : PropertyKind::Double);
+                appendUnique(ganged);
             for (const QString &gangedRect : param->gangedRectProperties())
-                upsert(gangedRect, PropertyKind::Rect);
+                appendUnique(gangedRect);
         }
     }
     // Include any additional animated renderer properties on the service (e.g., gradient 5..8,
@@ -991,14 +976,11 @@ static QVector<SimpleKeyframeEasing::PropertySpec> simplePropertySpecs(const Qml
         if (!key || key[0] == '_' || !::strncmp(key, "mlt_", 4) || !::strncmp(key, "shotcut:", 8)
             || !::strcmp(key, "argument") || !::strcmp(key, "html") || !::strcmp(key, "resource"))
             continue;
-        if (service.get_animation(key)) {
-            upsert(QString::fromUtf8(key), PropertyKind::Double);
-        } else if (const char *raw = service.get(i);
-                   raw && ::strchr(raw, '=') && ::strchr(raw, ';')) {
-            upsert(QString::fromUtf8(key), PropertyKind::Double);
-        }
+        if (service.get_animation(key)
+            || SimpleKeyframeEasing::looksLikeAnimationString(service.get(i)))
+            appendUnique(QString::fromUtf8(key));
     }
-    return specs;
+    return names;
 }
 
 /*!
@@ -1039,12 +1021,15 @@ int QmlFilter::readSimpleKeyframeType(bool isOut)
 {
     if (!m_service.is_valid())
         return mlt_keyframe_linear;
-    return int(SimpleKeyframeEasing::readType(m_service,
-                                              simplePropertySpecs(m_metadata, m_service),
-                                              isOut,
-                                              duration(),
-                                              animateIn(),
-                                              animateOut()));
+    const char *propName = isOut ? kShotcutAnimOutTypeProperty : kShotcutAnimInTypeProperty;
+    const int animIn = animateIn();
+    const int animOut = animateOut();
+    const bool needFallback = !m_service.property_exists(propName)
+                              && ((isOut && animOut > 0) || (!isOut && animIn > 0));
+    const QStringList propNames = needFallback ? simpleAnimatedPropertyNames(m_metadata, m_service)
+                                               : QStringList();
+    return int(
+        SimpleKeyframeEasing::readType(m_service, propNames, isOut, duration(), animIn, animOut));
 }
 
 void QmlFilter::setSimpleKeyframeType(bool isOut, int type)
@@ -1058,13 +1043,13 @@ void QmlFilter::setSimpleKeyframeType(bool isOut, int type)
     m_service.set(propName, type);
     updateUndoCommand(propName);
     if ((isOut ? animateOut() : animateIn()) > 0) {
-        const QStringList modified = SimpleKeyframeEasing::applyType(m_service,
-                                                                     simplePropertySpecs(m_metadata,
-                                                                                         m_service),
-                                                                     isOut,
-                                                                     duration(),
-                                                                     animateOut(),
-                                                                     mlt_keyframe_type(type));
+        const QStringList modified
+            = SimpleKeyframeEasing::applyType(m_service,
+                                              simpleAnimatedPropertyNames(m_metadata, m_service),
+                                              isOut,
+                                              duration(),
+                                              animateOut(),
+                                              mlt_keyframe_type(type));
         for (const QString &name : modified) {
             updateUndoCommand(name);
             emit changed(name);

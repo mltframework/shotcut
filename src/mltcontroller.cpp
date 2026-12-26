@@ -1530,22 +1530,6 @@ static bool rebuildFadeOutKeyframes(Mlt::Filter *filter, const QString &filterNa
     return true;
 }
 
-static void promoteSimpleKeyframeProperty(Mlt::Filter &filter,
-                                          QmlMetadata *meta,
-                                          const QString &name)
-{
-    if (!meta || !meta->keyframes() || filter.get_animation(name.toUtf8().constData()))
-        return;
-
-    QmlKeyframesParameter *parameter = meta->keyframes()->parameter(name);
-    const auto kind = (parameter && parameter->isColor())
-                          ? SimpleKeyframeEasing::PropertyKind::Color
-                          : ((parameter && parameter->isRectangle())
-                                 ? SimpleKeyframeEasing::PropertyKind::Rect
-                                 : SimpleKeyframeEasing::PropertyKind::Double);
-    SimpleKeyframeEasing::ensureAnimation(filter, {name, kind}, filter.get_length());
-}
-
 void Controller::adjustFilters(Producer &producer, int index)
 {
     bool changed = false;
@@ -1583,10 +1567,10 @@ void Controller::adjustFilters(Producer &producer, int index)
                     QmlMetadata *meta = MAIN.filterController()->metadataForService(filter.data());
                     if (meta && meta->keyframes()) {
                         foreach (QString name, meta->keyframes()->simpleProperties()) {
-                            if (!filter->get_animation(name.toUtf8().constData()))
-                                promoteSimpleKeyframeProperty(*filter, meta, name);
-                            Mlt::Animation animation = filter->get_animation(
-                                name.toUtf8().constData());
+                            Mlt::Animation animation
+                                = SimpleKeyframeEasing::ensureAnimation(*filter,
+                                                                        name,
+                                                                        filter->get_length());
                             if (animation.is_valid()) {
                                 int n = animation.key_count();
                                 if (n > 1) {
@@ -1741,9 +1725,8 @@ void Controller::adjustFilter(
             if ((filter->get_int(kShotcutAnimInProperty) || filter->get_int(kShotcutAnimOutProperty))
                 && meta && meta->keyframes()) {
                 for (const QString &name : meta->keyframes()->simpleProperties()) {
-                    if (!filter->get_animation(name.toUtf8().constData()))
-                        promoteSimpleKeyframeProperty(*filter, meta, name);
-                    Mlt::Animation animation = filter->get_animation(name.toUtf8().constData());
+                    Mlt::Animation animation
+                        = SimpleKeyframeEasing::ensureAnimation(*filter, name, filter->get_length());
                     if (animation.is_valid()) {
                         int n = animation.key_count();
                         if (n > 1) {

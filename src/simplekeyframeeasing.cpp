@@ -21,6 +21,7 @@
 
 #include <QtGlobal>
 
+#include <cctype>
 #include <cstring>
 
 namespace SimpleKeyframeEasing {
@@ -70,26 +71,41 @@ const QVector<EasingFamily> &easingFamilies()
     return families;
 }
 
-Mlt::Animation ensureAnimation(Mlt::Properties &properties, const PropertySpec &spec, int duration)
+bool looksLikeAnimationString(const char *raw)
 {
-    const QByteArray key = spec.name.toUtf8();
-    const char *raw = properties.get(key.constData());
-    if (!raw)
-        return Mlt::Animation();
+    if (!raw || !::strchr(raw, '=') || !::strchr(raw, ';'))
+        return false;
+    const char *p = raw;
+    int segments = 0;
+    while (*p) {
+        while (*p == ' ' || *p == '\t')
+            ++p;
+        if (!*p)
+            break;
+        if (*p == '-')
+            ++p;
+        if (!std::isdigit(static_cast<unsigned char>(*p)))
+            return false;
+        const char *eq = ::strchr(p, '=');
+        const char *semi = ::strchr(p, ';');
+        if (!eq || (semi && semi < eq))
+            return false;
+        ++segments;
+        if (!semi)
+            break;
+        p = semi + 1;
+    }
+    return segments >= 2;
+}
+
+Mlt::Animation ensureAnimation(Mlt::Properties &properties, const QString &name, int duration)
+{
+    const QByteArray key = name.toUtf8();
     if (!properties.get_animation(key.constData())) {
-        if (!::strchr(raw, '='))
+        const char *raw = properties.get(key.constData());
+        if (!looksLikeAnimationString(raw))
             return Mlt::Animation();
-        switch (spec.kind) {
-        case PropertyKind::Color:
-            properties.anim_get_color(key.constData(), 0, duration);
-            break;
-        case PropertyKind::Rect:
-            properties.anim_get_rect(key.constData(), 0, duration);
-            break;
-        case PropertyKind::Double:
-            properties.anim_get_double(key.constData(), 0, duration);
-            break;
-        }
+        properties.anim_get(key.constData(), 0, duration);
     }
     return properties.get_animation(key.constData());
 }
@@ -173,7 +189,7 @@ int targetKeyframeIndex(Mlt::Animation &animation, bool isOut, int duration, int
 }
 
 mlt_keyframe_type readType(Mlt::Properties &properties,
-                           const QVector<PropertySpec> &specs,
+                           const QStringList &propertyNames,
                            bool isOut,
                            int duration,
                            int animateIn,
@@ -185,9 +201,14 @@ mlt_keyframe_type readType(Mlt::Properties &properties,
         return isValidType(stored) ? mlt_keyframe_type(stored) : mlt_keyframe_linear;
     }
     if ((isOut && animateOut > 0) || (!isOut && animateIn > 0)) {
-        for (const PropertySpec &spec : specs) {
-            Mlt::Animation anim = ensureAnimation(properties, spec, duration);
-            const int idx = targetKeyframeIndex(anim, isOut, duration, animateOut);
+        for (const QString &name : propertyNames) {
+            Mlt::Animation anim = ensureAnimation(properties, name, duration);
+            int idx = targetKeyframeIndex(anim, isOut, duration, animateOut);
+            if (idx < 0 && isOut && anim.is_valid() && anim.key_count() >= 2) {
+                const int penultimate = anim.key_count() - 2;
+                if (penultimate > 0 || animateIn <= 0)
+                    idx = penultimate;
+            }
             if (idx >= 0)
                 return anim.key_get_type(idx);
         }
@@ -196,21 +217,21 @@ mlt_keyframe_type readType(Mlt::Properties &properties,
 }
 
 QStringList applyType(Mlt::Properties &properties,
-                      const QVector<PropertySpec> &specs,
+                      const QStringList &propertyNames,
                       bool isOut,
                       int duration,
                       int animateOut,
                       mlt_keyframe_type type)
 {
     QStringList changed;
-    for (const PropertySpec &spec : specs) {
-        Mlt::Animation anim = ensureAnimation(properties, spec, duration);
+    for (const QString &name : propertyNames) {
+        Mlt::Animation anim = ensureAnimation(properties, name, duration);
         const int idx = targetKeyframeIndex(anim, isOut, duration, animateOut);
         if (idx >= 0 && anim.key_get_type(idx) != type) {
             anim.key_set_type(idx, type);
             // Force MLT to re-serialize the updated animation string.
-            properties.get(qUtf8Printable(spec.name));
-            changed.append(spec.name);
+            properties.get(qUtf8Printable(name));
+            changed.append(name);
         }
     }
     return changed;
@@ -228,11 +249,8 @@ mlt_keyframe_type fadeKeyframeType(Mlt::Properties &properties,
         if (isValidType(stored))
             return mlt_keyframe_type(stored);
     }
-    const char *raw = key ? properties.get(key) : nullptr;
-    if (raw && ::strchr(raw, '=')) {
-        if (!properties.get_animation(key))
-            properties.anim_get_double(key, 0, duration);
-        Mlt::Animation anim = properties.get_animation(key);
+    if (key) {
+        Mlt::Animation anim = ensureAnimation(properties, QString::fromUtf8(key), duration);
         if (anim.is_valid() && anim.key_count() >= 2)
             return anim.key_get_type(0);
     }

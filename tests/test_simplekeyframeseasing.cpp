@@ -24,9 +24,6 @@
 
 #include <cmath>
 
-using SimpleKeyframeEasing::PropertyKind;
-using SimpleKeyframeEasing::PropertySpec;
-
 class TestSimpleKeyframesEasing : public QObject
 {
     Q_OBJECT
@@ -108,9 +105,9 @@ private slots:
         Mlt::Properties props;
         props.anim_set("level", 1.0, 98, 100, mlt_keyframe_linear);
         props.anim_set("level", 0.0, 99, 100, mlt_keyframe_linear);
-        const QVector<PropertySpec> specs{{"level", PropertyKind::Double}};
+        const QStringList propsList{"level"};
         const QStringList modified = SimpleKeyframeEasing::applyType(props,
-                                                                     specs,
+                                                                     propsList,
                                                                      true,
                                                                      100,
                                                                      1,
@@ -119,7 +116,7 @@ private slots:
         Mlt::Animation anim = props.get_animation("level");
         QCOMPARE(anim.key_get_type(0), mlt_keyframe_sinusoidal_out);
         QCOMPARE(anim.key_get_type(1), mlt_keyframe_linear);
-        QCOMPARE(SimpleKeyframeEasing::readType(props, specs, true, 100, 0, 1),
+        QCOMPARE(SimpleKeyframeEasing::readType(props, propsList, true, 100, 0, 1),
                  mlt_keyframe_sinusoidal_out);
     }
 
@@ -152,16 +149,11 @@ private slots:
         props.anim_set("color", c1, duration - animOut, duration, mlt_keyframe_linear);
         props.anim_set("color", c0, duration - 1, duration, mlt_keyframe_linear);
 
-        const QVector<PropertySpec> specs{
-            {"level", PropertyKind::Double},
-            {"rect", PropertyKind::Rect},
-            {"color", PropertyKind::Color},
-        };
         const QStringList allProps{"level", "rect", "color"};
 
         // Apply Animate In easing
         const QStringList inChanged = SimpleKeyframeEasing::applyType(props,
-                                                                      specs,
+                                                                      allProps,
                                                                       false,
                                                                       duration,
                                                                       animOut,
@@ -170,7 +162,7 @@ private slots:
 
         // Apply independent Animate Out easing
         const QStringList outChanged = SimpleKeyframeEasing::applyType(props,
-                                                                       specs,
+                                                                       allProps,
                                                                        true,
                                                                        duration,
                                                                        animOut,
@@ -178,9 +170,9 @@ private slots:
         QCOMPARE(outChanged, allProps);
 
         // Verify fallback readType (before shotcut:animInType / animOutType exist)
-        QCOMPARE(SimpleKeyframeEasing::readType(props, specs, false, duration, animIn, animOut),
+        QCOMPARE(SimpleKeyframeEasing::readType(props, allProps, false, duration, animIn, animOut),
                  mlt_keyframe_elastic_out);
-        QCOMPARE(SimpleKeyframeEasing::readType(props, specs, true, duration, animIn, animOut),
+        QCOMPARE(SimpleKeyframeEasing::readType(props, allProps, true, duration, animIn, animOut),
                  mlt_keyframe_quadratic_in);
 
         // Verify middle keyframe remained linear on all three properties
@@ -197,36 +189,65 @@ private slots:
         // Verify explicit shotcut:* properties take precedence
         props.set(kShotcutAnimInTypeProperty, int(mlt_keyframe_back_out));
         props.set(kShotcutAnimOutTypeProperty, int(mlt_keyframe_circular_in_out));
-        QCOMPARE(SimpleKeyframeEasing::readType(props, specs, false, duration, animIn, animOut),
+        QCOMPARE(SimpleKeyframeEasing::readType(props, allProps, false, duration, animIn, animOut),
                  mlt_keyframe_back_out);
-        QCOMPARE(SimpleKeyframeEasing::readType(props, specs, true, duration, animIn, animOut),
+        QCOMPARE(SimpleKeyframeEasing::readType(props, allProps, true, duration, animIn, animOut),
                  mlt_keyframe_circular_in_out);
     }
 
-    void unparsedRectStringPreservesAllComponents()
+    void unparsedRectColorAndNonAnimationStrings()
     {
-        // Simulate a rect property loaded from XML (unparsed string, e.g. gangedRectProperties)
+        // Unparsed rect and color strings loaded from XML preserve all components via anim_get
         Mlt::Properties props;
-        props.set("shotcut:corner1", "0=10 20 300 400 1; 24=50 60 300 400 1");
-        const QVector<PropertySpec> specs{{"shotcut:corner1", PropertyKind::Rect}};
+        props.set("shotcut:rect", "0=10 20 300 400 1; 24=50 60 300 400 1");
+        props.set("fgcolour", "0=#ffff0000; 24=#ff00ff00");
+        props.set("note", "foo=1; bar=2");
+
+        QVERIFY(SimpleKeyframeEasing::looksLikeAnimationString("0=10 20 300 400 1; 24=50 60 300 400 1"));
+        QVERIFY(SimpleKeyframeEasing::looksLikeAnimationString("00:00:00.000~=0; 00:00:01.000=1"));
+        QVERIFY(SimpleKeyframeEasing::looksLikeAnimationString("-20=1; -1=0"));
+        QVERIFY(!SimpleKeyframeEasing::looksLikeAnimationString("foo=1; bar=2"));
+        QVERIFY(!SimpleKeyframeEasing::looksLikeAnimationString("https://example.com?a=1;b=2"));
+        QVERIFY(!SimpleKeyframeEasing::looksLikeAnimationString("1.0"));
+
         const QStringList modified = SimpleKeyframeEasing::applyType(props,
-                                                                     specs,
+                                                                     {"shotcut:rect",
+                                                                      "fgcolour",
+                                                                      "note"},
                                                                      false,
                                                                      100,
                                                                      0,
                                                                      mlt_keyframe_cubic_out);
-        QCOMPARE(modified, QStringList{"shotcut:corner1"});
-        const mlt_rect r0 = props.anim_get_rect("shotcut:corner1", 0, 100);
-        const mlt_rect r1 = props.anim_get_rect("shotcut:corner1", 24, 100);
+        QCOMPARE(modified, (QStringList{"shotcut:rect", "fgcolour"}));
+        // Non-animation string must remain completely untouched
+        QCOMPARE(QString::fromUtf8(props.get("note")), QStringLiteral("foo=1; bar=2"));
+        QVERIFY(!props.get_animation("note"));
+
+        const mlt_rect r0 = props.anim_get_rect("shotcut:rect", 0, 100);
+        const mlt_rect r1 = props.anim_get_rect("shotcut:rect", 24, 100);
         QCOMPARE(r0.x, 10.0);
         QCOMPARE(r0.y, 20.0);
         QCOMPARE(r0.w, 300.0);
         QCOMPARE(r0.h, 400.0);
         QCOMPARE(r1.x, 50.0);
         QCOMPARE(r1.y, 60.0);
-        Mlt::Animation anim = props.get_animation("shotcut:corner1");
-        QVERIFY(anim.is_valid());
-        QCOMPARE(anim.key_get_type(0), mlt_keyframe_cubic_out);
+        Mlt::Animation rectAnim = props.get_animation("shotcut:rect");
+        QVERIFY(rectAnim.is_valid());
+        QCOMPARE(rectAnim.key_get_type(0), mlt_keyframe_cubic_out);
+
+        const mlt_color c0 = props.anim_get_color("fgcolour", 0, 100);
+        const mlt_color c1 = props.anim_get_color("fgcolour", 24, 100);
+        QCOMPARE(c0.r, 0xff);
+        QCOMPARE(c0.g, 0x00);
+        QCOMPARE(c0.b, 0x00);
+        QCOMPARE(c0.a, 0xff);
+        QCOMPARE(c1.r, 0x00);
+        QCOMPARE(c1.g, 0xff);
+        QCOMPARE(c1.b, 0x00);
+        QCOMPARE(c1.a, 0xff);
+        Mlt::Animation colorAnim = props.get_animation("fgcolour");
+        QVERIFY(colorAnim.is_valid());
+        QCOMPARE(colorAnim.key_get_type(0), mlt_keyframe_cubic_out);
     }
 
     void fadeKeyframeTypeValidationAndFallbacks()
@@ -282,6 +303,35 @@ private slots:
         const QVector<double> fallback = SimpleKeyframeEasing::sampleCurve(999, 4);
         QCOMPARE(fallback.size(), 5);
         QVERIFY(std::abs(fallback[2] - 0.5) < 1e-6);
+    }
+
+    void readTypeHandlesLegacyPresetWithDifferentDuration()
+    {
+        const QStringList propsList{"level"};
+
+        // Legacy preset saved on 100-frame clip (animOut=20) loaded onto 200-frame clip
+        Mlt::Properties outOnly;
+        outOnly.set("level", "80~=1; 99=0");
+        QCOMPARE(SimpleKeyframeEasing::readType(outOnly, propsList, true, 200, 0, 20),
+                 mlt_keyframe_smooth_loose);
+
+        // Legacy preset with both animIn and animOut loaded onto 200-frame clip
+        Mlt::Properties inAndOut;
+        inAndOut.anim_set("level", 0.0, 0, 100, mlt_keyframe_cubic_out);
+        inAndOut.anim_set("level", 1.0, 24, 100, mlt_keyframe_linear);
+        inAndOut.anim_set("level", 1.0, 80, 100, mlt_keyframe_quadratic_in);
+        inAndOut.anim_set("level", 0.0, 99, 100, mlt_keyframe_linear);
+        QCOMPARE(SimpleKeyframeEasing::readType(inAndOut, propsList, false, 200, 25, 20),
+                 mlt_keyframe_cubic_out);
+        QCOMPARE(SimpleKeyframeEasing::readType(inAndOut, propsList, true, 200, 25, 20),
+                 mlt_keyframe_quadratic_in);
+
+        // Filter with only Animate In keys (2 keys) must not reuse key 0 for Animate Out
+        Mlt::Properties inOnly;
+        inOnly.anim_set("level", 0.0, 0, 200, mlt_keyframe_cubic_out);
+        inOnly.anim_set("level", 1.0, 24, 200, mlt_keyframe_linear);
+        QCOMPARE(SimpleKeyframeEasing::readType(inOnly, propsList, true, 200, 25, 20),
+                 mlt_keyframe_linear);
     }
 };
 

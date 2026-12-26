@@ -131,20 +131,14 @@ Item {
             onActivated: {
                 if (_blockUpdate)
                     return;
-                filter.startUndoParameterCommand(curveLabel.text);
                 filter.animateOutType = curveCombo.currentValue;
-                filter.endUndoCommand();
             }
         }
 
         Shotcut.UndoButton {
             id: undoButton
 
-            onClicked: {
-                filter.startUndoParameterCommand(curveLabel.text);
-                filter.animateOutType = settings.audioOutCurve;
-                filter.endUndoCommand();
-            }
+            onClicked: filter.animateOutType = settings.audioOutCurve
         }
 
         Shotcut.SaveDefaultButton {

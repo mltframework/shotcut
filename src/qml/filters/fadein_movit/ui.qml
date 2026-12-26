@@ -47,10 +47,12 @@ Item {
             updateFilter();
         } else if (filter.animateIn === 0) {
             // Convert legacy filter.
+            var keyType = filter.getKeyFrameType(opacityParam, 0);
             duration = filter.duration;
             filter.set('in', producer.in);
             filter.set('out', producer.out);
             filter.animateIn = duration;
+            filter.animateInType = keyType >= 0 ? keyType : KeyframesModel.SmoothNaturalInterpolation;
             updateFilter();
         } else {
             duration = filter.animateIn;
