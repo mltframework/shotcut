@@ -1572,26 +1572,34 @@ void AnalyzeDelegate::onAnalyzeFinished(AbstractJob *job, bool isSuccess)
             }
 
             // Locate filters in memory by UUID.
+            bool appliedToFilter = false;
             if (MAIN.isMultitrackValid()) {
                 FindFilterParser graphParser(m_uuid);
                 graphParser.start(*MAIN.multitrack());
-                foreach (Mlt::Filter filter, graphParser.filters())
+                foreach (Mlt::Filter filter, graphParser.filters()) {
                     updateFilter(filter, results);
+                    appliedToFilter = true;
+                }
             }
             if (MAIN.playlist() && MAIN.playlist()->count() > 0) {
                 FindFilterParser graphParser(m_uuid);
                 graphParser.start(*MAIN.playlist());
-                foreach (Mlt::Filter filter, graphParser.filters())
+                foreach (Mlt::Filter filter, graphParser.filters()) {
                     updateFilter(filter, results);
+                    appliedToFilter = true;
+                }
             }
             Mlt::Producer producer(MLT.isClip() ? MLT.producer() : MLT.savedProducer());
             if (producer.is_valid()) {
                 FindFilterParser graphParser(m_uuid);
                 graphParser.start(producer);
-                foreach (Mlt::Filter filter, graphParser.filters())
+                foreach (Mlt::Filter filter, graphParser.filters()) {
                     updateFilter(filter, results);
+                    appliedToFilter = true;
+                }
             }
-            MAIN.markNonUndoableModified();
+            if (appliedToFilter)
+                MAIN.markNonUndoableModified();
             emit MAIN.filterController()->attachedModel()->changed();
             job->setProperty("analysisState", "applied");
         }
