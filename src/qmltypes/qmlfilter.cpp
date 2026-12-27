@@ -1431,8 +1431,10 @@ void QmlFilter::pasteParameters(const QStringList &propertyNames)
             }
         }
     }
-    if (isChanged)
+    if (isChanged) {
+        MAIN.markNonUndoableModified();
         emit changed();
+    }
 }
 
 /*!
@@ -1589,6 +1591,7 @@ void AnalyzeDelegate::onAnalyzeFinished(AbstractJob *job, bool isSuccess)
                 foreach (Mlt::Filter filter, graphParser.filters())
                     updateFilter(filter, results);
             }
+            MAIN.markNonUndoableModified();
             emit MAIN.filterController()->attachedModel()->changed();
             job->setProperty("analysisState", "applied");
         }

@@ -4403,6 +4403,8 @@ void MainWindow::on_actionForum_triggered()
 
 bool MainWindow::saveXML(const QString &filename, bool withRelativePaths)
 {
+    if (m_timelineDock && m_timelineDock->subtitlesModel())
+        m_timelineDock->subtitlesModel()->flushCommits();
     bool result;
     QString notes = m_notesDock->getText();
     if (m_timelineDock->model()->rowCount() > 0) {
