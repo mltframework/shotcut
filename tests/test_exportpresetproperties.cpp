@@ -271,11 +271,18 @@ private slots:
         check("+faststart", true);
         check("faststart", true);
         check(" +faststart ", true);
+        check("+ faststart", true);
         check("+write_colr+faststart", true, "+write_colr");
+        check("+write_colr+ faststart", true, "+write_colr");
+        check("+write_colr + faststart", true, "+write_colr");
         check("faststart+use_metadata_tags", true, "+use_metadata_tags");
         check("+faststart+use_metadata_tags", true, "+use_metadata_tags");
+        check("+faststart +write_colr", true, "+write_colr");
+        check("faststart -frag_keyframe", true, "-frag_keyframe");
         check("-faststart", false, "-faststart");
+        check("- faststart", false, "- faststart");
         check("+write_colr-faststart", false, "+write_colr-faststart");
+        check("+write_colr - faststart", false, "+write_colr - faststart");
         check("+faststart2", false, "+faststart2");
         check("+nofaststart", false, "+nofaststart");
         check(QString(), false);

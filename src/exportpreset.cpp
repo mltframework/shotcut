@@ -351,9 +351,11 @@ bool ExportPreset::stripFastStart(QDomElement &consumer)
     const auto original = consumer.attribute("movflags").trimmed();
     if (!original.contains("faststart"))
         return false;
-    static const QRegularExpression fastStart(QStringLiteral(R"((?:^|\+)faststart(?=[+-]|$))"));
+    static const QRegularExpression fastStart(
+        QStringLiteral(R"((?:^|\s*\+\s*)faststart(?=\s*(?:[+-]|$)))"));
     auto movflags = original;
     movflags.remove(fastStart);
+    movflags = movflags.trimmed();
     if (movflags == original)
         return false;
     if (movflags.isEmpty())
