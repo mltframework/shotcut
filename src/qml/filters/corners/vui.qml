@@ -186,7 +186,7 @@ Shotcut.VuiBase {
                 break;
             }
             const targetAspect = ratioW / ratioH;
-            const videoAspect = cornersControl.width / cornersControl.height;
+            const videoAspect = videoItem.width / videoItem.height;
             let deltas;
             if (targetAspect >= videoAspect) {
                 deltas = [0, 1];
@@ -195,12 +195,12 @@ Shotcut.VuiBase {
                 deltas = [0, half, 1 - half, 1];
             }
             for (let i = 0; i < deltas.length; i++) {
-                const delta = x - deltas[i] * cornersControl.width;
+                const delta = x - deltas[i] * videoItem.width;
                 if (Math.abs(delta) < snapMargin)
                     return x - delta;
             }
         } else if (video.grid !== 95 && video.grid !== 8090) {
-            var n = (video.grid > 10000) ? cornersControl.width / (profile.width / (video.grid - 10000)) : cornersControl.width / video.grid;
+            var n = (video.grid > 10000) ? videoItem.width / (profile.width / (video.grid - 10000)) : videoItem.width / video.grid;
             return snapGrid(x, n);
         } else {
             var deltas = null;
@@ -210,7 +210,7 @@ Shotcut.VuiBase {
                 deltas = [0, 0.035, 0.05, 0.95, 0.965, 1];
             if (deltas) {
                 for (var i = 0; i < deltas.length; i++) {
-                    var delta = x - deltas[i] * cornersControl.width;
+                    var delta = x - deltas[i] * videoItem.width;
                     if (Math.abs(delta) < snapMargin)
                         return x - delta;
                 }
@@ -243,7 +243,7 @@ Shotcut.VuiBase {
                 break;
             }
             const targetAspect = ratioW / ratioH;
-            const videoAspect = cornersControl.width / cornersControl.height;
+            const videoAspect = videoItem.width / videoItem.height;
             let deltas;
             if (targetAspect >= videoAspect) {
                 const half = (1 - videoAspect / targetAspect) / 2;
@@ -252,12 +252,12 @@ Shotcut.VuiBase {
                 deltas = [0, 1];
             }
             for (let i = 0; i < deltas.length; i++) {
-                const delta = y - deltas[i] * cornersControl.height;
+                const delta = y - deltas[i] * videoItem.height;
                 if (Math.abs(delta) < snapMargin)
                     return y - delta;
             }
         } else if (video.grid !== 95 && video.grid !== 8090) {
-            var n = (video.grid > 10000) ? cornersControl.height / (profile.height / (video.grid - 10000)) : cornersControl.height / video.grid;
+            var n = (video.grid > 10000) ? videoItem.height / (profile.height / (video.grid - 10000)) : videoItem.height / video.grid;
             return snapGrid(y, n);
         } else {
             var deltas = null;
@@ -267,7 +267,7 @@ Shotcut.VuiBase {
                 deltas = [0, 0.035, 0.05, 0.95, 0.965, 1];
             if (deltas) {
                 for (var i = 0; i < deltas.length; i++) {
-                    var delta = y - deltas[i] * cornersControl.height;
+                    var delta = y - deltas[i] * videoItem.height;
                     if (Math.abs(delta) < snapMargin)
                         return y - delta;
                 }
@@ -297,7 +297,8 @@ Shotcut.VuiBase {
             Item {
                 id: cornersControl
 
-                anchors.fill: parent
+                // Keep zero size instead of anchors.fill: parent so Qt 6.12+ pointer hit-testing
+                // does not prune handles moved outside videoItem's bounds.
                 opacity: enabled ? 0.8 : 0.2
 
                 Rectangle {

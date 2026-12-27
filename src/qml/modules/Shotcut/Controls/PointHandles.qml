@@ -384,109 +384,113 @@ Item {
         setHandles();
     }
 
-    Repeater {
-        id: repeater
+    // Wrap handles in a zero-size Item so Qt 6.12+ pointer hit-testing
+    // does not prune handles moved outside videoItem's bounds.
+    Item {
+        Repeater {
+            id: repeater
 
-        model: root.points ? root.points.length : 0
-        onItemAdded: root.setHandles()
-
-        Rectangle {
-            id: handle
-
-            required property int index
-            property bool isOffset: false
-
-            color: root.handleColor
-            border.color: root.borderColor
-            border.width: root.borderSize
-            width: root.handleSize
-            height: root.handleSize
-            radius: root.handleSize / 2
-            opacity: enabled ? 0.8 : 0.2
-
-            // Leader line and exact-point marker when offset away from RectangleControl's center handle.
-            Rectangle {
-                visible: handle.isOffset
-                z: -2
-                x: root.handleOffset - root.avoidDirX(handle.index) * root.avoidOffset
-                y: root.handleOffset - root.avoidDirY(handle.index) * root.avoidOffset - height / 2
-                width: root.avoidOffset * Math.SQRT2
-                height: Math.max(Math.round(3 / root.zoom), 2)
-                color: root.borderColor
-                transformOrigin: Item.Left
-                rotation: root.avoidRotation(handle.index)
-            }
+            model: root.points ? root.points.length : 0
+            onItemAdded: root.setHandles()
 
             Rectangle {
-                visible: handle.isOffset
-                z: -1
-                x: root.handleOffset - root.avoidDirX(handle.index) * root.avoidOffset
-                y: root.handleOffset - root.avoidDirY(handle.index) * root.avoidOffset - height / 2
-                width: root.avoidOffset * Math.SQRT2
-                height: Math.max(Math.round(1.5 / root.zoom), 1)
-                color: root.handleColor
-                transformOrigin: Item.Left
-                rotation: root.avoidRotation(handle.index)
-            }
+                id: handle
 
-            Rectangle {
-                visible: handle.isOffset
-                z: -1
-                width: Math.max(Math.round(6 / root.zoom), 4)
-                height: width
-                radius: width / 2
-                x: root.handleOffset - root.avoidDirX(handle.index) * root.avoidOffset - width / 2
-                y: root.handleOffset - root.avoidDirY(handle.index) * root.avoidOffset - height / 2
+                required property int index
+                property bool isOffset: false
+
                 color: root.handleColor
                 border.color: root.borderColor
                 border.width: root.borderSize
-            }
+                width: root.handleSize
+                height: root.handleSize
+                radius: root.handleSize / 2
+                opacity: enabled ? 0.8 : 0.2
 
-            MouseArea {
-                property point before
-
-                anchors.fill: parent
-                acceptedButtons: Qt.LeftButton
-                cursorShape: Qt.SizeAllCursor
-                drag.target: parent
-                onPressed: before = Qt.point(handle.x, handle.y)
-                onPositionChanged: mouse => {
-                    handle.isOffset = false;
-                    if (!(mouse.modifiers & Qt.AltModifier)) {
-                        handle.x = root.snapX(handle.x + root.handleOffset) - root.handleOffset;
-                        handle.y = root.snapY(handle.y + root.handleOffset) - root.handleOffset;
-                    }
-                    let delta = Qt.point(handle.x - before.x, handle.y - before.y);
-                    before = Qt.point(handle.x, handle.y);
-                    if ((mouse.modifiers & Qt.ShiftModifier) && repeater.count > 1) {
-                        for (let i = 0; i < repeater.count; ++i) {
-                            if (i === handle.index)
-                                continue;
-                            let other = repeater.itemAt(i);
-                            if (other) {
-                                if (other.isOffset) {
-                                    other.x -= root.avoidDirX(i) * root.avoidOffset;
-                                    other.y -= root.avoidDirY(i) * root.avoidOffset;
-                                    other.isOffset = false;
-                                }
-                                other.x += delta.x;
-                                other.y += delta.y;
-                            }
-                        }
-                        root.commitAllHandles(root.getPosition());
-                    } else {
-                        root.commitHandle(handle.index, root.getPosition());
-                    }
+                // Leader line and exact-point marker when offset away from RectangleControl's center handle.
+                Rectangle {
+                    visible: handle.isOffset
+                    z: -2
+                    x: root.handleOffset - root.avoidDirX(handle.index) * root.avoidOffset
+                    y: root.handleOffset - root.avoidDirY(handle.index) * root.avoidOffset - height / 2
+                    width: root.avoidOffset * Math.SQRT2
+                    height: Math.max(Math.round(3 / root.zoom), 2)
+                    color: root.borderColor
+                    transformOrigin: Item.Left
+                    rotation: root.avoidRotation(handle.index)
                 }
-                onReleased: root.setHandles()
-            }
 
-            Text {
-                text: (root.points && handle.index < root.points.length && root.points[handle.index].label) ? root.points[handle.index].label : String(handle.index + 1)
-                color: 'black'
-                font.pixelSize: root.handleSize * 0.75
-                textFormat: Text.PlainText
-                anchors.centerIn: parent
+                Rectangle {
+                    visible: handle.isOffset
+                    z: -1
+                    x: root.handleOffset - root.avoidDirX(handle.index) * root.avoidOffset
+                    y: root.handleOffset - root.avoidDirY(handle.index) * root.avoidOffset - height / 2
+                    width: root.avoidOffset * Math.SQRT2
+                    height: Math.max(Math.round(1.5 / root.zoom), 1)
+                    color: root.handleColor
+                    transformOrigin: Item.Left
+                    rotation: root.avoidRotation(handle.index)
+                }
+
+                Rectangle {
+                    visible: handle.isOffset
+                    z: -1
+                    width: Math.max(Math.round(6 / root.zoom), 4)
+                    height: width
+                    radius: width / 2
+                    x: root.handleOffset - root.avoidDirX(handle.index) * root.avoidOffset - width / 2
+                    y: root.handleOffset - root.avoidDirY(handle.index) * root.avoidOffset - height / 2
+                    color: root.handleColor
+                    border.color: root.borderColor
+                    border.width: root.borderSize
+                }
+
+                MouseArea {
+                    property point before
+
+                    anchors.fill: parent
+                    acceptedButtons: Qt.LeftButton
+                    cursorShape: Qt.SizeAllCursor
+                    drag.target: parent
+                    onPressed: before = Qt.point(handle.x, handle.y)
+                    onPositionChanged: mouse => {
+                        handle.isOffset = false;
+                        if (!(mouse.modifiers & Qt.AltModifier)) {
+                            handle.x = root.snapX(handle.x + root.handleOffset) - root.handleOffset;
+                            handle.y = root.snapY(handle.y + root.handleOffset) - root.handleOffset;
+                        }
+                        let delta = Qt.point(handle.x - before.x, handle.y - before.y);
+                        before = Qt.point(handle.x, handle.y);
+                        if ((mouse.modifiers & Qt.ShiftModifier) && repeater.count > 1) {
+                            for (let i = 0; i < repeater.count; ++i) {
+                                if (i === handle.index)
+                                    continue;
+                                let other = repeater.itemAt(i);
+                                if (other) {
+                                    if (other.isOffset) {
+                                        other.x -= root.avoidDirX(i) * root.avoidOffset;
+                                        other.y -= root.avoidDirY(i) * root.avoidOffset;
+                                        other.isOffset = false;
+                                    }
+                                    other.x += delta.x;
+                                    other.y += delta.y;
+                                }
+                            }
+                            root.commitAllHandles(root.getPosition());
+                        } else {
+                            root.commitHandle(handle.index, root.getPosition());
+                        }
+                    }
+                    onReleased: root.setHandles()
+                }
+
+                Text {
+                    text: (root.points && handle.index < root.points.length && root.points[handle.index].label) ? root.points[handle.index].label : String(handle.index + 1)
+                    color: 'black'
+                    font.pixelSize: root.handleSize * 0.75
+                    textFormat: Text.PlainText
+                    anchors.centerIn: parent
+                }
             }
         }
     }
