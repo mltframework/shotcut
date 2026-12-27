@@ -45,6 +45,7 @@ void configurePass(QDomElement &consumer,
                    const QString &videoCodec,
                    int pass,
                    bool preservePresetProperties);
+bool stripFastStart(QDomElement &consumer);
 } // namespace ExportPreset
 
 #endif // EXPORTPRESET_H

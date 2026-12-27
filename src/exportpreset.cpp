@@ -22,6 +22,7 @@
 #include <memory>
 #include <QDir>
 #include <QFileInfo>
+#include <QRegularExpression>
 
 namespace {
 
@@ -343,4 +344,21 @@ void ExportPreset::configurePass(QDomElement &consumer,
                && (pass == 2 || !preservePresetProperties)) {
         consumer.removeAttribute("fastfirstpass");
     }
+}
+
+bool ExportPreset::stripFastStart(QDomElement &consumer)
+{
+    const auto original = consumer.attribute("movflags").trimmed();
+    if (!original.contains("faststart"))
+        return false;
+    static const QRegularExpression fastStart(QStringLiteral(R"((?:^|\+)faststart(?=[+-]|$))"));
+    auto movflags = original;
+    movflags.remove(fastStart);
+    if (movflags == original)
+        return false;
+    if (movflags.isEmpty())
+        consumer.removeAttribute("movflags");
+    else
+        consumer.setAttribute("movflags", movflags);
+    return true;
 }
