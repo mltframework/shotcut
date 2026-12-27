@@ -190,7 +190,7 @@ bool hasRelativeKeyframeTime(const char *value)
         if (eq < 0)
             continue;
         const QString timePart = segment.left(eq).trimmed();
-        if (timePart.startsWith(u'-') || timePart.startsWith(u':'))
+        if (timePart.startsWith(u'-') || timePart.startsWith(QLatin1String(":-")))
             return true;
     }
     return false;
