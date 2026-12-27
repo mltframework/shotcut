@@ -681,10 +681,11 @@ void MainWindow::setupAndConnectDocks()
             SIGNAL(filtersPasted(Mlt::Producer *)),
             m_timelineDock->model(),
             SLOT(filterAddedOrRemoved(Mlt::Producer *)));
-    connect(&QmlApplication::singleton(),
-            &QmlApplication::filtersPasted,
-            this,
-            &MainWindow::onProducerModified);
+    connect(&QmlApplication::singleton(), &QmlApplication::filtersPasted, this, [this]() {
+        setWindowModified(!m_undoStack->isClean() || m_hasNonUndoableChanges);
+        sourceUpdated();
+        MLT.refreshConsumer();
+    });
     connect(m_filterController,
             SIGNAL(statusChanged(QString)),
             this,
@@ -3937,6 +3938,8 @@ void MainWindow::cropSource(const QRectF &rect)
         auto xml = MLT.XML();
         emit profileChanged();
         MLT.reload(xml);
+        if (isWindowModified())
+            m_hasNonUndoableChanges = true;
         m_undoStack->clear();
     }
     emit producerOpened(false);
@@ -4337,7 +4340,7 @@ void MainWindow::onNoteModified()
 
 void MainWindow::onSubtitleModified()
 {
-    markNonUndoableModified();
+    setWindowModified(!m_undoStack->isClean() || m_hasNonUndoableChanges);
 }
 
 void MainWindow::onCutModified()
@@ -4361,7 +4364,10 @@ void MainWindow::onProducerModified()
 void MainWindow::onFilterModelChanged()
 {
     MLT.refreshConsumer();
-    markNonUndoableModified();
+    if (!playlist() && !multitrack())
+        markNonUndoableModified();
+    else
+        setWindowModified(!m_undoStack->isClean() || m_hasNonUndoableChanges);
     sourceUpdated();
     if (playlist()) {
         emit m_playlistDock->enableUpdate(true);
@@ -6898,6 +6904,8 @@ void MainWindow::on_actionUseProxy_triggered(bool checked)
             }
             if (!result) {
                 auto position = m_player->position();
+                if (isWindowModified())
+                    m_hasNonUndoableChanges = true;
                 m_undoStack->clear();
                 m_player->stop();
                 m_player->setPauseAfterOpen(true);

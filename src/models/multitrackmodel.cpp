@@ -3921,6 +3921,7 @@ void MultitrackModel::setProjectTargetLoudness(double loudness)
 {
     if (m_tractor) {
         m_tractor->set(kShotcutProjectTargetLoudnessProperty, loudness);
+        MAIN.markNonUndoableModified();
         emit modified();
     }
 }
