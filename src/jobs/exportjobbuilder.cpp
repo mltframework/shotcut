@@ -37,6 +37,10 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QScopedPointer>
+#ifdef Q_OS_LINUX
+#include <QStandardPaths>
+#include <QStorageInfo>
+#endif
 #include <QTemporaryFile>
 #include <QXmlStreamReader>
 
@@ -44,6 +48,19 @@
 static const QString kNullTarget = "nul";
 #else
 static const QString kNullTarget = "/dev/null";
+#endif
+
+#ifdef Q_OS_LINUX
+static bool isGvfsPath(const QString &target)
+{
+    if (target.isEmpty() || target == kNullTarget || target.contains("://"))
+        return false;
+    const auto runtimeLocation = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation);
+    if (!runtimeLocation.isEmpty() && target.startsWith(runtimeLocation + QStringLiteral("/gvfs/")))
+        return true;
+    const QStorageInfo storage(QFileInfo(target).path());
+    return storage.isValid() && storage.fileSystemType() == QByteArrayLiteral("fuse.gvfsd-fuse");
+}
 #endif
 
 static QPoint frameRate(Mlt::Properties &properties)
@@ -99,8 +116,9 @@ static QPoint addConsumerElement(Mlt::Producer *service,
         if (name && *name)
             consumerNode.setAttribute(QString::fromLatin1(name), properties.get(i));
     }
+    const QString consumerTarget = options.pass == 1 ? kNullTarget : target;
     consumerNode.setAttribute("mlt_service", "avformat");
-    consumerNode.setAttribute("target", options.pass == 1 ? kNullTarget : target);
+    consumerNode.setAttribute("target", consumerTarget);
     if (!properties.get("real_time") && options.realtime)
         consumerNode.setAttribute("real_time", options.realtime);
 
@@ -110,6 +128,15 @@ static QPoint addConsumerElement(Mlt::Producer *service,
                                 vcodec,
                                 options.pass,
                                 options.preservePresetProperties);
+#ifdef Q_OS_LINUX
+    // Fast start reopens the output for reading while writing. GVfs FUSE mounts
+    // cannot resume non-append writing afterwards (ENOTSUP), leaving the file
+    // without a moov atom.
+    if (consumerNode.attribute("movflags").contains("faststart") && isGvfsPath(consumerTarget)
+        && ExportPreset::stripFastStart(consumerNode)) {
+        LOG_INFO() << "Disabled movflags faststart for GVfs export target" << consumerTarget;
+    }
+#endif
     if (options.strictFormatCompatibility && (target.endsWith(".mp4") || target.endsWith(".mov")))
         consumerNode.setAttribute("strict", "experimental");
     if (options.includeSubtitles)
