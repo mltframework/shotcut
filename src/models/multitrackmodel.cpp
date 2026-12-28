@@ -3639,7 +3639,11 @@ void MultitrackModel::adjustBackgroundDuration()
         Mlt::Playlist playlist(*track);
         if (playlist.is_valid()) {
             std::unique_ptr<Mlt::Producer> clip(playlist.get_clip(0));
-            if (clip && clip->is_valid()) {
+            // Track 0 is only the background track in documents created or
+            // saved by Shotcut; an externally exported project can start with
+            // a real media track, whose first clip must not be stretched to
+            // the full duration.
+            if (clip && clip->is_valid() && QString(clip->get("id")) == "black") {
                 if (duration != clip->parent().get_length()) {
                     clip->parent().set("length",
                                        clip->parent().frames_to_time(duration, mlt_time_clock));
