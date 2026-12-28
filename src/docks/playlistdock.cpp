@@ -254,6 +254,10 @@ public:
 
         switch (bin) {
         case PlaylistDock::SmartBinDuplicates: {
+            // An opened project without an xml_retain playlist (e.g. exported
+            // by an external tool) leaves the playlist null.
+            if (!MAIN.playlist())
+                break;
             int n = MAIN.playlist()->count();
             std::vector<std::string> hashes;
             for (int i = 0; i < n; ++i) {
