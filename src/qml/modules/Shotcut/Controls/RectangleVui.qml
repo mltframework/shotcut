@@ -65,9 +65,10 @@ Shotcut.VuiBase {
     // Handles are placed from this rect. Wheel zoom starts from it too, including
     // the full frame substituted for a non-positive stored rect.
     function displayRect(pixelRect) {
-        if (pixelRect.width <= 0 || pixelRect.height <= 0)
-            return Qt.rect(0, 0, profile.width, profile.height);
-        return pixelRect;
+        var base = (pixelRect.width <= 0 || pixelRect.height <= 0)
+                ? Qt.rect(0, 0, profile.width, profile.height)
+                : pixelRect;
+        return Shotcut.RectGeometry.fitAspectRatio(base, aspectRatio, profile.sar);
     }
 
     function sameRect(a, b) {
@@ -174,9 +175,9 @@ Shotcut.VuiBase {
         if (!rectKeyframes)
             return;
         var middlePos = filter.animateIn > 0 ? Math.max(filter.animateIn - 1, 0) : 0;
-        seedRectSlot(startValue, readRect(0));
-        seedRectSlot(middleValue, readRect(middlePos));
-        seedRectSlot(endValue, readRect(Math.max(filter.duration - 1, 0)));
+        seedRectSlot(startValue, displayRect(readRect(0)));
+        seedRectSlot(middleValue, displayRect(readRect(middlePos)));
+        seedRectSlot(endValue, displayRect(readRect(Math.max(filter.duration - 1, 0))));
     }
 
     function rewriteRectAnimation() {

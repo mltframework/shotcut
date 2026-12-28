@@ -23,6 +23,7 @@ Shotcut.KeyframableFilter {
     id: root
 
     property var presetParameters: ['rect', 'rotation', 'rotate_anchor', 'background_color', 'shutter_angle', 'samples', 'shotcut:rectPixels']
+    property rect filterRect: Qt.rect(0, 0, profile.width, profile.height)
     property bool changeGuard: false
 
     keyframableParameters: ['rotation', 'background_color', 'shutter_angle']
@@ -33,8 +34,13 @@ Shotcut.KeyframableFilter {
     width: 360
     height: gridLayout.implicitHeight + 16
 
+    function fitAspectRatio(rect) {
+        return Shotcut.RectGeometry.fitAspectRatio(rect, producer.displayAspectRatio, profile.sar);
+    }
+
     function defaultRect() {
-        return Qt.rect(0, 0, profile.width, profile.height);
+        var r = fitAspectRatio(Qt.rect(0, 0, profile.width, profile.height));
+        return Qt.rect(Math.round(r.x), Math.round(r.y), r.width, r.height);
     }
 
     function defaultAnchor() {
@@ -130,8 +136,20 @@ Shotcut.KeyframableFilter {
     }
 
     function setRectFilter(position) {
-        var rect = Qt.rect(rectangleX.value, rectangleY.value, rectangleW.value, rectangleH.value);
-        applySimpleKeyframedRect('rect', '_shotcut:startValue', '_shotcut:middleValue', '_shotcut:endValue', rect, position, writeRect);
+        applySimpleKeyframedRect('rect', '_shotcut:startValue', '_shotcut:middleValue', '_shotcut:endValue', filterRect, position, writeRect);
+    }
+
+    function resizeRect(width, height) {
+        var centerX = filterRect.x + filterRect.width / 2;
+        var middleY = filterRect.y + filterRect.height / 2;
+        filterRect = Qt.rect(centerX - width / 2, middleY - height / 2, width, height);
+        blockUpdate = true;
+        rectangleX.value = filterRect.x;
+        rectangleY.value = filterRect.y;
+        rectangleW.value = filterRect.width;
+        rectangleH.value = filterRect.height;
+        blockUpdate = false;
+        setRectFilter(getPosition());
     }
 
     function setAnchorFilter(x, y, position) {
@@ -143,9 +161,9 @@ Shotcut.KeyframableFilter {
         var middle = Math.min(filter.animateIn, end);
         var wasBlocked = filter.blockSignals;
         filter.blockSignals = true;
-        filter.set('_shotcut:startValue', filter.getRect('rect', 0));
-        filter.set('_shotcut:middleValue', filter.getRect('rect', middle));
-        filter.set('_shotcut:endValue', filter.getRect('rect', end));
+        filter.set('_shotcut:startValue', fitAspectRatio(filter.getRect('rect', 0)));
+        filter.set('_shotcut:middleValue', fitAspectRatio(filter.getRect('rect', middle)));
+        filter.set('_shotcut:endValue', fitAspectRatio(filter.getRect('rect', end)));
         filter.set('_shotcut:pointStart:rotate_anchor', readAnchor(0));
         filter.set('_shotcut:pointMiddle:rotate_anchor', readAnchor(middle));
         filter.set('_shotcut:pointEnd:rotate_anchor', readAnchor(end));
@@ -183,7 +201,8 @@ Shotcut.KeyframableFilter {
         var position = getPosition();
         var enabled = isSimpleKeyframesActive();
         blockUpdate = true;
-        var rect = filter.getRect('rect', position);
+        var rect = fitAspectRatio(filter.getRect('rect', position));
+        filterRect = rect;
         rectangleX.value = rect.x;
         rectangleY.value = rect.y;
         rectangleW.value = rect.width;
@@ -288,7 +307,8 @@ Shotcut.KeyframableFilter {
             filter.set('shutter_angle', 0);
             filter.set('samples', 10);
             saveMotionPresets();
-            filter.set('rect', '0 0 ' + profile.width + ' ' + profile.height + ' 1');
+            filter.set('rect', defaultRect());
+            filter.get('rect');
             filter.set('shotcut:rectPixels', 1);
             filter.savePreset(presetParameters);
             filter.blockSignals = false;
@@ -371,7 +391,10 @@ Shotcut.KeyframableFilter {
                 stepSize: 1
                 from: -1e+09
                 to: 1e+09
-                onValueModified: root.setRectFilter(root.getPosition())
+                onValueModified: {
+                    root.filterRect.x = value;
+                    root.setRectFilter(root.getPosition());
+                }
             }
 
             Label {
@@ -388,15 +411,18 @@ Shotcut.KeyframableFilter {
                 stepSize: 1
                 from: -1e+09
                 to: 1e+09
-                onValueModified: root.setRectFilter(root.getPosition())
+                onValueModified: {
+                    root.filterRect.y = value;
+                    root.setRectFilter(root.getPosition());
+                }
             }
         }
 
         Shotcut.UndoButton {
             onClicked: {
                 var defaults = root.defaultRect();
-                rectangleX.value = defaults.x;
-                rectangleY.value = defaults.y;
+                root.filterRect.x = rectangleX.value = defaults.x;
+                root.filterRect.y = rectangleY.value = defaults.y;
                 root.setRectFilter(root.getPosition());
             }
         }
@@ -405,7 +431,7 @@ Shotcut.KeyframableFilter {
             id: rectangleKeyframesButton
             Layout.rowSpan: 2
             Layout.alignment: Qt.AlignHCenter | Qt.AlignVCenter
-            onToggled: checked = root.toggleRectKeyframes('rect', checked, Qt.rect(rectangleX.value, rectangleY.value, rectangleW.value, rectangleH.value), root.writeRect)
+            onToggled: checked = root.toggleRectKeyframes('rect', checked, root.filterRect, root.writeRect)
         }
 
         Label {
@@ -426,7 +452,11 @@ Shotcut.KeyframableFilter {
                 stepSize: 1
                 from: 0
                 to: 1e+09
-                onValueModified: root.setRectFilter(root.getPosition())
+                onValueModified: {
+                    var dar = producer.displayAspectRatio;
+                    var h = (dar > 0 && profile.sar > 0) ? value * profile.sar / dar : root.filterRect.height;
+                    root.resizeRect(value, h);
+                }
             }
 
             Label {
@@ -443,15 +473,19 @@ Shotcut.KeyframableFilter {
                 stepSize: 1
                 from: 0
                 to: 1e+09
-                onValueModified: root.setRectFilter(root.getPosition())
+                onValueModified: {
+                    var dar = producer.displayAspectRatio;
+                    var w = (dar > 0 && profile.sar > 0) ? value / profile.sar * dar : root.filterRect.width;
+                    root.resizeRect(w, value);
+                }
             }
         }
 
         Shotcut.UndoButton {
             onClicked: {
                 var defaults = root.defaultRect();
-                rectangleW.value = defaults.width;
-                rectangleH.value = defaults.height;
+                root.filterRect.width = rectangleW.value = defaults.width;
+                root.filterRect.height = rectangleH.value = defaults.height;
                 root.setRectFilter(root.getPosition());
             }
         }
