@@ -2620,6 +2620,18 @@ bool MainWindow::open(QString url, const Mlt::Properties *properties, bool play,
             }
             setVideoModeMenu();
             m_notesDock->setText(MLT.producer()->get(kShotcutProjectNote));
+
+            // Externally exported projects (Kdenlive, ComfyReel, ...) do not
+            // carry Shotcut's "shotcut" marker on the root tractor, so
+            // isMultitrack() misses them and the project would open as a
+            // source clip instead of a timeline. Add the marker the same way
+            // a Shotcut save would.
+            LOG_DEBUG() << "open mlt: _original_type" << MLT.producer()->get_int("_original_type")
+                        << "shotcut" << MLT.producer()->get(kShotcutXmlProperty);
+            if (MLT.producer()->get_int("_original_type") == mlt_service_tractor_type
+                && !MLT.producer()->get(kShotcutXmlProperty)) {
+                MLT.producer()->set(kShotcutXmlProperty, 1);
+            }
         }
 
         open(MLT.producer());
