@@ -222,7 +222,11 @@ private:
     bool m_isPlaylistLoaded;
     QActionGroup *m_languagesGroup;
     QSharedPointer<AutoSaveFile> m_autosaveFile;
-    QMutex m_autosaveMutex;
+    // Recursive: checkAutoSave() holds this mutex across the recovery dialog's
+    // modal event loop, and a file-open event (e.g. a second kAEOpenDocuments
+    // AppleEvent) arriving while that dialog is up re-enters checkAutoSave()
+    // on the same thread and would deadlock on a non-recursive mutex.
+    QRecursiveMutex m_autosaveMutex;
     QTimer m_autosaveTimer;
     int m_exitCode;
     QScopedPointer<QAction> m_statusBarAction;
