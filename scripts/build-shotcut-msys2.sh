@@ -624,6 +624,7 @@ function set_globals {
 
   #####
   # ladspa-swh
+  PRECONFIG[5]="patch_ladspa_mbeq"
   CONFIG[5]="./autogen.sh --prefix=$FINAL_INSTALL_DIR --disable-nls"
   CFLAGS_[5]=$CFLAGS
   LDFLAGS_[5]=$LDFLAGS
@@ -752,6 +753,18 @@ function install_shotcut {
   cmd sed -i "s/YY.MM.DD/$SHOTCUT_VERSION/" "$FINAL_INSTALL_DIR"/../shotcut.iss
   cmd install -d "$FINAL_INSTALL_DIR"/share/translations
   cmd install -p -c translations/*.qm "$FINAL_INSTALL_DIR"/share/translations
+}
+
+# mbeq (used by Equalizer: 15-Band) computes one coefficient less than it uses.
+# The last one is whatever was on the stack, which can turn the output into
+# full scale noise. See https://github.com/swh/ladspa/issues/64
+# Patch the generated file, not the XML, to keep the git tree clean. make does
+# not generate it again because it is newer than the XML.
+function patch_ladspa_mbeq {
+  ./makestub.pl mbeq_1197.xml > mbeq_1197.tmp || die "Unable to generate mbeq_1197.c"
+  sed 's,bin < (FFT_LENGTH/2-1); bin++,bin < FFT_LENGTH/2; bin++,' mbeq_1197.tmp > mbeq_1197.c \
+    || die "Unable to patch mbeq_1197.c"
+  rm mbeq_1197.tmp
 }
 
 function install_ladspa-swh {

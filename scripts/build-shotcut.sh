@@ -1011,7 +1011,7 @@ function set_globals {
 
   #####
   # ladspa
-  PRECONFIG[8]="autoreconf -i"
+  PRECONFIG[8]="preconfig_ladspa"
   CONFIG[8]="./configure --prefix=$FINAL_INSTALL_DIR"
   if [ "$TARGET_OS" = "Darwin" -a "$TARGET_ARCH" = "arm64" ]; then
     BUILD[8]="build_ladspa_darwin"
@@ -1313,6 +1313,23 @@ function install_ffmpeg_darwin {
   cmd sed -e "s,=build-arm64,=${FINAL_INSTALL_DIR},g" -i .bak build-arm64/lib/pkgconfig/*.pc
   cmd cp -a build-arm64/lib/pkgconfig/*.pc "$FINAL_INSTALL_DIR"/lib/pkgconfig/
   cmd cp -a build-arm64/include/ "$FINAL_INSTALL_DIR"/include/
+}
+
+# mbeq (used by Equalizer: 15-Band) computes one coefficient less than it uses.
+# The last one is whatever was on the stack, which can turn the output into
+# full scale noise. See https://github.com/swh/ladspa/issues/64
+# Patch the generated file, not the XML, to keep the git tree clean. make does
+# not generate it again because it is newer than the XML.
+function patch_ladspa_mbeq {
+  ./makestub.pl mbeq_1197.xml > mbeq_1197.tmp || die "Unable to generate mbeq_1197.c"
+  sed 's,bin < (FFT_LENGTH/2-1); bin++,bin < FFT_LENGTH/2; bin++,' mbeq_1197.tmp > mbeq_1197.c \
+    || die "Unable to patch mbeq_1197.c"
+  rm mbeq_1197.tmp
+}
+
+function preconfig_ladspa {
+  patch_ladspa_mbeq
+  cmd autoreconf -i
 }
 
 function build_ladspa_darwin {
