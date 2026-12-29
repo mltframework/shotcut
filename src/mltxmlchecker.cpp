@@ -141,6 +141,57 @@ static void stripPropertyPrefix(QVector<QPair<QString, QString>> &properties, co
     }
 }
 
+static void remapBluescreen0rProperties(QVector<QPair<QString, QString>> &properties,
+                                        const QString &prefix,
+                                        bool toVulkan)
+{
+    static const std::pair<QLatin1String, QLatin1String> kMap[] = {
+        {QLatin1String("0"), QLatin1String("param.color")},
+        {QLatin1String("1"), QLatin1String("param.distance")},
+        {QLatin1String("2"), QLatin1String("param.invert")},
+    };
+    if (toVulkan) {
+        const QString threadsKey = prefix + QLatin1String("threads");
+        properties.removeIf([&](const auto &prop) { return prop.first == threadsKey; });
+    } else {
+        properties.removeIf([](const auto &prop) {
+            return prop.first == "mlt_image_format"
+                   && (prop.second == "private" || prop.second == "vulkan");
+        });
+    }
+    for (auto &p : properties) {
+        for (const auto &[frei0rKey, placeboKey] : kMap) {
+            if (p.first == prefix + (toVulkan ? frei0rKey : placeboKey)) {
+                p.first = prefix + (toVulkan ? placeboKey : frei0rKey);
+                break;
+            }
+        }
+    }
+}
+
+static void convertMaskBluescreen0r(QVector<QPair<QString, QString>> &properties, bool toVulkan)
+{
+    const QString targetFilter = toVulkan ? QStringLiteral("placebo.frei0r.bluescreen0r")
+                                          : QStringLiteral("frei0r.bluescreen0r");
+    const QString fromShotcutFilter = toVulkan ? QStringLiteral("maskChromaKey")
+                                               : QStringLiteral("vulkanMaskChromaKey");
+    const QString toShotcutFilter = toVulkan ? QStringLiteral("vulkanMaskChromaKey")
+                                             : QStringLiteral("maskChromaKey");
+    remapBluescreen0rProperties(properties, QStringLiteral("filter."), toVulkan);
+    bool hasFilterProp = false;
+    for (auto &p : properties) {
+        if (p.first == "filter") {
+            p.second = targetFilter;
+        } else if (p.first == kShotcutFilterProperty) {
+            hasFilterProp = true;
+            if (p.second == fromShotcutFilter)
+                p.second = toShotcutFilter;
+        }
+    }
+    if (!hasFilterProp)
+        properties << QPair<QString, QString>(kShotcutFilterProperty, toShotcutFilter);
+}
+
 MltXmlChecker::MltXmlChecker()
     : m_needsMovit(false)
     , m_needsVulkan(false)
@@ -983,6 +1034,9 @@ void MltXmlChecker::replaceWithVulkan(QString &mlt_service, QVector<MltProperty>
         prefixProperties(properties,
                          {QStringLiteral("neutral_color"), QStringLiteral("color_temperature")},
                          QStringLiteral("param."));
+    } else if (mlt_service == "frei0r.bluescreen0r") {
+        new_mlt_service = "placebo.frei0r.bluescreen0r";
+        remapBluescreen0rProperties(properties, QString(), true);
     } else if (mlt_service == "qtcrop") {
         bool isCircle = false;
         bool isEllipse = false;
@@ -1123,6 +1177,9 @@ void MltXmlChecker::replaceWithVulkan(QString &mlt_service, QVector<MltProperty>
             properties << MltProperty("filter.softness", softness);
             properties << MltProperty("filter.radius", "0");
             properties << MltProperty("filter.invert", "0");
+            m_isConverted = true;
+        } else if (innerFilter == "frei0r.bluescreen0r") {
+            convertMaskBluescreen0r(properties, true);
             m_isConverted = true;
         }
     } else if (mlt_service == "mask_apply") {
@@ -1283,6 +1340,9 @@ void MltXmlChecker::replaceVulkanWithMovit(QString &mlt_service, QVector<MltProp
     } else if (mlt_service == "placebo.movit.white_balance") {
         new_mlt_service = "movit.white_balance";
         stripPropertyPrefix(properties, QStringLiteral("param."));
+    } else if (mlt_service == "placebo.frei0r.bluescreen0r") {
+        new_mlt_service = "frei0r.bluescreen0r";
+        remapBluescreen0rProperties(properties, QString(), false);
     } else if (mlt_service == "avfilter.avgblur_vulkan") {
         new_mlt_service = "box_blur";
         properties.removeIf([](const auto &prop) { return prop.first == "av.planes"; });
@@ -1482,6 +1542,9 @@ void MltXmlChecker::replaceVulkanWithMovit(QString &mlt_service, QVector<MltProp
             properties << MltProperty("filter.6", softVal);
             properties << MltProperty("filter.9", opVal);
             properties << MltProperty("shotcut:rect", rectVal);
+            m_isConverted = true;
+        } else if (innerFilter == "placebo.frei0r.bluescreen0r") {
+            convertMaskBluescreen0r(properties, false);
             m_isConverted = true;
         }
     } else if (mlt_service == "placebo.garamond13.unsharp_mask") {

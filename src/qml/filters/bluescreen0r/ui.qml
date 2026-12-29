@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2015-2024 Meltytech, LLC
+ * Copyright (c) 2015-2026 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -20,9 +20,10 @@ import QtQuick.Layouts
 import Shotcut.Controls as Shotcut
 
 Item {
-    property string colorParam: '0'
+    property bool isVulkan: filter.get('mlt_service') === 'placebo.frei0r.bluescreen0r'
+    property string colorParam: isVulkan ? 'param.color' : '0'
     property string colorDefault: '#00ef00'
-    property string distanceParam: '1'
+    property string distanceParam: isVulkan ? 'param.distance' : '1'
     property double distanceDefault: 28.8
     property var defaultParameters: [colorParam, distanceParam]
 
@@ -30,14 +31,15 @@ Item {
     height: 50
     Component.onCompleted: {
         presetItem.parameters = defaultParameters;
-        filter.set('threads', 0);
+        if (!isVulkan)
+            filter.set('threads', 0);
         if (filter.isNew) {
             // Set default parameter values
             filter.set(colorParam, colorDefault);
             filter.set(distanceParam, distanceDefault / 100);
             filter.savePreset(defaultParameters);
         }
-        colorPicker.value = filter.get(colorParam);
+        colorPicker.value = filter.get(colorParam) ? filter.getColor(colorParam) : colorDefault;
         distanceSlider.value = filter.getDouble(distanceParam) * 100;
     }
 
@@ -56,7 +58,7 @@ Item {
 
             Layout.columnSpan: 2
             onPresetSelected: {
-                colorPicker.value = filter.get(colorParam);
+                colorPicker.value = filter.get(colorParam) ? filter.getColor(colorParam) : colorDefault;
                 distanceSlider.value = filter.getDouble(distanceParam) * 100;
             }
         }

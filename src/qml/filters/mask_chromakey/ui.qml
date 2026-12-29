@@ -20,9 +20,10 @@ import QtQuick.Layouts
 import Shotcut.Controls as Shotcut
 
 Item {
-    property string colorParam: 'filter.0'
+    property bool isVulkan: filter.get('shotcut:filter') === 'vulkanMaskChromaKey' || filter.get('filter') === 'placebo.frei0r.bluescreen0r'
+    property string colorParam: isVulkan ? 'filter.param.color' : 'filter.0'
     property string colorDefault: '#00ef00'
-    property string distanceParam: 'filter.1'
+    property string distanceParam: isVulkan ? 'filter.param.distance' : 'filter.1'
     property double distanceDefault: 28.8
     property var defaultParameters: [colorParam, distanceParam]
 
@@ -30,16 +31,21 @@ Item {
     height: 150
     Component.onCompleted: {
         presetItem.parameters = defaultParameters;
-        filter.set('filter', 'frei0r.bluescreen0r');
-        filter.set('filter.2', 1);
-        filter.set('filter.threads', 0);
+        if (isVulkan) {
+            filter.set('filter', 'placebo.frei0r.bluescreen0r');
+            filter.set('filter.param.invert', 1);
+        } else {
+            filter.set('filter', 'frei0r.bluescreen0r');
+            filter.set('filter.2', 1);
+            filter.set('filter.threads', 0);
+        }
         if (filter.isNew) {
             // Set default parameter values
             filter.set(colorParam, colorDefault);
             filter.set(distanceParam, distanceDefault / 100);
             filter.savePreset(defaultParameters);
         }
-        colorPicker.value = filter.get(colorParam);
+        colorPicker.value = filter.get(colorParam) ? filter.getColor(colorParam) : colorDefault;
         distanceSlider.value = filter.getDouble(distanceParam) * 100;
     }
 
@@ -58,7 +64,7 @@ Item {
 
             Layout.columnSpan: 2
             onPresetSelected: {
-                colorPicker.value = filter.get(colorParam);
+                colorPicker.value = filter.get(colorParam) ? filter.getColor(colorParam) : colorDefault;
                 distanceSlider.value = filter.getDouble(distanceParam) * 100;
             }
         }
