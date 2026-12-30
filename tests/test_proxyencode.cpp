@@ -442,28 +442,40 @@ private slots:
         checkAbsent(command.fallbackArgs,
                     QStringList({QStringLiteral("-hwaccel"),
                                  QStringLiteral("scale_vulkan"),
+                                 QStringLiteral("h264_vulkan"),
+                                 QStringLiteral("hwupload"),
                                  QStringLiteral("libx264"),
                                  QStringLiteral("hevc_nvenc"),
-                                 QStringLiteral("h264_nvenc"),
                                  QStringLiteral("hevc_vaapi"),
                                  QStringLiteral("h264_vaapi")}));
         QCOMPARE(videoFilter(command.fallbackArgs),
-                 QStringLiteral("scale=width=-2:height=540:in_range=mpeg:out_range=mpeg,"
-                                "format=nv12,hwupload"));
+                 QStringLiteral("scale=width=-2:height=540:in_range=mpeg:out_range=mpeg"));
         checkSequence(command.fallbackArgs,
                       QStringList({QStringLiteral("-color_range"),
                                    QStringLiteral("mpeg"),
                                    QStringLiteral("-pix_fmt"),
                                    QStringLiteral("yuv420p"),
-                                   QStringLiteral("-init_hw_device"),
-                                   QStringLiteral("vulkan=vk:0"),
-                                   QStringLiteral("-filter_hw_device"),
-                                   QStringLiteral("vk"),
                                    QStringLiteral("-codec:v"),
-                                   QStringLiteral("h264_vulkan"),
-                                   QStringLiteral("-qp"),
-                                   QStringLiteral("30")}));
-        checkTail(command.fallbackArgs, QStringLiteral("1"));
+                                   QStringLiteral("h264_nvenc"),
+                                   QStringLiteral("-rc"),
+                                   QStringLiteral("constqp"),
+                                   QStringLiteral("-qp:v"),
+                                   QStringLiteral("37"),
+                                   QStringLiteral("-b_ref_mode"),
+                                   QStringLiteral("0")}));
+        checkTail(command.fallbackArgs, QStringLiteral("2"));
+
+        request.hardwareCodecs.clear();
+        const ProxyVideoCommand noHwCodec = buildProxyVideoCommand(request);
+        checkAbsent(noHwCodec.fallbackArgs,
+                    QStringList({QStringLiteral("-hwaccel"),
+                                 QStringLiteral("h264_vulkan"),
+                                 QStringLiteral("h264_nvenc"),
+                                 QStringLiteral("h264_vaapi"),
+                                 QStringLiteral("hwupload")}));
+        checkSequence(noHwCodec.fallbackArgs,
+                      QStringList({QStringLiteral("-codec:v"), QStringLiteral("libx264")}));
+        checkTail(noHwCodec.fallbackArgs, QStringLiteral("1"));
     }
 
     void h264VulkanAutomaticFallbackDeinterlaces()
@@ -483,9 +495,18 @@ private slots:
             QStringLiteral("yadif=deint=interlaced,scale=width=-2:height=540")));
         QVERIFY(fallbackFilter.endsWith(QStringLiteral(",format=nv12,hwupload")));
         QVERIFY(!fallbackFilter.contains(QStringLiteral("scale_vulkan")));
-        checkAbsent(command.fallbackArgs, QStringList({QStringLiteral("-hwaccel")}));
+        checkAbsent(command.fallbackArgs,
+                    QStringList({QStringLiteral("-hwaccel"), QStringLiteral("h264_vulkan")}));
         checkSequence(command.fallbackArgs,
-                      QStringList({QStringLiteral("-codec:v"), QStringLiteral("h264_vulkan")}));
+                      QStringList({QStringLiteral("-init_hw_device"),
+                                   QStringLiteral("vaapi=vaapi0:"),
+                                   QStringLiteral("-filter_hw_device"),
+                                   QStringLiteral("vaapi0"),
+                                   QStringLiteral("-codec:v"),
+                                   QStringLiteral("h264_vaapi"),
+                                   QStringLiteral("-qp"),
+                                   QStringLiteral("30")}));
+        checkTail(command.fallbackArgs, QStringLiteral("1"));
     }
 
     void h264VulkanFullRangeMarksPc()
@@ -507,7 +528,7 @@ private slots:
                       QStringList({QStringLiteral("-color_range"),
                                    QStringLiteral("jpeg"),
                                    QStringLiteral("-codec:v"),
-                                   QStringLiteral("h264_vulkan")}));
+                                   QStringLiteral("h264_vaapi")}));
         checkAbsent(command.fallbackArgs, QStringList({QStringLiteral("libx264")}));
     }
 

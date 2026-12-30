@@ -220,6 +220,35 @@ static QStringList h264VideoToolboxEncoder(bool hardwareFrames, bool fullRange)
     return args;
 }
 
+static QStringList h264NvencEncoder()
+{
+    QStringList args;
+    args << QStringLiteral("-codec:v") << QStringLiteral("h264_nvenc");
+    args << QStringLiteral("-rc") << QStringLiteral("constqp");
+    args << QStringLiteral("-qp:v") << QStringLiteral("37");
+    args << QStringLiteral("-b_ref_mode") << QStringLiteral("0");
+    return args;
+}
+
+static QStringList h264VaapiEncoder()
+{
+    QStringList args;
+    args << QStringLiteral("-init_hw_device") << QStringLiteral("vaapi=vaapi0:");
+    args << QStringLiteral("-filter_hw_device") << QStringLiteral("vaapi0");
+    args << QStringLiteral("-codec:v") << QStringLiteral("h264_vaapi");
+    args << QStringLiteral("-qp") << QStringLiteral("30");
+    return args;
+}
+
+static QStringList h264VulkanEncoder()
+{
+    QStringList args;
+    args << QStringLiteral("-pix_fmt") << QStringLiteral("vulkan");
+    args << QStringLiteral("-codec:v") << QStringLiteral("h264_vulkan");
+    args << QStringLiteral("-qp") << QStringLiteral("30");
+    return args;
+}
+
 static QStringList listedHardwareEncoder(const QStringList &hwCodecs)
 {
     QStringList args;
@@ -249,15 +278,9 @@ static QStringList listedHardwareEncoder(const QStringList &hwCodecs)
         args << QStringLiteral("-hw_encoding") << QStringLiteral("true");
         args << QStringLiteral("-pix_fmt") << QStringLiteral("nv12");
     } else if (hwCodecs.contains(QLatin1String("h264_nvenc"))) {
-        args << QStringLiteral("-codec:v") << QStringLiteral("h264_nvenc");
-        args << QStringLiteral("-rc") << QStringLiteral("constqp");
-        args << QStringLiteral("-qp:v") << QStringLiteral("37");
-        args << QStringLiteral("-b_ref_mode") << QStringLiteral("0");
+        args << h264NvencEncoder();
     } else if (hwCodecs.contains(QLatin1String("h264_vaapi"))) {
-        args << QStringLiteral("-init_hw_device") << QStringLiteral("vaapi=vaapi0:");
-        args << QStringLiteral("-filter_hw_device") << QStringLiteral("vaapi0");
-        args << QStringLiteral("-codec:v") << QStringLiteral("h264_vaapi");
-        args << QStringLiteral("-qp") << QStringLiteral("30");
+        args << h264VaapiEncoder();
     } else if (hwCodecs.contains(QLatin1String("h264_qsv"))) {
         args << QStringLiteral("-codec:v") << QStringLiteral("h264_qsv");
         args << QStringLiteral("-q:v") << QStringLiteral("36");
@@ -273,31 +296,6 @@ static QStringList listedHardwareEncoder(const QStringList &hwCodecs)
         args << QStringLiteral("-hw_encoding") << QStringLiteral("true");
         args << QStringLiteral("-pix_fmt") << QStringLiteral("nv12");
     }
-    return args;
-}
-
-static QStringList vulkanDeviceArgs()
-{
-    QStringList args;
-    args << QStringLiteral("-init_hw_device") << QStringLiteral("vulkan=vk:0");
-    args << QStringLiteral("-filter_hw_device") << QStringLiteral("vk");
-    return args;
-}
-
-static QStringList h264VulkanEncoder(bool hardwareFrames)
-{
-    QStringList args;
-    if (hardwareFrames) {
-        args << QStringLiteral("-pix_fmt") << QStringLiteral("vulkan");
-    } else {
-        // Same role as h264_mf(false) and h264_videotoolbox(false): software
-        // pictures, same encoder. h264_vulkan has no CPU pixel format, so the
-        // filter uploads and these arguments create the device.
-        args << QStringLiteral("-pix_fmt") << QStringLiteral("yuv420p");
-        args << vulkanDeviceArgs();
-    }
-    args << QStringLiteral("-codec:v") << QStringLiteral("h264_vulkan");
-    args << QStringLiteral("-qp") << QStringLiteral("30");
     return args;
 }
 
@@ -339,8 +337,9 @@ static ProxyPiece vulkanPiece(const ProxyVideoRequest &request, const ColorTags 
     ProxyPiece piece;
     // One device for decode, scale_vulkan, and h264_vulkan. Frames stay in VRAM.
     // 10-bit decode is p010, which scale_vulkan cannot convert to nv12, so that
-    // graph fails and the software-scale h264_vulkan command retries it.
-    piece.beforeInput << vulkanDeviceArgs();
+    // graph fails and the fallback command retries it.
+    piece.beforeInput << QStringLiteral("-init_hw_device") << QStringLiteral("vulkan=vk:0");
+    piece.beforeInput << QStringLiteral("-filter_hw_device") << QStringLiteral("vk");
     piece.beforeInput << QStringLiteral("-hwaccel") << QStringLiteral("vulkan");
     piece.beforeInput << QStringLiteral("-hwaccel_output_format") << QStringLiteral("vulkan");
     piece.beforeInput << QStringLiteral("-hwaccel_device") << QStringLiteral("vk");
@@ -352,7 +351,7 @@ static ProxyPiece vulkanPiece(const ProxyVideoRequest &request, const ColorTags 
                         .arg(request.resolution)
                         .arg(setparamsFilter(tags, request.fullRange));
     piece.tail = containerAndAudio(request);
-    piece.tail << h264VulkanEncoder(true);
+    piece.tail << h264VulkanEncoder();
     return piece;
 }
 
@@ -379,6 +378,19 @@ static ProxyPiece genericPiece(const ProxyVideoRequest &request, const ColorTags
     if (request.hardware)
         encoder << listedHardwareEncoder(request.hardwareCodecs);
     return softwarePiece(request, tags, encoder, wantsVaapiUpload(request));
+}
+
+static ProxyPiece linuxFallbackPiece(const ProxyVideoRequest &request, const ColorTags &tags)
+{
+    QStringList encoder{QStringLiteral("-pix_fmt"), QStringLiteral("yuv420p")};
+    bool hwUpload = false;
+    if (request.hardwareCodecs.contains(QLatin1String("h264_nvenc"))) {
+        encoder << h264NvencEncoder();
+    } else if (request.hardwareCodecs.contains(QLatin1String("h264_vaapi"))) {
+        encoder << h264VaapiEncoder();
+        hwUpload = true;
+    }
+    return softwarePiece(request, tags, encoder, hwUpload);
 }
 
 static QStringList assemble(const ProxyVideoRequest &request, const ProxyPiece &piece)
@@ -458,9 +470,10 @@ ProxyVideoCommand buildProxyVideoCommand(const ProxyVideoRequest &request)
     } else if (policy == ProxyHwPolicy::Generic && gpuScan) {
         // hardwareCodecs is the export encoder list. Proxy hardware does not
         // wait for h264_vulkan to show up there. A failure retries with a
-        // software decode and scale into the same encoder.
+        // software decode and scale into h264_nvenc or h264_vaapi if configured
+        // in settings, or libx264 otherwise.
         primary = vulkanPiece(request, tags);
-        fallback = softwarePiece(request, tags, h264VulkanEncoder(false), true);
+        fallback = linuxFallbackPiece(request, tags);
         hasFallback = true;
     } else {
         primary = genericPiece(request, tags);
