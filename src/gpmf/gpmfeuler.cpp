@@ -148,7 +148,7 @@ float rotationAngle(const Quat &q)
     const Quat u{q.x * invMag, q.y * invMag, q.z * invMag, q.w * invMag};
     if (std::sqrt(u.x * u.x + u.y * u.y + u.z * u.z) == 0.0f)
         return 0.0f;
-    return 2.0f * std::acos(std::clamp(u.w, -1.0f, 1.0f));
+    return 2.0f * std::acos(std::clamp(std::abs(u.w), 0.0f, 1.0f));
 }
 
 float asinClamped(float x)

@@ -338,6 +338,36 @@ private slots:
             QCOMPARE(out[7], 40.0);
             GPMF_Free(&stream);
         }
+
+        // 3. Compressed channel starting at 10 with 1 leading zero delta followed by +1 delta
+        // must decode as [10, 10, 11] (not [10, 11, 11]).
+        {
+            QByteArray compData;
+            compData.append('s');
+            compData.append(static_cast<char>(2));
+            appendBE16(compData, 3);  // uncompressed: 3 samples x 2 bytes (1 int16 channel)
+            appendBE16(compData, 10); // first sample = 10
+            appendBE16(compData, 1);  // quant = 1
+            // Bitstream: 0 (1 zero) + 100 (+1 delta) + 0xE3C5 (END) -> 0x4E3C, 0x5000, 0x0000
+            appendBE16(compData, static_cast<int16_t>(0x4E3Cu));
+            appendBE16(compData, static_cast<int16_t>(0x5000u));
+            appendBE16(compData, 0);
+            QByteArray body
+                = makeGpmfKlv("CORI", '#', static_cast<uint8_t>(compData.size()), 1, compData);
+            QByteArray payload = makeStream(body);
+            GPMF_stream stream = {};
+            QCOMPARE(GPMF_Init(&stream,
+                               reinterpret_cast<uint32_t *>(payload.data()),
+                               static_cast<uint32_t>(payload.size())),
+                     GPMF_OK);
+            QCOMPARE(GPMF_FindNext(&stream, STR2FOURCC("CORI"), GPMF_RECURSE_LEVELS), GPMF_OK);
+            double out[3] = {};
+            QCOMPARE(GPMF_ScaledData(&stream, out, sizeof(out), 0, 3, GPMF_TYPE_DOUBLE), GPMF_OK);
+            QCOMPARE(out[0], 10.0);
+            QCOMPARE(out[1], 10.0);
+            QCOMPARE(out[2], 11.0);
+            GPMF_Free(&stream);
+        }
     }
 
     void formattedAndScaledOverflowAndDecompressedSizeBounds()

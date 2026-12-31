@@ -708,6 +708,33 @@ private slots:
         QVERIFY(std::abs(r5x.euler.last().yaw - r5x.euler[5].yaw) < 1e-5);
         QVERIFY(std::abs(r105x.euler.last().yaw - r105x.euler[5].yaw) < 1e-5);
 
+        // TimeWarp with alternating q/-q quaternion signs must still suppress steady drift.
+        GpmfEuler::Telemetry twBase;
+        twBase.fps = 30.0;
+        twBase.videoFrames = 10;
+        twBase.timewarpRate = 5.0;
+        for (int i = 0; i < 10; ++i) {
+            const double halfAngle = (i * 0.005) * (kPi / 180.0) * 0.5;
+            twBase.cori.append({0.0f,
+                                static_cast<float>(std::sin(halfAngle)),
+                                0.0f,
+                                static_cast<float>(std::cos(halfAngle))});
+            twBase.iori.append({0.0f, 0.0f, 0.0f, 1.0f});
+            twBase.grav.append({0.0f, 1.0f, 0.0f});
+        }
+        GpmfEuler::Telemetry twFlipped = twBase;
+        for (int i = 1; i < twFlipped.cori.size(); i += 2) {
+            auto &q = twFlipped.cori[i];
+            q = {-q.x, -q.y, -q.z, -q.w};
+        }
+        const auto rTwBase = GpmfEuler::computeFromTelemetry(twBase, GpmfEuler::State::WorldLock);
+        const auto rTwFlipped = GpmfEuler::computeFromTelemetry(twFlipped,
+                                                                GpmfEuler::State::WorldLock);
+        QVERIFY2(rTwBase.ok, qPrintable(rTwBase.error));
+        QVERIFY2(rTwFlipped.ok, qPrintable(rTwFlipped.error));
+        QVERIFY(std::abs(rTwFlipped.euler.last().yaw - rTwFlipped.euler[5].yaw) < 1e-5);
+        QVERIFY(std::abs(rTwBase.euler.last().yaw - rTwFlipped.euler.last().yaw) < 1e-5);
+
         // Single-frame telemetry must still apply horizon leveling (not empty window -> identity).
         GpmfEuler::Telemetry one;
         one.fps = 30.0;

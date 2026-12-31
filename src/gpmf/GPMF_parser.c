@@ -2070,8 +2070,6 @@ GPMF_ERR GPMF_Decompress(GPMF_stream *ms, uint32_t *localbuf, uint32_t localbuf_
 						uint32_t stored = (uint32_t)cb[currWord].bytes_stored;
 						int delta = (int)cb[currWord].value * quant;
 
-						last += delta * cb[currWord].bytes_stored;
-
 						if ((uint64_t)pos + (uint64_t)zeros + (uint64_t)stored > (uint64_t)max_samples
 							|| ((uint64_t)pos + (uint64_t)zeros + (uint64_t)stored) * (uint64_t)channels * (uint64_t)sizeoftype > (uint64_t)localbuf_size)
 							return GPMF_ERROR_MEMORY;
@@ -2081,19 +2079,19 @@ GPMF_ERR GPMF_Decompress(GPMF_stream *ms, uint32_t *localbuf, uint32_t localbuf_
 						default:
 						case -2:
 							while (zeros) { buf_s16[channels*pos++ + chn] = (int16_t) BYTESWAP16(last); zeros--; }
-							if (stored) buf_s16[channels*pos + chn] = (int16_t) BYTESWAP16(last);
+							if (stored) { last += delta; buf_s16[channels*pos + chn] = (int16_t) BYTESWAP16(last); }
 							break;
 						case -1:
 							while (zeros) { buf_s8[channels*pos++ + chn] = (int8_t)last; zeros--; }
-							if (stored) buf_s8[channels*pos + chn] = (int8_t)last;
+							if (stored) { last += delta; buf_s8[channels*pos + chn] = (int8_t)last; }
 							break;
 						case 1:
 							while (zeros) { buf_u8[channels*pos++ + chn] = (uint8_t)last; zeros--; }
-							if (stored) buf_u8[channels*pos + chn] = (uint8_t)last;
+							if (stored) { last += delta; buf_u8[channels*pos + chn] = (uint8_t)last; }
 							break;
 						case 2:
 							while (zeros) { buf_u16[channels*pos++ + chn] = BYTESWAP16(last); zeros--; }
-							if (stored) buf_u16[channels*pos + chn] = BYTESWAP16(last);
+							if (stored) { last += delta; buf_u16[channels*pos + chn] = BYTESWAP16(last); }
 							break;
 						}
 										
