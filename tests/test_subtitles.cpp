@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Meltytech, LLC
+ * Copyright (c) 2026-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -146,6 +146,40 @@ private slots:
         QCOMPARE(items[1].start, int64_t{1500});
         QCOMPARE(items[1].end, int64_t{2500});
         QCOMPARE(items[1].text, std::string("Tail"));
+    }
+
+    void writeKeepsTextAroundBlankLines()
+    {
+        Subtitles::SubtitleVector written;
+        Subtitles::SubtitleItem item;
+        item.start = 0;
+        item.end = 1000;
+        item.text = "Rooms\n\n101\nand 102";
+        written.push_back(item);
+        item.start = 1500;
+        item.end = 2500;
+        item.text = "\n\nLower";
+        written.push_back(item);
+        item.start = 3000;
+        item.end = 4000;
+        item.text = "Next";
+        written.push_back(item);
+
+        std::string srt;
+        QVERIFY(Subtitles::writeToSrtString(srt, written));
+
+        const auto items = Subtitles::readFromSrtString(srt);
+        QCOMPARE(items.size(), std::size_t{3});
+        QCOMPARE(items[0].text, std::string("Rooms\n \n101\nand 102"));
+        QCOMPARE(items[1].start, int64_t{1500});
+        QCOMPARE(items[1].text, std::string(" \n \nLower"));
+        QCOMPARE(items[2].start, int64_t{3000});
+        QCOMPARE(items[2].text, std::string("Next"));
+
+        // Saving again must not change the text any more.
+        std::string again;
+        QVERIFY(Subtitles::writeToSrtString(again, items));
+        QCOMPARE(again, srt);
     }
 };
 
