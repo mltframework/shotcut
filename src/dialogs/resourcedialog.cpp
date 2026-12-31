@@ -28,6 +28,7 @@
 #include <QDialogButtonBox>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QShowEvent>
 #include <QVBoxLayout>
 
 ResourceDialog::ResourceDialog(QWidget *parent)
@@ -131,6 +132,8 @@ void ResourceDialog::convert()
 
 void ResourceDialog::showEvent(QShowEvent *event)
 {
+    if (!event->spontaneous())
+        Transcoder::pausePlayback();
     m_resourceWidget->updateSize();
     resize(m_resourceWidget->width() + 4, m_resourceWidget->height());
     QDialog::showEvent(event);

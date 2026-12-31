@@ -42,6 +42,7 @@ public:
     void addProducer(Mlt::Producer *producer);
     void convert(TranscodeDialog &dialog);
 
+    static void pausePlayback();
     static void convert360(Mlt::Producer *producer,
                            QWidget *parent,
                            const QString &adviceMessage = QString(),

@@ -150,7 +150,6 @@ void AvformatProducerWidget::offerConvert(QString message, bool set709Convert, b
 {
     m_producer->set(kShotcutSkipConvertProperty, true);
     LongUiTask::cancel();
-    MLT.pause();
     if (Util::isGoPro360(m_producer.get())) {
         Transcoder::convert360(m_producer.data(), this, message, !setSubClip);
         return;
@@ -938,6 +937,7 @@ void AvformatProducerWidget::on_reverseButton_clicked()
                this);
     dialog.setWindowTitle(tr("Reverse..."));
     dialog.setWindowModality(QmlApplication::dialogModality());
+    Transcoder::pausePlayback();
     int result = dialog.exec();
     if (dialog.isCheckBoxChecked()) {
         Settings.setShowConvertClipDialog(false);

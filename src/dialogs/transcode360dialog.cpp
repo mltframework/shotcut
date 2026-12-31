@@ -16,71 +16,145 @@
  */
 
 #include "transcode360dialog.h"
-#include "ui_transcode360dialog.h"
 
+#include "Logger.h"
+#include "qmltypes/qmlutilities.h"
 #include "settings.h"
 
-#include <QPushButton>
+#include <QDir>
+#include <QEvent>
+#include <QQmlComponent>
+#include <QQmlEngine>
+#include <QQuickItem>
+#include <QQuickWidget>
+#include <QUrl>
+#include <QVBoxLayout>
+#include <QVariantMap>
 
 Transcode360Dialog::Transcode360Dialog(const QString &message, QWidget *parent)
     : QDialog(parent)
-    , ui(new Ui::Transcode360Dialog)
+    , m_message(message)
+    , m_advancedVisible(Settings.convertAdvanced())
+    , m_keepAdvancedOpen(m_advancedVisible)
 {
-    ui->setupUi(this);
     setWindowTitle(tr("Convert to Equirectangular..."));
-    ui->messageLabel->setText(message);
-    ui->checkBox->hide();
 
-    // Horizon Level and Direction Lock both imply Stabilize.
-    ui->stabilizeCheckBox->setChecked(true);
-    ui->horizonLevelCheckBox->setChecked(true);
-    ui->directionLockCheckBox->setChecked(false);
-    connect(ui->stabilizeCheckBox,
-            &QCheckBox::toggled,
-            ui->horizonLevelCheckBox,
-            &QWidget::setEnabled);
-    connect(ui->stabilizeCheckBox,
-            &QCheckBox::toggled,
-            ui->directionLockCheckBox,
-            &QWidget::setEnabled);
+    QQmlEngine *engine = QmlUtilities::sharedEngine();
+    const QDir qmlDir = QmlUtilities::qmlDir();
+    engine->addImportPath(qmlDir.absoluteFilePath(QStringLiteral("modules")));
 
-    QPushButton *advancedButton = new QPushButton(tr("Advanced"));
-    advancedButton->setCheckable(true);
-    connect(advancedButton, &QPushButton::toggled, ui->advancedWidget, &QWidget::setVisible);
-    const bool showAdvanced = Settings.convertAdvanced();
-    if (!showAdvanced) {
-        ui->advancedWidget->hide();
+    m_quickWidget = new QQuickWidget(engine, this);
+    m_quickWidget->setResizeMode(QQuickWidget::SizeViewToRootObject);
+    m_quickWidget->setClearColor(palette().window().color());
+
+    const QUrl qmlUrl = QUrl::fromLocalFile(
+        qmlDir.absoluteFilePath(QStringLiteral("dialogs/Transcode360Dialog.qml")));
+    auto *component = new QQmlComponent(engine, qmlUrl, this);
+    if (component->isError()) {
+        LOG_ERROR() << "Failed to load" << qmlUrl.toLocalFile() << ":" << component->errorString();
+    } else {
+        QObject *item = component->createWithInitialProperties(
+            {{QStringLiteral("dialogModel"), QVariant::fromValue<QObject *>(this)}});
+        if (!item) {
+            LOG_ERROR() << "Failed to create" << qmlUrl.toLocalFile() << ":"
+                        << component->errorString();
+        } else {
+            m_quickWidget->setContent(qmlUrl, component, item);
+        }
     }
-    advancedButton->setChecked(showAdvanced);
-    ui->advancedCheckBox->setChecked(showAdvanced);
-    ui->buttonBox->addButton(advancedButton, QDialogButtonBox::ActionRole);
 
-    on_horizontalSlider_valueChanged(static_cast<int>(m_format));
+    auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSizeConstraint(QLayout::SetFixedSize);
+    layout->addWidget(m_quickWidget);
+    m_quickWidget->setFocus();
 }
 
 Transcode360Dialog::~Transcode360Dialog()
 {
-    delete ui;
+    // Destroy the QML root item before Transcode360Dialog's members and QObject vtable tear down.
+    delete m_quickWidget;
+    m_quickWidget = nullptr;
+}
+
+void Transcode360Dialog::setFormatIndex(int index)
+{
+    const int clamped = qBound(0, index, 2);
+    const auto next = static_cast<GoPro360EncodeRequest::Format>(clamped);
+    if (m_format == next)
+        return;
+    m_format = next;
+    emit formatIndexChanged();
+}
+
+QString Transcode360Dialog::formatLabel() const
+{
+    switch (m_format) {
+    case GoPro360EncodeRequest::LossyHevcMp4:
+        return tr("Lossy: I-frame–only %1").arg(QStringLiteral("HEVC/AC-3 MP4"));
+    case GoPro360EncodeRequest::IntermediateProResMov:
+        return tr("Intermediate: %1").arg(QStringLiteral("ProRes/PCM MOV"));
+    case GoPro360EncodeRequest::LosslessFfv1Mov:
+        return tr("Lossless: %1").arg(QStringLiteral("FFV1/PCM MOV"));
+    }
+    return QString();
 }
 
 void Transcode360Dialog::showCheckBox()
 {
-    ui->checkBox->show();
+    if (m_showCheckBox)
+        return;
+    m_showCheckBox = true;
+    emit showCheckBoxChanged();
 }
 
-bool Transcode360Dialog::stabilize() const
+void Transcode360Dialog::setCheckBoxChecked(bool checked)
 {
-    return ui->stabilizeCheckBox->isChecked();
+    if (m_checkBoxChecked == checked)
+        return;
+    m_checkBoxChecked = checked;
+    emit checkBoxCheckedChanged();
 }
 
-bool Transcode360Dialog::horizonLevel() const
+void Transcode360Dialog::setAdvancedVisible(bool visible)
 {
-    return stabilize() && ui->horizonLevelCheckBox->isChecked();
+    if (m_advancedVisible == visible)
+        return;
+    m_advancedVisible = visible;
+    emit advancedVisibleChanged();
 }
 
-bool Transcode360Dialog::directionLock() const
+void Transcode360Dialog::setKeepAdvancedOpen(bool checked)
 {
-    return stabilize() && ui->directionLockCheckBox->isChecked();
+    if (m_keepAdvancedOpen == checked)
+        return;
+    m_keepAdvancedOpen = checked;
+    Settings.setConvertAdvanced(checked);
+    emit keepAdvancedOpenChanged();
+}
+
+void Transcode360Dialog::setStabilize(bool enabled)
+{
+    if (m_stabilize == enabled)
+        return;
+    m_stabilize = enabled;
+    emit stabilizeChanged();
+}
+
+void Transcode360Dialog::setHorizonLevel(bool enabled)
+{
+    if (m_horizonLevel == enabled)
+        return;
+    m_horizonLevel = enabled;
+    emit horizonLevelChanged();
+}
+
+void Transcode360Dialog::setDirectionLock(bool enabled)
+{
+    if (m_directionLock == enabled)
+        return;
+    m_directionLock = enabled;
+    emit directionLockChanged();
 }
 
 GpmfEuler::State Transcode360Dialog::stabilizationState() const
@@ -96,30 +170,14 @@ GpmfEuler::State Transcode360Dialog::stabilizationState() const
     return GpmfEuler::State::AntiShake;
 }
 
-void Transcode360Dialog::on_horizontalSlider_valueChanged(int position)
+QQuickItem *Transcode360Dialog::rootObject() const
 {
-    switch (position) {
-    case 0:
-        ui->formatLabel->setText(tr("Lossy: I-frame–only %1").arg("HEVC/AC-3 MP4"));
-        m_format = GoPro360EncodeRequest::LossyHevcMp4;
-        break;
-    case 1:
-        ui->formatLabel->setText(tr("Intermediate: %1").arg("ProRes/PCM MOV"));
-        m_format = GoPro360EncodeRequest::IntermediateProResMov;
-        break;
-    case 2:
-        ui->formatLabel->setText(tr("Lossless: %1").arg("FFV1/PCM MOV"));
-        m_format = GoPro360EncodeRequest::LosslessFfv1Mov;
-        break;
-    }
+    return m_quickWidget ? m_quickWidget->rootObject() : nullptr;
 }
 
-void Transcode360Dialog::on_checkBox_clicked(bool checked)
+void Transcode360Dialog::changeEvent(QEvent *event)
 {
-    m_isChecked = checked;
-}
-
-void Transcode360Dialog::on_advancedCheckBox_clicked(bool checked)
-{
-    Settings.setConvertAdvanced(checked);
+    QDialog::changeEvent(event);
+    if (event && event->type() == QEvent::PaletteChange && m_quickWidget)
+        m_quickWidget->setClearColor(palette().window().color());
 }

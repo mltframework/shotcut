@@ -79,7 +79,6 @@ add_executable(shotcut WIN32 MACOSX_BUNDLE
   dialogs/textviewerdialog.cpp dialogs/textviewerdialog.h
   dialogs/textviewerdialog.ui
   dialogs/transcode360dialog.cpp dialogs/transcode360dialog.h
-  dialogs/transcode360dialog.ui
   dialogs/transcodedialog.cpp dialogs/transcodedialog.h
   dialogs/transcodedialog.ui
   dialogs/transcribeaudiodialog.cpp dialogs/transcribeaudiodialog.h

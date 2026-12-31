@@ -351,8 +351,11 @@ void MainWindow::setupAndConnectPlayerWidget()
     connect(m_player, SIGNAL(inChanged(int)), this, SLOT(onCutModified()));
     connect(m_player, SIGNAL(outChanged(int)), this, SLOT(onCutModified()));
     connect(m_player, SIGNAL(tabIndexChanged(int)), SLOT(onPlayerTabIndexChanged(int)));
-    connect(MLT.videoWidget(), SIGNAL(started()), SLOT(processMultipleFiles()));
-    connect(MLT.videoWidget(), SIGNAL(started()), SLOT(processSingleFile()));
+    connect(MLT.videoWidget(),
+            SIGNAL(started()),
+            SLOT(processMultipleFiles()),
+            Qt::QueuedConnection);
+    connect(MLT.videoWidget(), SIGNAL(started()), SLOT(processSingleFile()), Qt::QueuedConnection);
     connect(MLT.videoWidget(), SIGNAL(paused()), m_player, SLOT(showPaused()));
     connect(MLT.videoWidget(), SIGNAL(playing()), m_player, SLOT(showPlaying()));
     connect(MLT.videoWidget(), SIGNAL(toggleZoom(bool)), m_player, SLOT(toggleZoom(bool)));
@@ -4893,6 +4896,7 @@ void MainWindow::processMultipleFiles()
     int count = multipleFiles.length();
     if (count > 1) {
         m_multipleFilesLoading = true;
+        m_player->pause();
         LongUiTask longTask(tr("Open Files"));
         m_playlistDock->show();
         m_playlistDock->raise();
@@ -4935,13 +4939,12 @@ void MainWindow::processMultipleFiles()
 
 void MainWindow::processSingleFile()
 {
-    if (!m_multipleFilesLoading && Settings.showConvertClipDialog()
-        && !MLT.producer()->get_int(kShotcutSkipConvertProperty)) {
+    if (!m_multipleFilesLoading && Settings.showConvertClipDialog() && MLT.producer()
+        && MLT.producer()->is_valid() && !MLT.producer()->get_int(kShotcutSkipConvertProperty)) {
         QString convertAdvice = Util::getConversionAdvice(MLT.producer());
         if (!convertAdvice.isEmpty()) {
             MLT.producer()->set(kShotcutSkipConvertProperty, true);
             LongUiTask::cancel();
-            MLT.pause();
             Util::offerSingleFileConversion(convertAdvice, MLT.producer(), this);
         }
     }

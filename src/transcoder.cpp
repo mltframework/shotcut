@@ -23,6 +23,7 @@
 #include "jobs/convert360job.h"
 #include "jobs/ffmpegjob.h"
 #include "mainwindow.h"
+#include "player.h"
 #include "qmltypes/qmlapplication.h"
 #include "settings.h"
 #include "shotcut_mlt_properties.h"
@@ -32,6 +33,13 @@
 #include <QMessageBox>
 
 static const auto kHandleSeconds = 15.0;
+
+void Transcoder::pausePlayback()
+{
+    if (MAIN.player())
+        MAIN.player()->pause();
+    MLT.pause();
+}
 
 void Transcoder::setProducers(const QList<Mlt::Producer> &producers)
 {
@@ -132,6 +140,7 @@ void Transcoder::dispatchConversion(
 
 void Transcoder::convert(TranscodeDialog &dialog)
 {
+    pausePlayback();
     int result = dialog.exec();
     if (dialog.isCheckBoxChecked()) {
         Settings.setShowConvertClipDialog(false);
@@ -221,6 +230,7 @@ void Transcoder::convert360(const QList<Mlt::Producer> &producers,
 
 void Transcoder::convert360(Transcode360Dialog &dialog)
 {
+    pausePlayback();
     int result = dialog.exec();
     if (dialog.isCheckBoxChecked()) {
         Settings.setShowConvertClipDialog(false);

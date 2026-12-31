@@ -22,37 +22,87 @@
 #include "gpmf/gpmfeuler.h"
 
 #include <QDialog>
+#include <QString>
 
-namespace Ui {
-class Transcode360Dialog;
-}
+class QQuickItem;
+class QQuickWidget;
 
 class Transcode360Dialog : public QDialog
 {
     Q_OBJECT
+    Q_PROPERTY(QString message READ message CONSTANT)
+    Q_PROPERTY(int formatIndex READ formatIndex WRITE setFormatIndex NOTIFY formatIndexChanged)
+    Q_PROPERTY(QString formatLabel READ formatLabel NOTIFY formatIndexChanged)
+    Q_PROPERTY(bool showCheckBox READ isCheckBoxVisible NOTIFY showCheckBoxChanged)
+    Q_PROPERTY(bool checkBoxChecked READ isCheckBoxChecked WRITE setCheckBoxChecked NOTIFY
+                   checkBoxCheckedChanged)
+    Q_PROPERTY(bool advancedVisible READ advancedVisible WRITE setAdvancedVisible NOTIFY
+                   advancedVisibleChanged)
+    Q_PROPERTY(bool keepAdvancedOpen READ keepAdvancedOpen WRITE setKeepAdvancedOpen NOTIFY
+                   keepAdvancedOpenChanged)
+    Q_PROPERTY(bool stabilize READ stabilize WRITE setStabilize NOTIFY stabilizeChanged)
+    Q_PROPERTY(
+        bool horizonLevelRaw READ horizonLevelRaw WRITE setHorizonLevel NOTIFY horizonLevelChanged)
+    Q_PROPERTY(bool directionLockRaw READ directionLockRaw WRITE setDirectionLock NOTIFY
+                   directionLockChanged)
 
 public:
     explicit Transcode360Dialog(const QString &message, QWidget *parent = nullptr);
     ~Transcode360Dialog() override;
 
-    GoPro360EncodeRequest::Format format() const { return m_format; }
-    void showCheckBox();
-    bool isCheckBoxChecked() const { return m_isChecked; }
+    QString message() const { return m_message; }
 
-    bool stabilize() const;
-    bool horizonLevel() const;
-    bool directionLock() const;
+    GoPro360EncodeRequest::Format format() const { return m_format; }
+    int formatIndex() const { return static_cast<int>(m_format); }
+    void setFormatIndex(int index);
+    QString formatLabel() const;
+
+    void showCheckBox();
+    bool isCheckBoxVisible() const { return m_showCheckBox; }
+    bool isCheckBoxChecked() const { return m_checkBoxChecked; }
+    void setCheckBoxChecked(bool checked);
+
+    bool advancedVisible() const { return m_advancedVisible; }
+    void setAdvancedVisible(bool visible);
+    bool keepAdvancedOpen() const { return m_keepAdvancedOpen; }
+    void setKeepAdvancedOpen(bool checked);
+
+    bool stabilize() const { return m_stabilize; }
+    void setStabilize(bool enabled);
+    bool horizonLevelRaw() const { return m_horizonLevel; }
+    bool horizonLevel() const { return m_stabilize && m_horizonLevel; }
+    void setHorizonLevel(bool enabled);
+    bool directionLockRaw() const { return m_directionLock; }
+    bool directionLock() const { return m_stabilize && m_directionLock; }
+    void setDirectionLock(bool enabled);
     GpmfEuler::State stabilizationState() const;
 
-private slots:
-    void on_horizontalSlider_valueChanged(int position);
-    void on_checkBox_clicked(bool checked);
-    void on_advancedCheckBox_clicked(bool checked);
+    QQuickItem *rootObject() const;
+
+protected:
+    void changeEvent(QEvent *event) override;
+
+signals:
+    void formatIndexChanged();
+    void showCheckBoxChanged();
+    void checkBoxCheckedChanged();
+    void advancedVisibleChanged();
+    void keepAdvancedOpenChanged();
+    void stabilizeChanged();
+    void horizonLevelChanged();
+    void directionLockChanged();
 
 private:
-    Ui::Transcode360Dialog *ui;
+    QString m_message;
     GoPro360EncodeRequest::Format m_format = GoPro360EncodeRequest::LossyHevcMp4;
-    bool m_isChecked = false;
+    bool m_showCheckBox = false;
+    bool m_checkBoxChecked = false;
+    bool m_advancedVisible = false;
+    bool m_keepAdvancedOpen = false;
+    bool m_stabilize = true;
+    bool m_horizonLevel = true;
+    bool m_directionLock = false;
+    QQuickWidget *m_quickWidget = nullptr;
 };
 
 #endif // TRANSCODE360DIALOG_H

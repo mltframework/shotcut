@@ -178,6 +178,9 @@ add_executable(test_transcode360dialog
   ${CMAKE_SOURCE_DIR}/src/dialogs/transcode360dialog.cpp
   ${CMAKE_SOURCE_DIR}/src/settings.cpp
 )
+target_compile_definitions(test_transcode360dialog PRIVATE
+  SHOTCUT_QML_DIR="${CMAKE_SOURCE_DIR}/src/qml"
+)
 target_include_directories(test_transcode360dialog PRIVATE
   ${CMAKE_SOURCE_DIR}/src
   ${CMAKE_SOURCE_DIR}/CuteLogger/include
@@ -185,6 +188,10 @@ target_include_directories(test_transcode360dialog PRIVATE
 target_link_libraries(test_transcode360dialog PRIVATE
   Qt6::Core
   Qt6::Multimedia
+  Qt6::Qml
+  Qt6::Quick
+  Qt6::QuickControls2
+  Qt6::QuickWidgets
   Qt6::Test
   Qt6::Widgets
   CuteLogger
