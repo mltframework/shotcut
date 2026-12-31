@@ -23,11 +23,13 @@
 #include <QByteArray>
 #include <QFile>
 #include <QRegularExpression>
+#include <QScopeGuard>
 #include <QTextStream>
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <limits>
 
 namespace GpmfEuler {
 
@@ -457,6 +459,109 @@ bool isAllZeroVecs(const QVector<Vec3> &v)
     return true;
 }
 
+bool parseGpmfPayload(QByteArray &payload,
+                      Telemetry &telemetry,
+                      QVector<double> &scaled,
+                      QString &errorOut)
+{
+    static const uint32_t kCori = STR2FOURCC("CORI");
+    static const uint32_t kIori = STR2FOURCC("IORI");
+    static const uint32_t kGrav = STR2FOURCC("GRAV");
+
+    while (payload.size() % 4 != 0)
+        payload.append('\0');
+
+    GPMF_stream ms = {};
+    if (GPMF_Init(&ms,
+                  reinterpret_cast<uint32_t *>(payload.data()),
+                  static_cast<uint32_t>(payload.size()))
+        != GPMF_OK) {
+        errorOut = QStringLiteral("Invalid GPMF payload");
+        return false;
+    }
+    const auto freeStream = qScopeGuard([&ms] { GPMF_Free(&ms); });
+
+    const GPMF_ERR valErr = GPMF_Validate(&ms, GPMF_RECURSE_LEVELS);
+    if (valErr != GPMF_OK && valErr != GPMF_ERROR_UNKNOWN_TYPE) {
+        errorOut = QStringLiteral("Malformed GPMF payload");
+        return false;
+    }
+    GPMF_ResetState(&ms);
+
+    GPMF_ERR findErr = GPMF_OK;
+    while ((findErr = GPMF_FindNext(&ms,
+                                    GPMF_KEY_STREAM,
+                                    static_cast<GPMF_LEVELS>(GPMF_RECURSE_LEVELS | GPMF_TOLERANT)))
+           == GPMF_OK) {
+        const GPMF_ERR seekErr = GPMF_SeekToSamples(&ms);
+        if (seekErr != GPMF_OK) {
+            if (seekErr == GPMF_ERROR_BAD_STRUCTURE || seekErr == GPMF_ERROR_MEMORY) {
+                errorOut = QStringLiteral("Malformed GPMF stream");
+                return false;
+            }
+            continue;
+        }
+        const uint32_t key = GPMF_Key(&ms);
+        if (key != kCori && key != kIori && key != kGrav)
+            continue;
+
+        const uint32_t samples = GPMF_Repeat(&ms);
+        const uint32_t elements = GPMF_ElementsInStruct(&ms);
+        if (samples == 0)
+            continue;
+        const uint32_t minElements = (key == kGrav) ? 3u : 4u;
+        if (elements < minElements) {
+            errorOut = QStringLiteral("Invalid GPMF telemetry element count");
+            return false;
+        }
+
+        const uint64_t totalValues = static_cast<uint64_t>(samples)
+                                     * static_cast<uint64_t>(elements);
+        if (totalValues > std::numeric_limits<uint32_t>::max() / sizeof(double)) {
+            errorOut = QStringLiteral("GPMF telemetry sample buffer overflow");
+            return false;
+        }
+        scaled.resize(static_cast<qsizetype>(totalValues));
+        const uint32_t bufBytes = static_cast<uint32_t>(totalValues * sizeof(double));
+        if (GPMF_ScaledData(&ms, scaled.data(), bufBytes, 0, samples, GPMF_TYPE_DOUBLE) != GPMF_OK) {
+            errorOut = QStringLiteral("Failed to decode GPMF telemetry");
+            return false;
+        }
+
+        if (key == kCori) {
+            for (uint32_t i = 0; i < samples; ++i) {
+                const double *v = &scaled[static_cast<qsizetype>(i) * elements];
+                // GPMF stores (w, x, y, z); internal Quat is (x, y, z, w).
+                telemetry.cori.append({static_cast<float>(v[1]),
+                                       static_cast<float>(v[2]),
+                                       static_cast<float>(v[3]),
+                                       static_cast<float>(v[0])});
+            }
+        } else if (key == kIori) {
+            for (uint32_t i = 0; i < samples; ++i) {
+                const double *v = &scaled[static_cast<qsizetype>(i) * elements];
+                telemetry.iori.append({static_cast<float>(v[1]),
+                                       static_cast<float>(v[2]),
+                                       static_cast<float>(v[3]),
+                                       static_cast<float>(v[0])});
+            }
+        } else if (key == kGrav) {
+            for (uint32_t i = 0; i < samples; ++i) {
+                const double *v = &scaled[static_cast<qsizetype>(i) * elements];
+                telemetry.grav.append(
+                    {static_cast<float>(v[0]), static_cast<float>(v[1]), static_cast<float>(v[2])});
+            }
+        }
+    }
+
+    if (findErr != GPMF_ERROR_FIND && findErr != GPMF_ERROR_BUFFER_END
+        && findErr != GPMF_ERROR_LAST) {
+        errorOut = QStringLiteral("Malformed GPMF traversal");
+        return false;
+    }
+    return true;
+}
+
 } // namespace
 
 double exactFps(double fps)
@@ -612,10 +717,6 @@ Result computeFromFile(const QString &filePath, State state, const std::atomic<b
     telemetry.videoFrames = reader.videoFrames();
     parseUdtaMetadata(reader.udtaGpmf(), telemetry);
 
-    static const uint32_t kCori = STR2FOURCC("CORI");
-    static const uint32_t kIori = STR2FOURCC("IORI");
-    static const uint32_t kGrav = STR2FOURCC("GRAV");
-
     QByteArray payload;
     QVector<double> scaled;
     const int payloadCount = reader.payloadCount();
@@ -630,71 +731,14 @@ Result computeFromFile(const QString &filePath, State state, const std::atomic<b
                             .arg(payloadCount);
             return res;
         }
-        while (payload.size() % 4 != 0)
-            payload.append('\0');
-
-        GPMF_stream ms = {};
-        if (GPMF_Init(&ms,
-                      reinterpret_cast<uint32_t *>(payload.data()),
-                      static_cast<uint32_t>(payload.size()))
-            != GPMF_OK) {
-            res.error
-                = QStringLiteral("Invalid GPMF payload %1 of %2.").arg(p + 1).arg(payloadCount);
+        QString payloadErr;
+        if (!parseGpmfPayload(payload, telemetry, scaled, payloadErr)) {
+            res.error = QStringLiteral("%1 in payload %2 of %3.")
+                            .arg(payloadErr)
+                            .arg(p + 1)
+                            .arg(payloadCount);
             return res;
         }
-
-        while (GPMF_FindNext(&ms,
-                             GPMF_KEY_STREAM,
-                             static_cast<GPMF_LEVELS>(GPMF_RECURSE_LEVELS | GPMF_TOLERANT))
-               == GPMF_OK) {
-            if (GPMF_SeekToSamples(&ms) != GPMF_OK)
-                continue;
-            const uint32_t key = GPMF_Key(&ms);
-            if (key != kCori && key != kIori && key != kGrav)
-                continue;
-
-            const uint32_t samples = GPMF_Repeat(&ms);
-            const uint32_t elements = GPMF_ElementsInStruct(&ms);
-            if (samples == 0 || elements < 3)
-                continue;
-            if ((key == kCori || key == kIori) && elements < 4)
-                continue;
-
-            scaled.resize(static_cast<qsizetype>(samples) * static_cast<qsizetype>(elements));
-            const uint32_t bufBytes = static_cast<uint32_t>(scaled.size()) * sizeof(double);
-            if (GPMF_ScaledData(&ms, scaled.data(), bufBytes, 0, samples, GPMF_TYPE_DOUBLE)
-                != GPMF_OK) {
-                continue;
-            }
-
-            if (key == kCori) {
-                for (uint32_t i = 0; i < samples; ++i) {
-                    const double *v = &scaled[static_cast<qsizetype>(i) * elements];
-                    // GPMF stores (w, x, y, z); internal Quat is (x, y, z, w).
-                    telemetry.cori.append({static_cast<float>(v[1]),
-                                           static_cast<float>(v[2]),
-                                           static_cast<float>(v[3]),
-                                           static_cast<float>(v[0])});
-                }
-            } else if (key == kIori) {
-                for (uint32_t i = 0; i < samples; ++i) {
-                    const double *v = &scaled[static_cast<qsizetype>(i) * elements];
-                    telemetry.iori.append({static_cast<float>(v[1]),
-                                           static_cast<float>(v[2]),
-                                           static_cast<float>(v[3]),
-                                           static_cast<float>(v[0])});
-                }
-            } else if (key == kGrav) {
-                for (uint32_t i = 0; i < samples; ++i) {
-                    const double *v = &scaled[static_cast<qsizetype>(i) * elements];
-                    telemetry.grav.append({static_cast<float>(v[0]),
-                                           static_cast<float>(v[1]),
-                                           static_cast<float>(v[2])});
-                }
-            }
-        }
-
-        GPMF_Free(&ms);
     }
 
     return computeFromTelemetry(telemetry, state);

@@ -417,10 +417,11 @@ private slots:
 
     void variableStszAndMultiChunkStsc()
     {
-        auto buildPayload = [](int frames, int16_t startX) {
+        auto buildPayload = [](int frames, int16_t startX, const QByteArray &coriScalOverride = {}) {
             QByteArray scalData;
             appendBE16(scalData, 32767);
             const QByteArray scalKlv = makeGpmfKlv("SCAL", 's', 2, 1, scalData);
+            const QByteArray coriScal = coriScalOverride.isEmpty() ? scalKlv : coriScalOverride;
             QByteArray coriData, ioriData, gravData;
             for (int i = 0; i < frames; ++i) {
                 appendBE16(coriData, 32767);
@@ -439,8 +440,8 @@ private slots:
                 "STRM",
                 0,
                 1,
-                static_cast<uint16_t>(scalKlv.size() + 8 + coriData.size()),
-                scalKlv + makeGpmfKlv("CORI", 's', 8, static_cast<uint16_t>(frames), coriData));
+                static_cast<uint16_t>(coriScal.size() + 8 + coriData.size()),
+                coriScal + makeGpmfKlv("CORI", 's', 8, static_cast<uint16_t>(frames), coriData));
             const QByteArray strmIori = makeGpmfKlv(
                 "STRM",
                 0,
@@ -562,6 +563,55 @@ private slots:
         bf.close();
         const auto badRes = GpmfEuler::computeFromFile(badPath, GpmfEuler::State::AllOn);
         QVERIFY(!badRes.ok);
+
+        // Corrupt SCAL on a single CORI record (1-sample CORI drop would otherwise be tolerated by
+        // the <= 2 sample-count allowance) and verify GPMF_ScaledData failure aborts extraction.
+        {
+            QByteArray badScalData;
+            appendBE16(badScalData, 32767);
+            appendBE16(badScalData, 32767);
+            // 2 SCAL entries for a 4-element CORI -> GPMF_ERROR_SCALE_COUNT
+            const QByteArray badScalKlv = makeGpmfKlv("SCAL", 's', 2, 2, badScalData);
+            const QByteArray pBadScal = buildPayload(1, 0, badScalKlv);
+
+            const QByteArray mdat2 = makeBox("mdat", p0 + pBadScal);
+            const uint32_t off2 = static_cast<uint32_t>(ftyp.size()) + 8;
+            QByteArray stsz2;
+            appendBE32(stsz2, 0);
+            appendBE32(stsz2, 0);
+            appendBE32(stsz2, 2);
+            appendBE32(stsz2, static_cast<uint32_t>(p0.size()));
+            appendBE32(stsz2, static_cast<uint32_t>(pBadScal.size()));
+            QByteArray stsc2;
+            appendBE32(stsc2, 0);
+            appendBE32(stsc2, 1);
+            appendBE32(stsc2, 1);
+            appendBE32(stsc2, 2);
+            appendBE32(stsc2, 1);
+            QByteArray stco2;
+            appendBE32(stco2, 0);
+            appendBE32(stco2, 1);
+            appendBE32(stco2, off2);
+            const QByteArray trakMeta2
+                = makeBox("trak",
+                          makeBox("mdia",
+                                  makeBox("hdlr", hdlrMeta)
+                                      + makeBox("minf",
+                                                makeBox("stbl",
+                                                        makeBox("stsd", stsdMeta)
+                                                            + makeBox("stsz", stsz2)
+                                                            + makeBox("stsc", stsc2)
+                                                            + makeBox("stco", stco2)))));
+            const QString badScalPath = dir.filePath(QStringLiteral("bad_scal.360"));
+            QFile sf(badScalPath);
+            QVERIFY(sf.open(QIODevice::WriteOnly));
+            sf.write(ftyp + mdat2 + makeBox("moov", trakVideo + trakMeta2));
+            sf.close();
+            const auto badScalRes = GpmfEuler::computeFromFile(badScalPath, GpmfEuler::State::AllOn);
+            QVERIFY(!badScalRes.ok);
+            QVERIFY2(badScalRes.error.contains(QStringLiteral("Failed to decode GPMF telemetry")),
+                     qPrintable(badScalRes.error));
+        }
     }
 
     void timewarpRateShortStringsAndEdgeCases()
