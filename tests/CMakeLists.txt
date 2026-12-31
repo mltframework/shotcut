@@ -157,6 +157,14 @@ target_include_directories(test_gpmf360 PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_gpmf360 PRIVATE Qt6::Core Qt6::Test)
 add_test(NAME gpmf360 COMMAND test_gpmf360)
 
+add_executable(test_gpmfparser
+  test_gpmfparser.cpp
+  ${CMAKE_SOURCE_DIR}/src/gpmf/GPMF_parser.c
+)
+target_include_directories(test_gpmfparser PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_gpmfparser PRIVATE Qt6::Core Qt6::Test)
+add_test(NAME gpmfparser COMMAND test_gpmfparser)
+
 add_executable(test_gopro360encode
   test_gopro360encode.cpp
   ${CMAKE_SOURCE_DIR}/src/gopro360encode.cpp

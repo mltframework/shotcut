@@ -1,0 +1,273 @@
+/*
+ * Copyright (c) 2026 Meltytech, LLC
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+
+extern "C" {
+#include "gpmf/GPMF_parser.h"
+}
+
+#include <QByteArray>
+#include <QVector>
+#include <QtEndian>
+#include <QtTest>
+
+namespace {
+
+void appendBE16(QByteArray &buf, int16_t v)
+{
+    const int16_t be = qToBigEndian(v);
+    buf.append(reinterpret_cast<const char *>(&be), 2);
+}
+
+QByteArray makeGpmfKlv(
+    const char fourcc[4], char type, uint8_t structSize, uint16_t repeat, const QByteArray &data)
+{
+    QByteArray out;
+    out.append(fourcc, 4);
+    out.append(type);
+    out.append(static_cast<char>(structSize));
+    const uint16_t repBE = qToBigEndian(repeat);
+    out.append(reinterpret_cast<const char *>(&repBE), 2);
+    out.append(data);
+    while (out.size() % 4 != 0)
+        out.append('\0');
+    return out;
+}
+
+QByteArray makeStream(const QByteArray &strmBody)
+{
+    const QByteArray strm
+        = makeGpmfKlv("STRM", 0, 1, static_cast<uint16_t>(strmBody.size()), strmBody);
+    QByteArray devc = makeGpmfKlv("DEVC", 0, 1, static_cast<uint16_t>(strm.size()), strm);
+    while (devc.size() % 4 != 0)
+        devc.append('\0');
+    return devc;
+}
+
+} // namespace
+
+class TestGpmfParser : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void nestLimitRejectedWithoutOverflow()
+    {
+        // Build a GPMF payload nested GPMF_NEST_LIMIT (16) levels deep inside an outer DEVC
+        // (so nest_level reaches 16, which must be rejected rather than indexing nest_size[16]).
+        QByteArray payload = makeGpmfKlv("TEST", 'L', 4, 1, QByteArray(4, '\0'));
+        for (int depth = 0; depth < GPMF_NEST_LIMIT; ++depth) {
+            payload = makeGpmfKlv("STRM", 0, 1, static_cast<uint16_t>(payload.size()), payload);
+        }
+        payload = makeGpmfKlv("DEVC", 0, 1, static_cast<uint16_t>(payload.size()), payload);
+        while (payload.size() % 4 != 0)
+            payload.append('\0');
+
+        GPMF_stream stream = {};
+        QCOMPARE(GPMF_Init(&stream,
+                           reinterpret_cast<uint32_t *>(payload.data()),
+                           static_cast<uint32_t>(payload.size())),
+                 GPMF_OK);
+        QCOMPARE(GPMF_Validate(&stream, GPMF_RECURSE_LEVELS), GPMF_ERROR_BAD_STRUCTURE);
+        QVERIFY(stream.nest_level < GPMF_NEST_LIMIT);
+
+        GPMF_ResetState(&stream);
+        QCOMPARE(GPMF_FindNext(&stream, STR2FOURCC("TEST"), GPMF_RECURSE_LEVELS),
+                 GPMF_ERROR_BAD_STRUCTURE);
+        QVERIFY(stream.nest_level < GPMF_NEST_LIMIT);
+        GPMF_Free(&stream);
+    }
+
+    void scaledAndCompressedBoundsRejected()
+    {
+        // 1. 65-element sample with 65 float SCAL values (260 bytes > 256-byte scal_buffer).
+        {
+            QByteArray scalBytes(65 * 4, '\0');
+            QByteArray dataBytes(65 * 2, '\0');
+            QByteArray body = makeGpmfKlv("SCAL", 'f', 4, 65, scalBytes)
+                              + makeGpmfKlv("CORI", 's', 130, 1, dataBytes);
+            QByteArray payload = makeStream(body);
+            GPMF_stream stream = {};
+            QCOMPARE(GPMF_Init(&stream,
+                               reinterpret_cast<uint32_t *>(payload.data()),
+                               static_cast<uint32_t>(payload.size())),
+                     GPMF_OK);
+            QCOMPARE(GPMF_FindNext(&stream, STR2FOURCC("CORI"), GPMF_RECURSE_LEVELS), GPMF_OK);
+            QVector<double> out(65, 0.0);
+            QCOMPARE(GPMF_ScaledData(&stream,
+                                     out.data(),
+                                     static_cast<uint32_t>(out.size() * sizeof(double)),
+                                     0,
+                                     1,
+                                     GPMF_TYPE_DOUBLE),
+                     GPMF_ERROR_MEMORY);
+            GPMF_Free(&stream);
+        }
+
+        // 2. 6-element sample with 6x6 double MTRX (288 bytes > 256-byte mtrx_buffer).
+        {
+            QByteArray mtrxBytes(36 * 8, '\0');
+            QByteArray dataBytes(6 * 2, '\0');
+            QByteArray body = makeGpmfKlv("MTRX", 'd', 48, 6, mtrxBytes)
+                              + makeGpmfKlv("CORI", 's', 12, 1, dataBytes);
+            QByteArray payload = makeStream(body);
+            GPMF_stream stream = {};
+            QCOMPARE(GPMF_Init(&stream,
+                               reinterpret_cast<uint32_t *>(payload.data()),
+                               static_cast<uint32_t>(payload.size())),
+                     GPMF_OK);
+            QCOMPARE(GPMF_FindNext(&stream, STR2FOURCC("CORI"), GPMF_RECURSE_LEVELS), GPMF_OK);
+            QVector<double> out(6, 0.0);
+            QCOMPARE(GPMF_ScaledData(&stream,
+                                     out.data(),
+                                     static_cast<uint32_t>(out.size() * sizeof(double)),
+                                     0,
+                                     1,
+                                     GPMF_TYPE_DOUBLE),
+                     GPMF_ERROR_MEMORY);
+            GPMF_Free(&stream);
+        }
+
+        // 3. 6-element sample with matching ORIN/ORIO strings and double output (6x6x8 = 288 > 256).
+        {
+            QByteArray dataBytes(6 * 2, '\0');
+            QByteArray body = makeGpmfKlv("ORIN", 'c', 6, 1, QByteArray("ABCDEF", 6))
+                              + makeGpmfKlv("ORIO", 'c', 6, 1, QByteArray("ABCDEF", 6))
+                              + makeGpmfKlv("CORI", 's', 12, 1, dataBytes);
+            QByteArray payload = makeStream(body);
+            GPMF_stream stream = {};
+            QCOMPARE(GPMF_Init(&stream,
+                               reinterpret_cast<uint32_t *>(payload.data()),
+                               static_cast<uint32_t>(payload.size())),
+                     GPMF_OK);
+            QCOMPARE(GPMF_FindNext(&stream, STR2FOURCC("CORI"), GPMF_RECURSE_LEVELS), GPMF_OK);
+            QVector<double> out(6, 0.0);
+            QCOMPARE(GPMF_ScaledData(&stream,
+                                     out.data(),
+                                     static_cast<uint32_t>(out.size() * sizeof(double)),
+                                     0,
+                                     1,
+                                     GPMF_TYPE_DOUBLE),
+                     GPMF_ERROR_MEMORY);
+            GPMF_Free(&stream);
+        }
+
+        // 4. Truncated compressed CORI: declares 2x 8-byte samples but only contains descriptor + 1st sample.
+        {
+            QByteArray compData;
+            compData.append('s');
+            compData.append(static_cast<char>(8));
+            appendBE16(compData, 2); // uncompressed header: 2 samples of 8 bytes = 16 bytes
+            compData.append(QByteArray(8, '\0')); // 1st sample only; missing quantizer & bitstream
+            QByteArray body
+                = makeGpmfKlv("CORI", '#', static_cast<uint8_t>(compData.size()), 1, compData);
+            QByteArray payload = makeStream(body);
+            GPMF_stream stream = {};
+            QCOMPARE(GPMF_Init(&stream,
+                               reinterpret_cast<uint32_t *>(payload.data()),
+                               static_cast<uint32_t>(payload.size())),
+                     GPMF_OK);
+            QCOMPARE(GPMF_FindNext(&stream, STR2FOURCC("CORI"), GPMF_RECURSE_LEVELS), GPMF_OK);
+            uint32_t outBuf[16] = {};
+            QCOMPARE(GPMF_Decompress(&stream, outBuf, sizeof(outBuf)), GPMF_ERROR_MEMORY);
+            GPMF_Free(&stream);
+        }
+
+        // 5. 256-float SCAL record must not narrow to uint8_t(0) and bypass count/buffer checks.
+        {
+            QByteArray scalBytes(256 * 4, '\0');
+            QByteArray dataBytes(4 * 2, '\0');
+            QByteArray body = makeGpmfKlv("SCAL", 'f', 4, 256, scalBytes)
+                              + makeGpmfKlv("CORI", 's', 8, 1, dataBytes);
+            QByteArray payload = makeStream(body);
+            GPMF_stream stream = {};
+            QCOMPARE(GPMF_Init(&stream,
+                               reinterpret_cast<uint32_t *>(payload.data()),
+                               static_cast<uint32_t>(payload.size())),
+                     GPMF_OK);
+            QCOMPARE(GPMF_FindNext(&stream, STR2FOURCC("CORI"), GPMF_RECURSE_LEVELS), GPMF_OK);
+            QVector<double> out(4, 0.0);
+            QCOMPARE(GPMF_ScaledData(&stream,
+                                     out.data(),
+                                     static_cast<uint32_t>(out.size() * sizeof(double)),
+                                     0,
+                                     1,
+                                     GPMF_TYPE_DOUBLE),
+                     GPMF_ERROR_SCALE_COUNT);
+            GPMF_Free(&stream);
+        }
+    }
+
+    void expandComplexTypeBounds()
+    {
+        char dst[16] = {};
+        uint32_t dstSize = sizeof(dst);
+
+        // Null and zero-size arguments.
+        QCOMPARE(GPMF_ExpandComplexTYPE(nullptr, 1, dst, &dstSize),
+                 static_cast<uint32_t>(GPMF_ERROR_MEMORY));
+        char dummy[2] = {'f', 's'};
+        QCOMPARE(GPMF_ExpandComplexTYPE(dummy, 2, nullptr, &dstSize),
+                 static_cast<uint32_t>(GPMF_ERROR_MEMORY));
+        QCOMPARE(GPMF_ExpandComplexTYPE(dummy, 2, dst, nullptr),
+                 static_cast<uint32_t>(GPMF_ERROR_MEMORY));
+        dstSize = 0;
+        QCOMPARE(GPMF_ExpandComplexTYPE(dummy, 2, dst, &dstSize),
+                 static_cast<uint32_t>(GPMF_ERROR_MEMORY));
+
+        // Truncated and malformed bracket counts.
+        dstSize = sizeof(dst);
+        char trunc1[2] = {'f', '['};
+        QCOMPARE(GPMF_ExpandComplexTYPE(trunc1, 2, dst, &dstSize),
+                 static_cast<uint32_t>(GPMF_ERROR_BAD_STRUCTURE));
+
+        dstSize = sizeof(dst);
+        char trunc2[3] = {'f', '[', '4'};
+        QCOMPARE(GPMF_ExpandComplexTYPE(trunc2, 3, dst, &dstSize),
+                 static_cast<uint32_t>(GPMF_ERROR_BAD_STRUCTURE));
+
+        dstSize = sizeof(dst);
+        char emptyCount[3] = {'f', '[', ']'};
+        QCOMPARE(GPMF_ExpandComplexTYPE(emptyCount, 3, dst, &dstSize),
+                 static_cast<uint32_t>(GPMF_ERROR_BAD_STRUCTURE));
+
+        dstSize = sizeof(dst);
+        char zeroCount[4] = {'f', '[', '0', ']'};
+        QCOMPARE(GPMF_ExpandComplexTYPE(zeroCount, 4, dst, &dstSize),
+                 static_cast<uint32_t>(GPMF_ERROR_BAD_STRUCTURE));
+
+        // Count exceeding dstsize and uint32_t digit-multiplication wrap with huge dstsize.
+        dstSize = sizeof(dst);
+        char tooLarge[5] = {'f', '[', '1', '6', ']'};
+        QCOMPARE(GPMF_ExpandComplexTYPE(tooLarge, 5, dst, &dstSize),
+                 static_cast<uint32_t>(GPMF_ERROR_MEMORY));
+
+        uint32_t hugeDstSize = 500000000u;
+        char wrapCount[13] = {'f', '[', '4', '2', '9', '4', '9', '6', '7', '2', '9', '7', ']'};
+        QCOMPARE(GPMF_ExpandComplexTYPE(wrapCount, 13, dst, &hugeDstSize),
+                 static_cast<uint32_t>(GPMF_ERROR_MEMORY));
+
+        // Valid complex TYPE expansion.
+        dstSize = sizeof(dst);
+        char valid[5] = {'f', '[', '3', ']', 's'};
+        QCOMPARE(GPMF_ExpandComplexTYPE(valid, 5, dst, &dstSize), static_cast<uint32_t>(GPMF_OK));
+        QCOMPARE(dstSize, 4u);
+        QCOMPARE(QByteArray(dst, static_cast<int>(dstSize)), QByteArray("fffs"));
+    }
+};
+
+QTEST_APPLESS_MAIN(TestGpmfParser)
+#include "test_gpmfparser.moc"

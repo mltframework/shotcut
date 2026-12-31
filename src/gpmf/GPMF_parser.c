@@ -1074,18 +1074,27 @@ uint32_t GPMF_ExpandComplexTYPE(char *src, uint32_t srcsize, char *dst, uint32_t
 {
 	uint32_t i = 0, k = 0, count = 0;
 
+	if (!src || !dst || !dstsize || *dstsize == 0)
+		return GPMF_ERROR_MEMORY;
+
 	while (i<srcsize && k<*dstsize)
 	{
 		if (src[i] == '[' && i>0)
 		{
 			uint32_t j = 1;
+			uint32_t maxCount = *dstsize - k;
 			count = 0;
-			while (src[i + j] >= '0' && src[i + j] <= '9')
+			while (i + j < srcsize && src[i + j] >= '0' && src[i + j] <= '9')
 			{
-				count *= 10;
-				count += (uint32_t) (src[i + j] - '0');
+				uint32_t digit = (uint32_t)(src[i + j] - '0');
+				if (count > maxCount / 10 || (count == maxCount / 10 && digit > maxCount % 10))
+					return GPMF_ERROR_MEMORY;
+				count = count * 10 + digit;
 				j++;
 			}
+
+			if (j == 1 || i + j >= srcsize || src[i + j] != ']' || count == 0)
+				return GPMF_ERROR_BAD_STRUCTURE;
 
 			if (count > 1)
 			{
@@ -1098,8 +1107,7 @@ uint32_t GPMF_ExpandComplexTYPE(char *src, uint32_t srcsize, char *dst, uint32_t
 				if (k >= *dstsize)
 					return GPMF_ERROR_MEMORY; // bad structure formed
 			}
-			i += j;
-			if (src[i] == ']') i++;
+			i += j + 1;
 		}
 		else
 		{
