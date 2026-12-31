@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024-2026 Meltytech, LLC
+ * Copyright (c) 2024-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -63,6 +63,11 @@ enum Columns { COLUMN_TEXT = 0, COLUMN_START, COLUMN_END, COLUMN_DURATION, COLUM
 */
 
 /*!
+    \qmlsignal SubtitlesModel::loaded()
+    \brief Emitted after the subtitle tracks of a project have been loaded.
+*/
+
+/*!
     \qmlsignal SubtitlesModel::modified()
     \brief Emitted whenever any subtitle data is modified.
 */
@@ -108,20 +113,24 @@ void SubtitlesModel::load(Mlt::Producer *producer)
             if (!filter || !filter->is_valid()) {
                 continue;
             }
-            if (!::qstrcmp(filter->get("mlt_service"), "subtitle_feed")
-                && filter->property_exists("text")) {
+            if (!::qstrcmp(filter->get("mlt_service"), "subtitle_feed")) {
                 SubtitleTrack track;
                 track.name = QString::fromUtf8(filter->get("feed"));
                 track.lang = QString::fromUtf8(filter->get("lang"));
                 m_tracks.push_back(track);
                 m_items.resize(m_tracks.size());
-                Subtitles::SubtitleVector items = Subtitles::readFromSrtString(filter->get("text"));
-                m_items[m_items.size() - 1] = QList(items.cbegin(), items.cend());
+                // A track has no text until a subtitle is added to it
+                if (filter->property_exists("text")) {
+                    Subtitles::SubtitleVector items = Subtitles::readFromSrtString(
+                        filter->get("text"));
+                    m_items[m_items.size() - 1] = QList(items.cbegin(), items.cend());
+                }
             }
         }
     }
     endResetModel();
     emit tracksChanged(m_tracks.size());
+    emit loaded();
 }
 
 void SubtitlesModel::flushCommits()
@@ -254,20 +263,18 @@ void SubtitlesModel::addTrack(SubtitlesModel::SubtitleTrack &track)
     MAIN.undoStack()->push(command);
 }
 
-void SubtitlesModel::removeTrack(QString &name)
+void SubtitlesModel::removeTrack(int trackIndex)
 {
     if (!m_producer) {
         LOG_DEBUG() << "No producer";
         return;
     }
-    for (int i = 0; i < m_tracks.size(); i++) {
-        if (m_tracks[i].name == name) {
-            Subtitles::RemoveTrackCommand *command = new Subtitles::RemoveTrackCommand(*this, i);
-            MAIN.undoStack()->push(command);
-            return;
-        }
+    if (trackIndex < 0 || trackIndex >= m_tracks.size()) {
+        LOG_ERROR() << "Invalid index" << trackIndex;
+        return;
     }
-    LOG_ERROR() << "Track not found:" << name;
+    Subtitles::RemoveTrackCommand *command = new Subtitles::RemoveTrackCommand(*this, trackIndex);
+    MAIN.undoStack()->push(command);
 }
 
 void SubtitlesModel::editTrack(int trackIndex, SubtitlesModel::SubtitleTrack &track)
@@ -577,12 +584,19 @@ void SubtitlesModel::doInsertTrack(const SubtitlesModel::SubtitleTrack &track, i
     beginInsertRows(QModelIndex(), trackIndex, trackIndex);
     m_tracks.insert(trackIndex, track);
     m_items.insert(trackIndex, QList<Subtitles::SubtitleItem>());
-    // Feed filters should be after all normalizers and before any user filters
+    // Feed filters should be after all normalizers and before any user filters,
+    // in the same order as the tracks
     int filterIndex = m_producer->filter_count();
+    int feedFilterIndex = 0;
     for (int i = 0; i < m_producer->filter_count(); i++) {
         QScopedPointer<Mlt::Filter> filter(m_producer->filter(i));
         if (!filter || !filter->is_valid()) {
             continue;
+        }
+        if (filter->get("mlt_service") == QStringLiteral("subtitle_feed")
+            && feedFilterIndex++ == trackIndex) {
+            filterIndex = i;
+            break;
         }
         if (Util::isUserFilter(filter.data()) || Util::isPostUserFilter(filter.data())) {
             filterIndex = i;

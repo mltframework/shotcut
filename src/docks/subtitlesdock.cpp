@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024-2026 Meltytech, LLC
+ * Copyright (c) 2024-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -517,6 +517,15 @@ void SubtitlesDock::setModel(SubtitlesModel *model, SubtitlesSelectionModel *sel
     connect(m_treeView, &QTreeView::doubleClicked, this, &SubtitlesDock::onItemDoubleClicked);
     connect(m_model, &QAbstractItemModel::modelReset, this, &SubtitlesDock::onModelReset);
     connect(m_model, &SubtitlesModel::tracksChanged, this, &SubtitlesDock::refreshTracksCombo);
+    connect(m_model, &SubtitlesModel::loaded, this, [&]() {
+        // Start with the first track that has subtitles
+        for (int i = 0; i < m_model->trackCount(); i++) {
+            if (m_model->itemCount(i) > 0) {
+                m_trackCombo->setCurrentIndex(i);
+                break;
+            }
+        }
+    });
     connect(m_model, &QAbstractItemModel::dataChanged, this, &SubtitlesDock::refreshWidgets);
     connect(m_model, &QAbstractItemModel::rowsInserted, this, &SubtitlesDock::refreshWidgets);
     connect(m_model, &QAbstractItemModel::rowsMoved, this, &SubtitlesDock::refreshWidgets);
@@ -597,7 +606,7 @@ void SubtitlesDock::removeSubtitleTrack()
                 }
             }
         }
-        m_model->removeTrack(name);
+        m_model->removeTrack(m_trackCombo->currentIndex());
     }
 }
 

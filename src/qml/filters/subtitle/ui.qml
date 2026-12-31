@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024-2026 Meltytech, LLC
+ * Copyright (c) 2024-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -32,6 +32,14 @@ Shotcut.KeyframableFilter {
                 break;
             }
         }
+    }
+
+    function firstTrackWithSubtitles() {
+        for (let i = 0; i < subtitlesModel.trackCount; ++i) {
+            if (subtitlesModel.itemCount(i) > 0)
+                return i;
+        }
+        return 0;
     }
 
     function setControls() {
@@ -83,7 +91,7 @@ Shotcut.KeyframableFilter {
             filter.set(textFilterUi.rectProperty, '20%/75%:60%x20%');
             filter.set(textFilterUi.valignProperty, 'bottom');
             filter.set(textFilterUi.halignProperty, 'center');
-            filter.set('feed', feedCombo.textAt(0));
+            filter.set('feed', feedCombo.textAt(firstTrackWithSubtitles()));
             filter.set('typewriter', 0);
             filter.set('typewriter.step_length', 15);
             filter.set('typewriter.step_sigma', 2);
