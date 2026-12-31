@@ -95,6 +95,9 @@ QStringList assembleCommand(const GoPro360EncodeRequest &request,
                             const QStringList &videoCodecArgs,
                             bool outputFullRange)
 {
+    // FFmpeg's CPU v360 filter does not implement GoPro MAX dual-track EAC seam
+    // blending (input=gopromax); only v360_vulkan does. Fallback attempts therefore
+    // fall back on decode and encode while keeping Vulkan initialized for v360_vulkan.
     QStringList args;
     args << QStringLiteral("-loglevel") << QStringLiteral("verbose");
     args << QStringLiteral("-init_hw_device") << QStringLiteral("vulkan=vk");

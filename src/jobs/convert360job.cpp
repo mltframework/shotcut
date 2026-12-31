@@ -32,19 +32,15 @@
 #include <QThread>
 #include <QTimer>
 
-#include <filesystem>
-#include <system_error>
+#ifdef Q_OS_WIN
+#include <windows.h>
+#else
+#include <cerrno>
+#include <cstdio>
+#include <cstring>
+#endif
 
 namespace {
-
-std::filesystem::path toFsPath(const QString &path)
-{
-#ifdef Q_OS_WIN
-    return std::filesystem::path(path.toStdWString());
-#else
-    return std::filesystem::path(QFile::encodeName(path).constData());
-#endif
-}
 
 QString createTempOutputPath(const QString &finalOutputFile,
                              GoPro360EncodeRequest::Format format,
@@ -63,14 +59,25 @@ QString createTempOutputPath(const QString &finalOutputFile,
 
 bool publishTempFile(const QString &tempPath, const QString &finalPath, QString *errorOut)
 {
-    std::error_code ec;
-    std::filesystem::rename(toFsPath(tempPath), toFsPath(finalPath), ec);
-    if (ec) {
+#ifdef Q_OS_WIN
+    const std::wstring from = tempPath.toStdWString();
+    const std::wstring to = finalPath.toStdWString();
+    if (!MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING)) {
         if (errorOut)
-            *errorOut = QString::fromLocal8Bit(ec.message().c_str());
+            *errorOut = QStringLiteral("MoveFileExW failed (error %1)").arg(GetLastError());
         return false;
     }
     return true;
+#else
+    const QByteArray from = QFile::encodeName(tempPath);
+    const QByteArray to = QFile::encodeName(finalPath);
+    if (std::rename(from.constData(), to.constData()) != 0) {
+        if (errorOut)
+            *errorOut = QString::fromLocal8Bit(std::strerror(errno));
+        return false;
+    }
+    return true;
+#endif
 }
 
 } // namespace

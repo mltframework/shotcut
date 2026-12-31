@@ -855,7 +855,7 @@ bool Util::isGoPro360(Mlt::Producer *producer)
             ++matchingVideoStreams;
         }
     }
-    return matchingVideoStreams >= 2 && firstWidth >= firstHeight * 3;
+    return matchingVideoStreams >= 2 && firstWidth >= firstHeight * 2;
 }
 
 QString Util::getConversionAdvice(Mlt::Producer *producer)
