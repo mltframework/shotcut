@@ -148,7 +148,7 @@ float rotationAngle(const Quat &q)
     const Quat u{q.x * invMag, q.y * invMag, q.z * invMag, q.w * invMag};
     if (std::sqrt(u.x * u.x + u.y * u.y + u.z * u.z) == 0.0f)
         return 0.0f;
-    return 2.0f * std::acos(qBound(-1.0f, u.w, 1.0f));
+    return 2.0f * std::acos(std::clamp(u.w, -1.0f, 1.0f));
 }
 
 float asinClamped(float x)
@@ -205,7 +205,7 @@ Quat processRoll(const Quat &cam,
     }
 
     angle *= kRollStrength;
-    angle = qBound(-kRollMax, angle, kRollMax);
+    angle = std::clamp(angle, -kRollMax, kRollMax);
     if (std::abs(camAngle) > kRollLock)
         angle = prevAngle;
 
@@ -494,7 +494,7 @@ EulerAngles quatToEulerYXZ(const Quat &q)
     const double r20 = 2.0 * (x * z - y * w);
     const double r22 = 1.0 - 2.0 * (x * x + y * y);
 
-    const double sinPitch = qBound(-1.0, -r12, 1.0);
+    const double sinPitch = std::clamp(-r12, -1.0, 1.0);
     const double pitch = std::asin(sinPitch);
     double yaw = 0.0;
     double roll = 0.0;
