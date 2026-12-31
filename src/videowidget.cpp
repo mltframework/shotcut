@@ -315,7 +315,6 @@ void VideoWidget::onFrameDisplayed(const SharedFrame &frame)
     m_mutex.lock();
     m_sharedFrame = frame;
     m_mutex.unlock();
-    updateSpeed(m_producer && m_producer->is_valid() ? m_producer->get_speed() : 0.0);
     bool isVui = frame.get_int(kShotcutVuiMetaProperty) && !m_hideVui;
     if (!isVui && source() != QmlUtilities::blankVui()) {
         m_savedQmlSource = source();
@@ -390,7 +389,6 @@ int VideoWidget::setProducer(Mlt::Producer *producer, bool isMulti)
     const bool resumeConsumer = VulkanPreview::active() && m_consumer && m_consumer->is_valid()
                                 && !m_consumer->is_stopped();
     int error = Controller::setProducer(producer, isMulti);
-    updateSpeed(m_producer && m_producer->is_valid() ? m_producer->get_speed() : 0.0);
 
     if (!error) {
         error = reconfigure(isMulti);
@@ -485,6 +483,23 @@ static void onThreadStopped(mlt_properties owner, VideoWidget *self)
     self->stopGlsl();
 }
 
+void VideoWidget::onPlaybackPropertyChanged(mlt_properties properties,
+                                            VideoWidget *widget,
+                                            mlt_event_data data)
+{
+    const char *name = mlt_event_data_to_string(data);
+#ifdef CONSUMER_PLAYBACK_CONTROL
+    const char *speedProperty = "playback_speed";
+#else
+    const char *speedProperty = "_speed";
+#endif
+    if (name && !strcmp(name, speedProperty)) {
+        const double speed = mlt_properties_get_double(properties, name);
+        if (widget->m_lastPlaybackSpeed.exchange(speed) != speed)
+            emit widget->playbackSpeedChanged(speed);
+    }
+}
+
 int VideoWidget::reconfigure(bool isMulti)
 {
     int error = 0;
@@ -510,11 +525,50 @@ int VideoWidget::reconfigure(bool isMulti)
         m_threadStopEvent.reset();
         m_threadCreateEvent.reset();
         m_threadJoinEvent.reset();
+#ifdef CONSUMER_PLAYBACK_CONTROL
+        m_playbackSpeedEvent.reset();
+        if (m_consumer->is_valid()) {
+            m_playbackSpeedEvent.reset(m_consumer->listen("property-changed",
+                                                          this,
+                                                          (mlt_listener) onPlaybackPropertyChanged));
+            if (!m_playbackSpeedEvent->is_valid())
+                LOG_ERROR() << "Failed to listen for playback speed changes";
+        }
+#endif
     }
     if (m_consumer->is_valid()) {
+#ifdef CONSUMER_PLAYBACK_CONTROL
+        if (m_producer && m_producer->is_valid()) {
+            if (!m_consumer->is_stopped())
+                m_consumer->stop();
+            const int position = m_producer->position();
+            const double sourceFps = m_producer->get_fps();
+            mlt_consumer_connect(m_consumer->get_consumer(), nullptr);
+            m_producer->set("ignore_points", 1);
+            m_consumer->set("playback_control", 1);
+            m_consumer->set("playback_speed", 0.0);
+            m_consumer->set("playback_pitch", Settings.playerPitchCompensation() ? "auto" : "off");
+            if (m_consumer->connect(*m_producer)) {
+                LOG_ERROR() << "Failed to connect consumer playback";
+                Controller::closeConsumer();
+                Controller::close();
+                return 2;
+            }
+            m_consumer->set("playback_seek_position",
+                            qRound(position * previewProfile().fps() / sourceFps));
+        }
+#else
         // Connect the producer to the consumer - tell it to "run" later
-        if (m_producer && m_producer->is_valid())
+        if (m_producer && m_producer->is_valid()) {
+            m_playbackSpeedEvent.reset();
+            m_playbackSpeedEvent.reset(m_producer->listen("property-changed",
+                                                          this,
+                                                          (mlt_listener) onPlaybackPropertyChanged));
+            if (!m_playbackSpeedEvent->is_valid())
+                LOG_ERROR() << "Failed to listen for playback speed changes";
             m_consumer->connect(*m_producer);
+        }
+#endif
         // Make an event handler for when a frame's image should be displayed
         m_consumer->listen("consumer-frame-show", this, (mlt_listener) on_frame_show);
         m_consumer->set("real_time", MLT.realTime());
@@ -1071,7 +1125,6 @@ void VideoWidget::showFrame(Mlt::Frame frame, QByteArray p016Buffer)
     m_mutex.lock();
     m_sharedFrame = SharedFrame(frame);
     m_mutex.unlock();
-    updateSpeed(m_producer && m_producer->is_valid() ? m_producer->get_speed() : 0.0);
     bool isVui = m_sharedFrame.get_int(kShotcutVuiMetaProperty) && !m_hideVui;
     if (!isVui && source() != QmlUtilities::blankVui()) {
         m_savedQmlSource = source();
@@ -1096,14 +1149,6 @@ void VideoWidget::setGrid(int grid)
     m_grid = grid;
     emit gridChanged();
     quickWindow()->update();
-}
-
-void VideoWidget::updateSpeed(double speed)
-{
-    if (m_speed != speed) {
-        m_speed = speed;
-        emit speedChanged();
-    }
 }
 
 void VideoWidget::setZoom(float zoom)

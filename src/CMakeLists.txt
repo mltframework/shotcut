@@ -369,6 +369,10 @@ target_sources(shotcut PRIVATE ${QML_SRC})
 target_include_directories(shotcut PRIVATE ${CMAKE_SOURCE_DIR}/CuteLogger/include)
 target_compile_definitions(shotcut PRIVATE SHOTCUT_VERSION="${SHOTCUT_VERSION}")
 
+if(mlt++_VERSION VERSION_GREATER_EQUAL "7.43.0")
+  target_compile_definitions(shotcut PRIVATE CONSUMER_PLAYBACK_CONTROL)
+endif()
+
 # Add compile definitions when certain custom cache variables are ON
 if(EXTERNAL_LAUNCHERS)
   target_compile_definitions(shotcut PRIVATE EXTERNAL_LAUNCHERS)

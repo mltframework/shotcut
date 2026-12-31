@@ -288,6 +288,7 @@
      </widget>
      <addaction name="actionPauseAfterSeek"/>
      <addaction name="actionScrubAudio"/>
+     <addaction name="actionPitchCompensation"/>
      <addaction name="actionJack"/>
      <addaction name="actionRealtime"/>
      <addaction name="actionProgressive"/>
@@ -893,6 +894,14 @@
    </property>
    <property name="text">
     <string>Scrub Audio</string>
+   </property>
+  </action>
+  <action name="actionPitchCompensation">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="text">
+    <string>Pitch Compensation</string>
    </property>
   </action>
   <action name="actionDrawingAutomatic">

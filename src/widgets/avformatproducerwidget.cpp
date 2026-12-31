@@ -210,8 +210,13 @@ void AvformatProducerWidget::reopen(Mlt::Producer *p)
 {
     int length = ui->durationSpinBox->value();
     int out = m_producer->get_out();
+#ifdef CONSUMER_PLAYBACK_CONTROL
+    int position = MLT.playbackPosition();
+    double speed = MLT.playbackSpeed();
+#else
     int position = m_producer->position();
     double speed = m_producer->get_speed();
+#endif
 
     if (m_recalcDuration) {
         double oldSpeed = Util::GetSpeedFromProducer(producer());

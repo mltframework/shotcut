@@ -237,6 +237,15 @@ MainWindow::MainWindow()
 
     setupSettingsMenu();
     readPlayerSettings();
+#ifdef CONSUMER_PLAYBACK_CONTROL
+    connect(ui->actionPitchCompensation, &QAction::triggered, this, [](bool checked) {
+        Settings.setPlayerPitchCompensation(checked);
+        if (MLT.consumer() && MLT.consumer()->is_valid())
+            MLT.consumer()->set("playback_pitch", checked ? "auto" : "off");
+    });
+#else
+    ui->actionPitchCompensation->setVisible(false);
+#endif
     configureVideoWidget();
 
     // Restore custom colors from settings
@@ -349,6 +358,12 @@ void MainWindow::setupAndConnectPlayerWidget()
     connect(m_player, SIGNAL(inChanged(int)), this, SLOT(onCutModified()));
     connect(m_player, SIGNAL(outChanged(int)), this, SLOT(onCutModified()));
     connect(m_player, SIGNAL(tabIndexChanged(int)), SLOT(onPlayerTabIndexChanged(int)));
+    connect(
+        static_cast<Mlt::VideoWidget *>(&MLT),
+        &Mlt::VideoWidget::playbackSpeedChanged,
+        this,
+        [this](double speed) { showStatusMessage(tr("Playback speed: %L1x").arg(speed), 3); },
+        Qt::QueuedConnection);
     connect(MLT.videoWidget(), SIGNAL(started()), SLOT(processMultipleFiles()));
     connect(MLT.videoWidget(), SIGNAL(started()), SLOT(processSingleFile()));
     connect(MLT.videoWidget(), SIGNAL(paused()), m_player, SLOT(showPaused()));
@@ -2754,6 +2769,7 @@ void MainWindow::readPlayerSettings()
     ui->actionRealtime->setChecked(Settings.playerRealtime());
     ui->actionProgressive->setChecked(Settings.playerProgressive());
     ui->actionScrubAudio->setChecked(Settings.playerScrubAudio());
+    ui->actionPitchCompensation->setChecked(Settings.playerPitchCompensation());
     if (ui->actionJack)
         ui->actionJack->setChecked(Settings.playerJACK());
 
@@ -5091,6 +5107,9 @@ void MainWindow::onExternalTriggered(QAction *action)
         return;
     }
     Settings.setPlayerExternal(action->data().toString());
+    const double position = isExternal && profile.isEmpty() && MLT.consumer()
+                                ? MLT.playbackPositionTime()
+                                : -1.0;
     MLT.stop();
     bool ok = false;
     int screen = action->data().toInt(&ok);
@@ -5109,7 +5128,7 @@ void MainWindow::onExternalTriggered(QAction *action)
         profile = "atsc_720p_50";
         Settings.setPlayerProfile(profile);
         setProfile(profile);
-        MLT.reload(xml);
+        MLT.reload(xml, position);
         foreach (QAction *a, m_profileGroup->actions()) {
             if (a->data() == profile) {
                 a->setChecked(true);
@@ -5279,11 +5298,14 @@ void MainWindow::onProfileTriggered(QAction *action)
         MLT.fixLengthProperties(*producer);
         // Save the XML to get correct in/out points before profile is changed.
         QString xml = MLT.XML(producer);
+        const double position = MLT.playbackPositionTime();
         setProfile(action->data().toString());
-        MLT.reload(xml);
+        MLT.reload(xml, position);
         m_undoStack->clear();
         setWindowModified(true);
         emit producerOpened(false);
+        if (position >= 0.0 && MLT.producer() && MLT.producer()->is_valid())
+            MLT.seek(qRound(position * MLT.profile().fps()));
     } else {
         Settings.setPlayerProfile(action->data().toString());
         setProfile(action->data().toString());
@@ -5310,6 +5332,7 @@ void MainWindow::on_actionAddCustomProfile_triggered()
         // Save the XML to get correct in/out points before profile is changed.
         xml = MLT.XML();
     }
+    const double position = !xml.isEmpty() ? MLT.playbackPositionTime() : -1.0;
     CustomProfileDialog dialog(this);
     dialog.setWindowModality(QmlApplication::dialogModality());
     if (dialog.exec() == QDialog::Accepted) {
@@ -5322,10 +5345,12 @@ void MainWindow::on_actionAddCustomProfile_triggered()
         // Use the new profile.
         emit profileChanged();
         if (!xml.isEmpty()) {
-            MLT.reload(xml);
+            MLT.reload(xml, position);
             m_undoStack->clear();
             setWindowModified(true);
             emit producerOpened(false);
+            if (position >= 0.0 && MLT.producer() && MLT.producer()->is_valid())
+                MLT.seek(qRound(position * MLT.profile().fps()));
         }
     }
 }

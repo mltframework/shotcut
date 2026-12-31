@@ -681,6 +681,7 @@ void Player::setupActions()
         action = new QAction(tr(preset.label), this);
         action->setDisabled(true);
         double speed = preset.speed;
+        action->setData(speed);
         connect(action, &QAction::triggered, this, [this, speed]() {
             if (m_isSeekable)
                 play(speed);
@@ -935,6 +936,13 @@ void Player::play(double speed)
 void Player::pause(int position)
 {
     emit paused(position);
+#ifdef CONSUMER_PLAYBACK_CONTROL
+    if (MLT.isPaused() && MLT.consumer() && MLT.consumer()->is_valid()
+        && MLT.consumer()->is_stopped()) {
+        MLT.consumer()->start();
+        MLT.refreshConsumer();
+    }
+#endif
     showPaused();
 }
 
@@ -1029,10 +1037,17 @@ void Player::onProducerOpened(bool play)
     Actions["playerSkipNextAction"]->setEnabled(m_isSeekable);
     Actions["playerRewindAction"]->setEnabled(m_isSeekable);
     Actions["playerFastForwardAction"]->setEnabled(m_isSeekable);
-    Actions["playerSlowerAction"]->setEnabled(m_isSeekable);
-    Actions["playerFasterAction"]->setEnabled(m_isSeekable);
-    for (QAction *action : m_speedActions)
-        action->setEnabled(m_isSeekable);
+#if !defined(CONSUMER_PLAYBACK_CONTROL) && LIBMLT_VERSION_INT < ((7 << 16) + (43 << 8))
+    const bool fractionalSpeedSupported = false;
+#else
+    const bool fractionalSpeedSupported = true;
+#endif
+    Actions["playerSlowerAction"]->setEnabled(m_isSeekable && fractionalSpeedSupported);
+    Actions["playerFasterAction"]->setEnabled(m_isSeekable && fractionalSpeedSupported);
+    for (QAction *action : m_speedActions) {
+        double speed = action->data().toDouble();
+        action->setEnabled(m_isSeekable && (fractionalSpeedSupported || speed == int(speed)));
+    }
 
     connectTransport(MLT.transportControl());
 
@@ -1043,7 +1058,11 @@ void Player::onProducerOpened(bool play)
                 pause();
             } else {
                 pause(0);
+#ifdef CONSUMER_PLAYBACK_CONTROL
+                MLT.seek(0);
+#else
                 MLT.producer()->seek(0);
+#endif
             }
         } else {
             // Closing the previous producer might call pause() milliseconds before
@@ -1070,7 +1089,7 @@ void Player::onDurationChanged()
     m_scrubber->setMarkers(QList<int>());
     m_durationLabel->setText(QString(MLT.producer()->get_length_time(Settings.timeFormat())));
     MLT.producer()->get_length_time(mlt_time_clock);
-    if (MLT.producer()->get_speed() == 0)
+    if (MLT.playbackSpeed() == 0)
         seek(m_position);
     else if (m_position >= m_duration)
         pause(m_duration - 1);
@@ -1102,8 +1121,12 @@ void Player::onFrameDisplayed(const SharedFrame &frame)
         }
     }
     if (loop) {
+#ifdef CONSUMER_PLAYBACK_CONTROL
+        MLT.consumer()->set("playback_seek_position", m_loopStart);
+#else
         MLT.producer()->seek(m_loopStart);
         MLT.consumer()->purge();
+#endif
     } else if (position >= m_duration - 1) {
         emit endOfStream();
     }
@@ -1151,14 +1174,19 @@ void Player::onOutChanged(int out)
 
 void Player::rewind(bool forceChangeDirection)
 {
-    if (m_isSeekable)
+    if (m_isSeekable) {
         emit rewound(forceChangeDirection);
+        if (MLT.isPaused())
+            showPaused();
+    }
 }
 
 void Player::fastForward(bool forceChangeDirection)
 {
     if (m_isSeekable) {
         emit fastForwarded(forceChangeDirection);
+        if (MLT.isPaused())
+            showPaused();
         m_playPosition = m_position;
     } else {
         play();
@@ -1169,7 +1197,7 @@ void Player::stepSpeed(int direction)
 {
     if (!m_isSeekable || !MLT.producer() || !MLT.producer()->is_valid())
         return;
-    const double current = MLT.producer()->get_speed();
+    const double current = MLT.playbackSpeed();
     const double eps = 1e-6;
     double step;
     if (direction > 0)
@@ -1225,7 +1253,11 @@ void Player::onTabBarClicked(int index)
         if (MLT.savedProducer() && MLT.savedProducer()->is_valid() && MLT.producer()
             && MLT.producer()->get_producer() != MLT.savedProducer()->get_producer()) {
             m_pauseAfterOpen = true;
+            const int position = MLT.savedProducerPosition();
             MAIN.open(new Mlt::Producer(MLT.savedProducer()));
+            if (position >= 0 && MLT.producer() && MLT.producer()->is_valid() && MLT.savedProducer()
+                && MLT.producer()->get_producer() == MLT.savedProducer()->get_producer())
+                MLT.seek(position);
         }
         break;
     case ProjectTabIndex:

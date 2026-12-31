@@ -150,7 +150,11 @@ void ImageProducerWidget::rename()
 
 void ImageProducerWidget::reopen(Mlt::Producer *p)
 {
+#ifdef CONSUMER_PLAYBACK_CONTROL
+    int position = MLT.playbackPosition();
+#else
     int position = m_producer->position();
+#endif
     if (position > p->get_out())
         position = p->get_out();
     p->set("in", m_producer->get_in());
