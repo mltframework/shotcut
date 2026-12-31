@@ -808,7 +808,7 @@ uint32_t GPMF_RawDataSize(GPMF_stream *ms)
 		uint32_t size = GPMF_DATA_PACKEDSIZE(ms->buffer[ms->pos + 1]);
 		if (GPMF_OK != IsValidSize(ms, size)) return 0;
 
-		return (size>>2); //return size in longs
+		return size; // return packed data size in bytes
 	}
 	return 0;
 }
@@ -1536,41 +1536,53 @@ GPMF_ERR GPMF_ScaledData(GPMF_stream *ms, void *buffer, uint32_t buffersize, uin
 
 		if (type == GPMF_TYPE_COMPRESSED)
 		{
+			if (ms->pos + 2 >= ms->buffer_size_longs)
+				return GPMF_ERROR_MEMORY;
+
 			uint32_t neededunc = GPMF_FormattedDataSize(ms);
 			uint32_t samples = GPMF_Repeat(ms);
 
+			sample_size = GPMF_SAMPLE_SIZE(ms->buffer[ms->pos + 2]);
 			remaining_sample_size = GPMF_DATA_PACKEDSIZE(ms->buffer[ms->pos + 2]);
 			total_sample_data_bytes = remaining_sample_size;
 
+			if (neededunc == 0 || sample_size == 0 || sample_offset > samples || read_samples > samples - sample_offset)
+				return GPMF_ERROR_MEMORY;
+
 			uncompressedSamples = (uint32_t *)malloc(neededunc + 12);
-			if (uncompressedSamples)
+			if (!uncompressedSamples)
+				return GPMF_ERROR_MEMORY;
+
+			ret = GPMF_FormattedData(ms, uncompressedSamples, neededunc, 0, samples);
+			if (ret != GPMF_OK)
+				goto cleanup;
+
+			elements = GPMF_ElementsInStruct(ms);
+			type = GPMF_Type(ms);
+			complextype[0] = (char)type;
+			inputtypesize = GPMF_SizeofType((GPMF_SampleType)type);
+			if (inputtypesize == 0)
 			{
-				if (GPMF_OK == GPMF_FormattedData(ms, uncompressedSamples, neededunc, 0, samples))
-				{
-					read_samples = samples;
-					elements = GPMF_ElementsInStruct(ms);
-					type = GPMF_Type(ms);
-					complextype[0] = (char)type;
-					inputtypesize = GPMF_SizeofType((GPMF_SampleType)type);
-					if (inputtypesize == 0)
-					{
-						ret = GPMF_ERROR_MEMORY;
-						goto cleanup;
-					}
-					inputtypeelements = 1;
-					noswap = 1; // data is formatted to LittleEndian
+				ret = GPMF_ERROR_MEMORY;
+				goto cleanup;
+			}
+			inputtypeelements = 1;
+			noswap = 1; // data is formatted to LittleEndian
 
-					data = (uint8_t *)uncompressedSamples;
+			data = (uint8_t *)uncompressedSamples;
 
-					remaining_sample_size -= sample_offset * sample_size; // skip samples
-					data += sample_offset * sample_size;
+			if ((uint64_t)sample_offset * (uint64_t)sample_size > remaining_sample_size)
+			{
+				ret = GPMF_ERROR_MEMORY;
+				goto cleanup;
+			}
+			remaining_sample_size -= sample_offset * sample_size; // skip samples
+			data += sample_offset * sample_size;
 
-					if (remaining_sample_size < sample_size * read_samples)
-					{
-						ret = GPMF_ERROR_MEMORY;
-						goto cleanup;
-					}
-				}
+			if ((uint64_t)sample_size * (uint64_t)read_samples > remaining_sample_size)
+			{
+				ret = GPMF_ERROR_MEMORY;
+				goto cleanup;
 			}
 		}
 		else if (type == GPMF_TYPE_COMPLEX)

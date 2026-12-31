@@ -267,6 +267,78 @@ private slots:
         QCOMPARE(dstSize, 4u);
         QCOMPARE(QByteArray(dst, static_cast<int>(dstSize)), QByteArray("fffs"));
     }
+
+    void complexTypeByteSizeAndCompressedScaledData()
+    {
+        // 1. Complex TYPE="ssss": GPMF_RawDataSize must return bytes (4), not longs (1),
+        // so GPMF_ElementsInStruct reports 4 and GPMF_ScaledData decodes all 4 components.
+        {
+            QByteArray sampleBytes;
+            appendBE16(sampleBytes, 100);
+            appendBE16(sampleBytes, -200);
+            appendBE16(sampleBytes, 300);
+            appendBE16(sampleBytes, -400);
+            QByteArray body = makeGpmfKlv("TYPE", 'c', 4, 1, QByteArray("ssss", 4))
+                              + makeGpmfKlv("CORI", '?', 8, 1, sampleBytes);
+            QByteArray payload = makeStream(body);
+            GPMF_stream stream = {};
+            QCOMPARE(GPMF_Init(&stream,
+                               reinterpret_cast<uint32_t *>(payload.data()),
+                               static_cast<uint32_t>(payload.size())),
+                     GPMF_OK);
+            QCOMPARE(GPMF_FindNext(&stream, STR2FOURCC("CORI"), GPMF_RECURSE_LEVELS), GPMF_OK);
+            QCOMPARE(GPMF_ElementsInStruct(&stream), 4u);
+            double out[4] = {};
+            QCOMPARE(GPMF_ScaledData(&stream, out, sizeof(out), 0, 1, GPMF_TYPE_DOUBLE), GPMF_OK);
+            QCOMPARE(out[0], 100.0);
+            QCOMPARE(out[1], -200.0);
+            QCOMPARE(out[2], 300.0);
+            QCOMPARE(out[3], -400.0);
+            GPMF_Free(&stream);
+        }
+
+        // 2. Compressed CORI with outer size (30 bytes) > uncompressed sample_size (8 bytes, 2 samples):
+        // GPMF_ScaledData must update sample_size from the uncompressed descriptor.
+        {
+            QByteArray compData;
+            compData.append('s');
+            compData.append(static_cast<char>(8));
+            appendBE16(compData,
+                       2); // uncompressed: 2 samples x 8 bytes = 16 bytes (4 int16 channels)
+            // First sample: (10, 20, 30, 40)
+            appendBE16(compData, 10);
+            appendBE16(compData, 20);
+            appendBE16(compData, 30);
+            appendBE16(compData, 40);
+            // For each of the 4 channels: quant=1 (2 bytes) + END codeword 0xE3C5 (2 bytes).
+            // Append one extra 16-bit word at the end for the final channel's nextWord lookahead.
+            for (int ch = 0; ch < 4; ++ch) {
+                appendBE16(compData, 1);                             // quant
+                appendBE16(compData, static_cast<int16_t>(0xE3C5u)); // END codeword
+            }
+            appendBE16(compData, 0); // trailing lookahead word
+            QByteArray body
+                = makeGpmfKlv("CORI", '#', static_cast<uint8_t>(compData.size()), 1, compData);
+            QByteArray payload = makeStream(body);
+            GPMF_stream stream = {};
+            QCOMPARE(GPMF_Init(&stream,
+                               reinterpret_cast<uint32_t *>(payload.data()),
+                               static_cast<uint32_t>(payload.size())),
+                     GPMF_OK);
+            QCOMPARE(GPMF_FindNext(&stream, STR2FOURCC("CORI"), GPMF_RECURSE_LEVELS), GPMF_OK);
+            double out[8] = {};
+            QCOMPARE(GPMF_ScaledData(&stream, out, sizeof(out), 0, 2, GPMF_TYPE_DOUBLE), GPMF_OK);
+            QCOMPARE(out[0], 10.0);
+            QCOMPARE(out[1], 20.0);
+            QCOMPARE(out[2], 30.0);
+            QCOMPARE(out[3], 40.0);
+            QCOMPARE(out[4], 10.0);
+            QCOMPARE(out[5], 20.0);
+            QCOMPARE(out[6], 30.0);
+            QCOMPARE(out[7], 40.0);
+            GPMF_Free(&stream);
+        }
+    }
 };
 
 QTEST_APPLESS_MAIN(TestGpmfParser)
