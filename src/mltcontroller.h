@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2011-2026 Meltytech, LLC
+ * Copyright (c) 2011-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -149,8 +149,14 @@ public:
     static void adjustFilters(Mlt::Producer &producer, int startIndex = 0);
     static void adjustFilter(
         Mlt::Filter *filter, int in, int out, int inDelta, int outDelta, int keyframeDelta);
-    static void adjustClipFilters(
-        Mlt::Producer &producer, int in, int out, int inDelta, int outDelta, int keyframeDelta);
+    // Set trackUndo when nothing else restores the filters on undo.
+    static void adjustClipFilters(Mlt::Producer &producer,
+                                  int in,
+                                  int out,
+                                  int inDelta,
+                                  int outDelta,
+                                  int keyframeDelta,
+                                  bool trackUndo = false);
     bool hasFiltersOnClipboard() const
     {
         return m_filtersClipboard->is_valid() && m_filtersClipboard->filter_count() > 0;

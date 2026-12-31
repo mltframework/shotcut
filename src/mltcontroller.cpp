@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2011-2026 Meltytech, LLC
+ * Copyright (c) 2011-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -1020,7 +1020,13 @@ void Controller::setIn(int in)
         if (!delta) {
             return;
         }
-        adjustClipFilters(*m_producer, m_producer->get_in(), m_producer->get_out(), delta, 0, delta);
+        adjustClipFilters(*m_producer,
+                          m_producer->get_in(),
+                          m_producer->get_out(),
+                          delta,
+                          0,
+                          delta,
+                          true);
         m_producer->set("in", in);
         Controller::refreshConsumer();
     }
@@ -1033,7 +1039,13 @@ void Controller::setOut(int out)
         if (!delta) {
             return;
         }
-        adjustClipFilters(*m_producer, m_producer->get_in(), m_producer->get_out(), 0, -delta, 0);
+        adjustClipFilters(*m_producer,
+                          m_producer->get_in(),
+                          m_producer->get_out(),
+                          0,
+                          -delta,
+                          0,
+                          true);
         m_producer->set("out", out);
         Controller::refreshConsumer();
     }
@@ -1751,9 +1763,21 @@ void Controller::adjustFilter(
     }
 }
 
-void Controller::adjustClipFilters(
-    Mlt::Producer &producer, int in, int out, int inDelta, int outDelta, int keyframeDelta)
+void Controller::adjustClipFilters(Mlt::Producer &producer,
+                                   int in,
+                                   int out,
+                                   int inDelta,
+                                   int outDelta,
+                                   int keyframeDelta,
+                                   bool trackUndo)
 {
+    // Otherwise, the filter panel pushes its own undo command for the changed filter. That must not
+    // happen while the undo stack is running a command.
+    QmlFilter *currentFilter = MAIN.filterController()->currentFilter();
+    const bool pauseTracking = !trackUndo && currentFilter && currentFilter->isUndoTracking();
+    if (pauseTracking)
+        currentFilter->stopUndoTracking();
+
     for (int j = 0; j < producer.filter_count(); j++) {
         QScopedPointer<Mlt::Filter> filter(producer.filter(j));
         adjustFilter(filter.data(), in, out, inDelta, outDelta, keyframeDelta);
@@ -1781,6 +1805,9 @@ void Controller::adjustClipFilters(
             }
         }
     }
+
+    if (pauseTracking)
+        currentFilter->startUndoTracking();
 }
 
 void Controller::setSavedProducer(Mlt::Producer *producer)
