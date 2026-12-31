@@ -225,7 +225,7 @@ bool MetadataModel::filterAcceptsRow(int sourceRow, const QModelIndex &sourcePar
                 return false;
             break;
         case VideoFilter:
-            if (meta->isAudio() || meta->needsGPU() || meta->type() == QmlMetadata::Link
+            if (meta->isAudio() || meta->type() == QmlMetadata::Link
                 || meta->type() == QmlMetadata::FilterSet)
                 return false;
             break;
