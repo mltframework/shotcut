@@ -1497,14 +1497,14 @@ GPMF_ERR GPMF_ScaledData(GPMF_stream *ms, void *buffer, uint32_t buffersize, uin
 		uint32_t inputtypeelements = 0;
 
 		uint8_t scal_type = 0;
-		uint8_t scal_count = 0;
+		uint32_t scal_count = 0;
 		uint32_t scal_typesize = 0;
 		uint32_t *scal_data = NULL;
 		uint32_t scal_buffer[64];
 		uint32_t scal_buffersize = sizeof(scal_buffer);
 
 		uint8_t mtrx_type = 0;
-		uint8_t mtrx_count = 0;
+		uint32_t mtrx_count = 0;
 		uint32_t mtrx_typesize = 0;
 		uint32_t mtrx_sample_size = 0;
 		uint32_t *mtrx_data = NULL;
@@ -1654,13 +1654,10 @@ GPMF_ERR GPMF_ScaledData(GPMF_stream *ms, void *buffer, uint32_t buffersize, uin
 					scal_count = GPMF_SAMPLES(fs.buffer[fs.pos + 1]);
 					scal_typesize = GPMF_SizeofType((GPMF_SampleType)scal_type);
 
-					if (scal_count > 1)
+					if (scal_count == 0 || (scal_count > 1 && scal_count != elements))
 					{
-						if (scal_count != elements)
-						{
-							ret = GPMF_ERROR_SCALE_COUNT;
-							goto cleanup;
-						}
+						ret = GPMF_ERROR_SCALE_COUNT;
+						goto cleanup;
 					}
 
 					if ((uint64_t)scal_count * (uint64_t)scal_typesize > scal_buffersize)
@@ -1997,6 +1994,7 @@ GPMF_ERR GPMF_Decompress(GPMF_stream *ms, uint32_t *localbuf, uint32_t localbuf_
 		int8_t *buf_s8 = (int8_t *)localbuf;
 		int32_t last;
 		uint32_t pos, end = 0;
+		uint32_t max_samples = uncompressed_size / (channels * sizeoftype);
 
 		if (sample_size > payload_bytes || sample_size > localbuf_size)
 			return GPMF_ERROR_MEMORY;
@@ -2041,11 +2039,13 @@ GPMF_ERR GPMF_Decompress(GPMF_stream *ms, uint32_t *localbuf, uint32_t localbuf_
 					{
 						int usedbits = cb[currWord].bits_used;
 						uint32_t zeros = cb[currWord].offset;
+						uint32_t stored = (uint32_t)cb[currWord].bytes_stored;
 						int delta = (int)cb[currWord].value * quant;
 
 						last += delta * cb[currWord].bytes_stored;
 
-						if (channels * (pos + zeros) * sizeoftype > localbuf_size) 
+						if ((uint64_t)pos + (uint64_t)zeros + (uint64_t)stored > (uint64_t)max_samples
+							|| ((uint64_t)pos + (uint64_t)zeros + (uint64_t)stored) * (uint64_t)channels * (uint64_t)sizeoftype > (uint64_t)localbuf_size)
 							return GPMF_ERROR_MEMORY;
 
 						switch ((int)sizeoftype * signed_type)
@@ -2053,23 +2053,23 @@ GPMF_ERR GPMF_Decompress(GPMF_stream *ms, uint32_t *localbuf, uint32_t localbuf_
 						default:
 						case -2:
 							while (zeros) { buf_s16[channels*pos++ + chn] = (int16_t) BYTESWAP16(last); zeros--; }
-							buf_s16[channels*pos + chn] = (int16_t) BYTESWAP16(last);
+							if (stored) buf_s16[channels*pos + chn] = (int16_t) BYTESWAP16(last);
 							break;
 						case -1:
 							while (zeros) { buf_s8[channels*pos++ + chn] = (int8_t)last; zeros--; }
-							buf_s8[channels*pos + chn] = (int8_t)last;
+							if (stored) buf_s8[channels*pos + chn] = (int8_t)last;
 							break;
 						case 1:
 							while (zeros) { buf_u8[channels*pos++ + chn] = (uint8_t)last; zeros--; }
-							buf_u8[channels*pos + chn] = (uint8_t)last;
+							if (stored) buf_u8[channels*pos + chn] = (uint8_t)last;
 							break;
 						case 2:
 							while (zeros) { buf_u16[channels*pos++ + chn] = BYTESWAP16(last); zeros--; }
-							buf_u16[channels*pos + chn] = BYTESWAP16(last);
+							if (stored) buf_u16[channels*pos + chn] = BYTESWAP16(last);
 							break;
 						}
 										
-						pos += (uint32_t) cb[currWord].bytes_stored;
+						pos += stored;
 						currWord <<= usedbits;
 						currBits -= usedbits;
 					}
@@ -2077,9 +2077,11 @@ GPMF_ERR GPMF_Decompress(GPMF_stream *ms, uint32_t *localbuf, uint32_t localbuf_
 
 				case 1: //channel END code detected, store the remaining zero deltas
 					{
-						int zeros = (int)(uncompressed_size/(channels*sizeoftype) - pos);
+						if (pos > max_samples)
+							return GPMF_ERROR_MEMORY;
+						uint32_t zeros = max_samples - pos;
 
-						if (channels * (pos + zeros) * sizeoftype > localbuf_size)
+						if ((uint64_t)max_samples * (uint64_t)channels * (uint64_t)sizeoftype > (uint64_t)localbuf_size)
 							return GPMF_ERROR_MEMORY;
 
 						switch ((int)sizeoftype*signed_type)
@@ -2127,7 +2129,8 @@ GPMF_ERR GPMF_Decompress(GPMF_stream *ms, uint32_t *localbuf, uint32_t localbuf_
 							}
 						}
 
-						if((channels * pos * sizeoftype) >= localbuf_size)
+						if (pos >= max_samples
+							|| ((uint64_t)pos + 1) * (uint64_t)channels * (uint64_t)sizeoftype > (uint64_t)localbuf_size)
 							return GPMF_ERROR_MEMORY;
 						
 						switch ((int)sizeoftype*signed_type)

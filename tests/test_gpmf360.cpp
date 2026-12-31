@@ -923,6 +923,30 @@ private slots:
             QCOMPARE(GPMF_Decompress(&stream, outBuf, sizeof(outBuf)), GPMF_ERROR_MEMORY);
             GPMF_Free(&stream);
         }
+
+        // 5. 256-float SCAL record must not narrow to uint8_t(0) and bypass count/buffer checks.
+        {
+            QByteArray scalBytes(256 * 4, '\0');
+            QByteArray dataBytes(4 * 2, '\0');
+            QByteArray body = makeGpmfKlv("SCAL", 'f', 4, 256, scalBytes)
+                              + makeGpmfKlv("CORI", 's', 8, 1, dataBytes);
+            QByteArray payload = makeStream(body);
+            GPMF_stream stream = {};
+            QCOMPARE(GPMF_Init(&stream,
+                               reinterpret_cast<uint32_t *>(payload.data()),
+                               static_cast<uint32_t>(payload.size())),
+                     GPMF_OK);
+            QCOMPARE(GPMF_FindNext(&stream, STR2FOURCC("CORI"), GPMF_RECURSE_LEVELS), GPMF_OK);
+            QVector<double> out(4, 0.0);
+            QCOMPARE(GPMF_ScaledData(&stream,
+                                     out.data(),
+                                     static_cast<uint32_t>(out.size() * sizeof(double)),
+                                     0,
+                                     1,
+                                     GPMF_TYPE_DOUBLE),
+                     GPMF_ERROR_SCALE_COUNT);
+            GPMF_Free(&stream);
+        }
     }
 
     void realSampleFileIfConfigured()

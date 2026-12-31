@@ -36,9 +36,19 @@ HtmlGenerator::HtmlGenerator(QObject *parent)
     connect(m_webSocket, &QWebSocket::connected, this, &HtmlGenerator::onWebSocketConnected);
     connect(m_webSocket, &QWebSocket::textMessageReceived, this, &HtmlGenerator::onMessageReceived);
     connect(m_webSocket, &QWebSocket::disconnected, this, &HtmlGenerator::onWebSocketDisconnected);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
     connect(m_webSocket, &QWebSocket::errorOccurred, this, [this](QAbstractSocket::SocketError) {
         fail(QStringLiteral("Chrome DevTools WebSocket error: %1").arg(m_webSocket->errorString()));
     });
+#else
+    connect(m_webSocket,
+            QOverload<QAbstractSocket::SocketError>::of(&QWebSocket::error),
+            this,
+            [this](QAbstractSocket::SocketError) {
+                fail(QStringLiteral("Chrome DevTools WebSocket error: %1")
+                         .arg(m_webSocket->errorString()));
+            });
+#endif
 }
 
 HtmlGenerator::~HtmlGenerator()
