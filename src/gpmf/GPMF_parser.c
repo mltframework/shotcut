@@ -1187,8 +1187,11 @@ static GPMF_ERR advance_sample_window(uint8_t **data,
 
 GPMF_ERR GPMF_FormattedData(GPMF_stream *ms, void *buffer, uint32_t buffersize, uint32_t sample_offset, uint32_t read_samples)
 {
-	if (ms && buffer)
+	if (ms && ms->buffer && buffer)
 	{
+		if (ms->buffer_size_longs < 3 || ms->pos > ms->buffer_size_longs - 3)
+			return GPMF_ERROR_MEMORY;
+
 		uint8_t *data = (uint8_t *)&ms->buffer[ms->pos + 2];
 		uint8_t *output = (uint8_t *)buffer;
 		uint32_t sample_size = GPMF_SAMPLE_SIZE(ms->buffer[ms->pos + 1]);
@@ -1202,7 +1205,8 @@ GPMF_ERR GPMF_FormattedData(GPMF_stream *ms, void *buffer, uint32_t buffersize, 
 		if (type == GPMF_TYPE_NEST)
 			return GPMF_ERROR_BAD_STRUCTURE;
 		
-		if (GPMF_OK != IsValidSize(ms, remaining_sample_size))
+		if (GPMF_OK != IsValidSize(ms, remaining_sample_size)
+			|| (size_t)remaining_sample_size > (size_t)(ms->buffer_size_longs - ms->pos - 2) * 4)
 			return GPMF_ERROR_BAD_STRUCTURE;
 
 		if (type == GPMF_TYPE_COMPRESSED)
@@ -1503,8 +1507,11 @@ GPMF_ERR GPMF_FormattedData(GPMF_stream *ms, void *buffer, uint32_t buffersize, 
 
 GPMF_ERR GPMF_ScaledData(GPMF_stream *ms, void *buffer, uint32_t buffersize, uint32_t sample_offset, uint32_t read_samples, GPMF_SampleType outputType)
 {
-	if (ms && buffer)
+	if (ms && ms->buffer && buffer)
 	{
+		if (ms->buffer_size_longs < 3 || ms->pos > ms->buffer_size_longs - 3)
+			return GPMF_ERROR_MEMORY;
+
 		GPMF_ERR ret = GPMF_OK;
 		uint8_t *data = (uint8_t *)&ms->buffer[ms->pos + 2];
 		uint8_t *output = (uint8_t *)buffer;
@@ -1513,6 +1520,9 @@ GPMF_ERR GPMF_ScaledData(GPMF_stream *ms, void *buffer, uint32_t buffersize, uin
 		uint32_t remaining_sample_size = GPMF_DATA_PACKEDSIZE(ms->buffer[ms->pos + 1]);
 		uint32_t total_sample_data_bytes = remaining_sample_size;
 		GPMF_SampleType type = (GPMF_SampleType)GPMF_SAMPLE_TYPE(ms->buffer[ms->pos + 1]);
+		if (GPMF_OK != IsValidSize(ms, remaining_sample_size)
+			|| (size_t)remaining_sample_size > (size_t)(ms->buffer_size_longs - ms->pos - 2) * 4)
+			return GPMF_ERROR_BAD_STRUCTURE;
 		char complextype[64] = "L";
 		uint32_t inputtypesize = 0;
 		uint32_t inputtypeelements = 0;

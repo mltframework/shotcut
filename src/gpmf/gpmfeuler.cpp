@@ -624,8 +624,12 @@ Result computeFromFile(const QString &filePath, State state, const std::atomic<b
             res.error = QStringLiteral("Canceled.");
             return res;
         }
-        if (!reader.readPayload(p, payload) || payload.isEmpty())
-            continue;
+        if (!reader.readPayload(p, payload) || payload.isEmpty()) {
+            res.error = QStringLiteral("Failed to read GPMF payload %1 of %2.")
+                            .arg(p + 1)
+                            .arg(payloadCount);
+            return res;
+        }
         while (payload.size() % 4 != 0)
             payload.append('\0');
 
@@ -634,7 +638,9 @@ Result computeFromFile(const QString &filePath, State state, const std::atomic<b
                       reinterpret_cast<uint32_t *>(payload.data()),
                       static_cast<uint32_t>(payload.size()))
             != GPMF_OK) {
-            continue;
+            res.error
+                = QStringLiteral("Invalid GPMF payload %1 of %2.").arg(p + 1).arg(payloadCount);
+            return res;
         }
 
         while (GPMF_FindNext(&ms,

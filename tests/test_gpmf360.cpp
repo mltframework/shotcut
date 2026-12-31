@@ -549,6 +549,19 @@ private slots:
         const auto res = GpmfEuler::computeFromFile(mp4Path, GpmfEuler::State::AllOn);
         QVERIFY2(res.ok, qPrintable(res.error));
         QCOMPARE(res.euler.size(), 6);
+
+        // Corrupt the middle payload (invalid GPMF header) and verify extraction aborts rather
+        // than skipping it and shifting subsequent timestamps onto earlier frames.
+        QByteArray badBytes = ftyp + mdat + moov;
+        const int p1Offset = static_cast<int>(chunk0Off) + p0.size();
+        badBytes.replace(p1Offset, p1.size(), QByteArray(p1.size(), '\xFF'));
+        const QString badPath = dir.filePath(QStringLiteral("corrupt_payload.360"));
+        QFile bf(badPath);
+        QVERIFY(bf.open(QIODevice::WriteOnly));
+        bf.write(badBytes);
+        bf.close();
+        const auto badRes = GpmfEuler::computeFromFile(badPath, GpmfEuler::State::AllOn);
+        QVERIFY(!badRes.ok);
     }
 
     void timewarpRateShortStringsAndEdgeCases()

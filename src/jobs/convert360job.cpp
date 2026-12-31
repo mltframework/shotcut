@@ -28,6 +28,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QMetaObject>
+#include <QSignalBlocker>
 #include <QTemporaryFile>
 #include <QThread>
 #include <QTimer>
@@ -103,6 +104,13 @@ Convert360Job::Convert360Job(const QString &finalOutputFile,
 Convert360Job::~Convert360Job()
 {
     m_cancelFlag->store(true);
+    QSignalBlocker signalBlocker(this);
+    if (state() != QProcess::NotRunning) {
+        if (paused())
+            resume();
+        kill();
+        waitForFinished(3000);
+    }
     reapWorkerThread();
     cleanupTempFiles();
 }

@@ -412,6 +412,9 @@ private slots:
         trunc.buffer_size_longs = 2;
         trunc.pos = 0;
         QCOMPARE(GPMF_DecompressedSize(&trunc, &needed), GPMF_ERROR_MEMORY);
+        QCOMPARE(GPMF_FormattedData(&trunc, smallBuf, sizeof(smallBuf), 0, 1), GPMF_ERROR_MEMORY);
+        QCOMPARE(GPMF_ScaledData(&trunc, smallBuf, sizeof(smallBuf), 0, 1, GPMF_TYPE_DOUBLE),
+                 GPMF_ERROR_MEMORY);
 
         GPMF_Free(&stream);
     }
