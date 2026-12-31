@@ -385,6 +385,67 @@ private slots:
 
         GPMF_Free(&stream);
     }
+
+    void iterativeUnknownSkipAndNonIntegralSampleWidths()
+    {
+        // 1. Many unknown-type records in tolerant mode must skip iteratively without stack overflow.
+        {
+            const QByteArray unk = makeGpmfKlv("UNKN", 'z', 4, 1, QByteArray(4, '\0'));
+            QByteArray body;
+            body.reserve(unk.size() * 4000 + 32);
+            for (int i = 0; i < 4000; ++i)
+                body.append(unk);
+            body.append(makeGpmfKlv("CORI", 's', 8, 1, QByteArray(8, '\0')));
+            QByteArray payload = makeStream(body);
+
+            GPMF_stream stream = {};
+            QCOMPARE(GPMF_Init(&stream,
+                               reinterpret_cast<uint32_t *>(payload.data()),
+                               static_cast<uint32_t>(payload.size())),
+                     GPMF_OK);
+            QCOMPARE(GPMF_FindNext(&stream,
+                                   STR2FOURCC("CORI"),
+                                   static_cast<GPMF_LEVELS>(GPMF_RECURSE_LEVELS | GPMF_TOLERANT)),
+                     GPMF_OK);
+            GPMF_Free(&stream);
+        }
+
+        // 2. Float SCAL with structSize=1, repeat=4 (non-multiple of 4) must be rejected.
+        {
+            QByteArray body = makeGpmfKlv("SCAL", 'f', 1, 4, QByteArray(4, '\0'))
+                              + makeGpmfKlv("CORI", 's', 8, 1, QByteArray(8, '\0'));
+            QByteArray payload = makeStream(body);
+            GPMF_stream stream = {};
+            QCOMPARE(GPMF_Init(&stream,
+                               reinterpret_cast<uint32_t *>(payload.data()),
+                               static_cast<uint32_t>(payload.size())),
+                     GPMF_OK);
+            QCOMPARE(GPMF_FindNext(&stream, STR2FOURCC("CORI"), GPMF_RECURSE_LEVELS), GPMF_OK);
+            double out[4] = {};
+            QCOMPARE(GPMF_ScaledData(&stream, out, sizeof(out), 0, 1, GPMF_TYPE_DOUBLE),
+                     GPMF_ERROR_BAD_STRUCTURE);
+            GPMF_Free(&stream);
+        }
+
+        // 3. Int16 CORI with structSize=9 (non-multiple of 2) must be rejected in both
+        // GPMF_FormattedData and GPMF_ScaledData.
+        {
+            QByteArray body = makeGpmfKlv("CORI", 's', 9, 2, QByteArray(18, '\0'));
+            QByteArray payload = makeStream(body);
+            GPMF_stream stream = {};
+            QCOMPARE(GPMF_Init(&stream,
+                               reinterpret_cast<uint32_t *>(payload.data()),
+                               static_cast<uint32_t>(payload.size())),
+                     GPMF_OK);
+            QCOMPARE(GPMF_FindNext(&stream, STR2FOURCC("CORI"), GPMF_RECURSE_LEVELS), GPMF_OK);
+            uint8_t raw[32] = {};
+            QCOMPARE(GPMF_FormattedData(&stream, raw, sizeof(raw), 0, 2), GPMF_ERROR_BAD_STRUCTURE);
+            double out[8] = {};
+            QCOMPARE(GPMF_ScaledData(&stream, out, sizeof(out), 0, 2, GPMF_TYPE_DOUBLE),
+                     GPMF_ERROR_BAD_STRUCTURE);
+            GPMF_Free(&stream);
+        }
+    }
 };
 
 QTEST_APPLESS_MAIN(TestGpmfParser)

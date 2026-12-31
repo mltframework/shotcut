@@ -269,7 +269,7 @@ GPMF_ERR GPMF_CopyState(GPMF_stream *msrc, GPMF_stream *mdst)
 
 GPMF_ERR GPMF_Next(GPMF_stream *ms, GPMF_LEVELS recurse)
 {
-	if (ms)
+	while (ms)
 	{
 		if (ms->pos+1 < ms->buffer_size_longs)
 		{
@@ -383,7 +383,7 @@ GPMF_ERR GPMF_Next(GPMF_stream *ms, GPMF_LEVELS recurse)
 					if (type != GPMF_TYPE_NEST && type != GPMF_TYPE_COMPLEX && type != GPMF_TYPE_COMPRESSED && GPMF_SizeofType((GPMF_SampleType)type) == 0)
 					{
 						if (recurse & GPMF_TOLERANT)
-							return GPMF_Next(ms, recurse);
+							continue;
 						else
 							return GPMF_ERROR_UNKNOWN_TYPE;
 					}
@@ -1256,8 +1256,8 @@ GPMF_ERR GPMF_FormattedData(GPMF_stream *ms, void *buffer, uint32_t buffersize, 
 			if (type == GPMF_TYPE_FOURCC)
 				typesize = 1; // Do not ByteSWAP
 
-			if (typesize == 0)
-				return GPMF_ERROR_MEMORY;
+			if (typesize == 0 || sample_size == 0 || (sample_size % typesize) != 0)
+				return GPMF_ERROR_BAD_STRUCTURE;
 
 			elements = sample_size / typesize;
 		}
@@ -1623,8 +1623,8 @@ GPMF_ERR GPMF_ScaledData(GPMF_stream *ms, void *buffer, uint32_t buffersize, uin
 
 			complextype[0] = type;
 			inputtypesize = GPMF_SizeofType((GPMF_SampleType)type);
-			if (inputtypesize == 0)
-				return GPMF_ERROR_MEMORY;
+			if (inputtypesize == 0 || sample_size == 0 || (sample_size % inputtypesize) != 0)
+				return GPMF_ERROR_BAD_STRUCTURE;
 			inputtypeelements = 1;
 			elements = sample_size / inputtypesize;
 		}
