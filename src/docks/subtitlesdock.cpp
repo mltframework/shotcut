@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024-2026 Meltytech, LLC
+ * Copyright (c) 2024-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -571,8 +571,8 @@ void SubtitlesDock::addSubtitleTrack()
             return;
         }
         m_model->addTrack(track);
+        m_trackCombo->setCurrentIndex(newIndex);
     }
-    m_trackCombo->setCurrentIndex(newIndex);
 }
 
 void SubtitlesDock::removeSubtitleTrack()
