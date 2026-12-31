@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024 Meltytech, LLC
+ * Copyright (c) 2024-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -145,9 +145,14 @@ static bool writeToSrtStream(std::ostream &stream, const Subtitles::SubtitleVect
         while (!item.text.empty() && (item.text.back() == '\n' || item.text.back() == '\r')) {
             item.text.pop_back();
         }
-        stream << item.text;
-        if (!item.text.empty()) {
-            stream << "\n";
+        std::istringstream lines(item.text);
+        std::string line;
+        while (std::getline(lines, line)) {
+            // An empty line ends the cue, so write a space to keep the rest of the text.
+            if (line.empty() || line == "\r") {
+                line = " ";
+            }
+            stream << line << "\n";
         }
         stream << "\n";
         i++;
