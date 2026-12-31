@@ -564,53 +564,124 @@ private slots:
         const auto badRes = GpmfEuler::computeFromFile(badPath, GpmfEuler::State::AllOn);
         QVERIFY(!badRes.ok);
 
+        auto writeMetaMp4 = [&](const QString &name,
+                                const QByteArray &mdatBody,
+                                const QByteArray &stszBox,
+                                const QByteArray &stscBox,
+                                const QByteArray &stcoBox) {
+            const QByteArray trakMetaX
+                = makeBox("trak",
+                          makeBox("mdia",
+                                  makeBox("hdlr", hdlrMeta)
+                                      + makeBox("minf",
+                                                makeBox("stbl",
+                                                        makeBox("stsd", stsdMeta) + stszBox
+                                                            + stscBox + stcoBox))));
+            const QString outPath = dir.filePath(name);
+            QFile f(outPath);
+            if (!f.open(QIODevice::WriteOnly))
+                return QString();
+            f.write(ftyp + makeBox("mdat", mdatBody) + makeBox("moov", trakVideo + trakMetaX));
+            f.close();
+            return outPath;
+        };
+        const uint32_t singleMdatOff = static_cast<uint32_t>(ftyp.size()) + 8;
+
         // Corrupt SCAL on a single CORI record (1-sample CORI drop would otherwise be tolerated by
         // the <= 2 sample-count allowance) and verify GPMF_ScaledData failure aborts extraction.
         {
             QByteArray badScalData;
             appendBE16(badScalData, 32767);
             appendBE16(badScalData, 32767);
-            // 2 SCAL entries for a 4-element CORI -> GPMF_ERROR_SCALE_COUNT
             const QByteArray badScalKlv = makeGpmfKlv("SCAL", 's', 2, 2, badScalData);
             const QByteArray pBadScal = buildPayload(1, 0, badScalKlv);
 
-            const QByteArray mdat2 = makeBox("mdat", p0 + pBadScal);
-            const uint32_t off2 = static_cast<uint32_t>(ftyp.size()) + 8;
-            QByteArray stsz2;
+            QByteArray stsz2, stsc2, stco2;
             appendBE32(stsz2, 0);
             appendBE32(stsz2, 0);
             appendBE32(stsz2, 2);
             appendBE32(stsz2, static_cast<uint32_t>(p0.size()));
             appendBE32(stsz2, static_cast<uint32_t>(pBadScal.size()));
-            QByteArray stsc2;
             appendBE32(stsc2, 0);
             appendBE32(stsc2, 1);
             appendBE32(stsc2, 1);
             appendBE32(stsc2, 2);
             appendBE32(stsc2, 1);
-            QByteArray stco2;
             appendBE32(stco2, 0);
             appendBE32(stco2, 1);
-            appendBE32(stco2, off2);
-            const QByteArray trakMeta2
-                = makeBox("trak",
-                          makeBox("mdia",
-                                  makeBox("hdlr", hdlrMeta)
-                                      + makeBox("minf",
-                                                makeBox("stbl",
-                                                        makeBox("stsd", stsdMeta)
-                                                            + makeBox("stsz", stsz2)
-                                                            + makeBox("stsc", stsc2)
-                                                            + makeBox("stco", stco2)))));
-            const QString badScalPath = dir.filePath(QStringLiteral("bad_scal.360"));
-            QFile sf(badScalPath);
-            QVERIFY(sf.open(QIODevice::WriteOnly));
-            sf.write(ftyp + mdat2 + makeBox("moov", trakVideo + trakMeta2));
-            sf.close();
+            appendBE32(stco2, singleMdatOff);
+            const QString badScalPath = writeMetaMp4(QStringLiteral("bad_scal.360"),
+                                                     p0 + pBadScal,
+                                                     makeBox("stsz", stsz2),
+                                                     makeBox("stsc", stsc2),
+                                                     makeBox("stco", stco2));
+            QVERIFY(!badScalPath.isEmpty());
             const auto badScalRes = GpmfEuler::computeFromFile(badScalPath, GpmfEuler::State::AllOn);
             QVERIFY(!badScalRes.ok);
             QVERIFY2(badScalRes.error.contains(QStringLiteral("Failed to decode GPMF telemetry")),
                      qPrintable(badScalRes.error));
+        }
+
+        // Out-of-bounds sample, uniform-stsz sample count exceeding file size, and truncated stsc
+        // must all fail open() with "invalid sample layout" rather than returning partial lists.
+        {
+            QByteArray stszOob, stsc2, stco1;
+            appendBE32(stszOob, 0);
+            appendBE32(stszOob, 0);
+            appendBE32(stszOob, 2);
+            appendBE32(stszOob, static_cast<uint32_t>(p0.size()));
+            appendBE32(stszOob, 100000u);
+            appendBE32(stsc2, 0);
+            appendBE32(stsc2, 1);
+            appendBE32(stsc2, 1);
+            appendBE32(stsc2, 2);
+            appendBE32(stsc2, 1);
+            appendBE32(stco1, 0);
+            appendBE32(stco1, 1);
+            appendBE32(stco1, singleMdatOff);
+
+            auto assertInvalidLayout = [](const QString &path) {
+                QVERIFY(!path.isEmpty());
+                GpmfMp4Reader r;
+                QString e;
+                QVERIFY(!r.open(path, &e));
+                QVERIFY2(e.contains(QStringLiteral("invalid sample layout")), qPrintable(e));
+            };
+
+            assertInvalidLayout(writeMetaMp4(QStringLiteral("oob_sample.360"),
+                                             p0,
+                                             makeBox("stsz", stszOob),
+                                             makeBox("stsc", stsc2),
+                                             makeBox("stco", stco1)));
+
+            // Uniform stsz: 3 samples of 1000 bytes in a <2500-byte file (must not clamp to 2).
+            QByteArray stszUniform, stsc3;
+            appendBE32(stszUniform, 0);
+            appendBE32(stszUniform, 1000u);
+            appendBE32(stszUniform, 3u);
+            appendBE32(stsc3, 0);
+            appendBE32(stsc3, 1);
+            appendBE32(stsc3, 1);
+            appendBE32(stsc3, 3);
+            appendBE32(stsc3, 1);
+            assertInvalidLayout(writeMetaMp4(QStringLiteral("uniform_oob.360"),
+                                             QByteArray(2000, '\0'),
+                                             makeBox("stsz", stszUniform),
+                                             makeBox("stsc", stsc3),
+                                             makeBox("stco", stco1)));
+
+            // Truncated stsc (declares 2 entries but box only holds header) must not fall back to 1.
+            QByteArray stsz1, stscTrunc;
+            appendBE32(stsz1, 0);
+            appendBE32(stsz1, static_cast<uint32_t>(p0.size()));
+            appendBE32(stsz1, 1u);
+            appendBE32(stscTrunc, 0);
+            appendBE32(stscTrunc, 2u);
+            assertInvalidLayout(writeMetaMp4(QStringLiteral("trunc_stsc.360"),
+                                             p0,
+                                             makeBox("stsz", stsz1),
+                                             makeBox("stsc", stscTrunc),
+                                             makeBox("stco", stco1)));
         }
     }
 

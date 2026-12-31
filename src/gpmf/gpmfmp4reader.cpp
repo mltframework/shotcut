@@ -50,6 +50,7 @@ void GpmfMp4Reader::close()
     m_videoFrames = 0;
     m_payloads.clear();
     m_udtaGpmf.clear();
+    m_gpmdMalformed = false;
 }
 
 bool GpmfMp4Reader::readUint32BE(uint32_t &value)
@@ -135,6 +136,12 @@ bool GpmfMp4Reader::open(const QString &filePath, QString *errorOut)
     if (!foundMoov) {
         if (errorOut)
             *errorOut = QStringLiteral("MP4 file does not contain a moov box.");
+        close();
+        return false;
+    }
+    if (m_gpmdMalformed) {
+        if (errorOut)
+            *errorOut = QStringLiteral("GPMF (gpmd) telemetry track has invalid sample layout.");
         close();
         return false;
     }
@@ -246,6 +253,7 @@ void GpmfMp4Reader::parseMdia(uint64_t start, uint64_t end)
         return;
 
     bool isGpmd = false;
+    bool tableMalformed = false;
     uint64_t sttsTotalSamples = 0;
     uint32_t sttsDominantDelta = 0;
     uint32_t sttsDominantCount = 0;
@@ -281,67 +289,80 @@ void GpmfMp4Reader::parseMdia(uint64_t start, uint64_t end)
                 }
             }
         } else if (isMeta && boxEquals(box.type, "stsz")) {
-            if (avail >= 12 && m_file.seek(static_cast<qint64>(box.contentStart + 4))) {
-                uint32_t uniformSize = 0;
-                uint32_t sampleCount = 0;
-                if (readUint32BE(uniformSize) && readUint32BE(sampleCount)
-                    && sampleCount <= kMaxTableEntries) {
-                    if (uniformSize > 0) {
-                        const uint64_t maxPossible = m_fileSize / uniformSize;
-                        const uint32_t clampedCount = static_cast<uint32_t>(
-                            std::min<uint64_t>(sampleCount, maxPossible));
-                        sampleSizes.fill(uniformSize, static_cast<int>(clampedCount));
-                    } else if (sampleCount <= (avail - 12) / 4) {
-                        sampleSizes.reserve(static_cast<int>(sampleCount));
-                        for (uint32_t i = 0; i < sampleCount; ++i) {
-                            uint32_t sz = 0;
-                            if (!readUint32BE(sz))
-                                break;
-                            sampleSizes.append(sz);
-                        }
+            uint32_t uniformSize = 0;
+            uint32_t sampleCount = 0;
+            if (avail < 12 || !m_file.seek(static_cast<qint64>(box.contentStart + 4))
+                || !readUint32BE(uniformSize) || !readUint32BE(sampleCount)
+                || sampleCount > kMaxTableEntries) {
+                tableMalformed = true;
+            } else if (uniformSize > 0) {
+                if (uniformSize > kMaxPayloadBytes || sampleCount > m_fileSize / uniformSize) {
+                    tableMalformed = true;
+                } else {
+                    sampleSizes.fill(uniformSize, static_cast<int>(sampleCount));
+                }
+            } else if (sampleCount > (avail - 12) / 4) {
+                tableMalformed = true;
+            } else {
+                sampleSizes.reserve(static_cast<int>(sampleCount));
+                for (uint32_t i = 0; i < sampleCount; ++i) {
+                    uint32_t sz = 0;
+                    if (!readUint32BE(sz)) {
+                        tableMalformed = true;
+                        break;
                     }
+                    sampleSizes.append(sz);
                 }
             }
         } else if (isMeta && boxEquals(box.type, "stsc")) {
-            if (avail >= 8 && m_file.seek(static_cast<qint64>(box.contentStart + 4))) {
-                uint32_t count = 0;
-                if (readUint32BE(count) && count <= (avail - 8) / 12 && count <= kMaxTableEntries) {
-                    stscEntries.reserve(static_cast<int>(count));
-                    for (uint32_t i = 0; i < count; ++i) {
-                        uint32_t firstChunk = 0;
-                        uint32_t samplesPerChunk = 0;
-                        uint32_t sampleDescIdx = 0;
-                        if (!readUint32BE(firstChunk) || !readUint32BE(samplesPerChunk)
-                            || !readUint32BE(sampleDescIdx))
-                            break;
-                        stscEntries.append({firstChunk, samplesPerChunk});
+            uint32_t count = 0;
+            if (avail < 8 || !m_file.seek(static_cast<qint64>(box.contentStart + 4))
+                || !readUint32BE(count) || count > (avail - 8) / 12 || count > kMaxTableEntries) {
+                tableMalformed = true;
+            } else {
+                stscEntries.reserve(static_cast<int>(count));
+                for (uint32_t i = 0; i < count; ++i) {
+                    uint32_t firstChunk = 0;
+                    uint32_t samplesPerChunk = 0;
+                    uint32_t sampleDescIdx = 0;
+                    if (!readUint32BE(firstChunk) || !readUint32BE(samplesPerChunk)
+                        || !readUint32BE(sampleDescIdx)) {
+                        tableMalformed = true;
+                        break;
                     }
+                    stscEntries.append({firstChunk, samplesPerChunk});
                 }
             }
         } else if (isMeta && boxEquals(box.type, "stco")) {
-            if (avail >= 8 && m_file.seek(static_cast<qint64>(box.contentStart + 4))) {
-                uint32_t count = 0;
-                if (readUint32BE(count) && count <= (avail - 8) / 4 && count <= kMaxTableEntries) {
-                    chunkOffsets.reserve(static_cast<int>(count));
-                    for (uint32_t i = 0; i < count; ++i) {
-                        uint32_t off = 0;
-                        if (!readUint32BE(off))
-                            break;
-                        chunkOffsets.append(off);
+            uint32_t count = 0;
+            if (avail < 8 || !m_file.seek(static_cast<qint64>(box.contentStart + 4))
+                || !readUint32BE(count) || count > (avail - 8) / 4 || count > kMaxTableEntries) {
+                tableMalformed = true;
+            } else {
+                chunkOffsets.reserve(static_cast<int>(count));
+                for (uint32_t i = 0; i < count; ++i) {
+                    uint32_t off = 0;
+                    if (!readUint32BE(off)) {
+                        tableMalformed = true;
+                        break;
                     }
+                    chunkOffsets.append(off);
                 }
             }
         } else if (isMeta && boxEquals(box.type, "co64")) {
-            if (avail >= 8 && m_file.seek(static_cast<qint64>(box.contentStart + 4))) {
-                uint32_t count = 0;
-                if (readUint32BE(count) && count <= (avail - 8) / 8 && count <= kMaxTableEntries) {
-                    chunkOffsets.reserve(static_cast<int>(count));
-                    for (uint32_t i = 0; i < count; ++i) {
-                        uint64_t off = 0;
-                        if (!readUint64BE(off))
-                            break;
-                        chunkOffsets.append(off);
+            uint32_t count = 0;
+            if (avail < 8 || !m_file.seek(static_cast<qint64>(box.contentStart + 4))
+                || !readUint32BE(count) || count > (avail - 8) / 8 || count > kMaxTableEntries) {
+                tableMalformed = true;
+            } else {
+                chunkOffsets.reserve(static_cast<int>(count));
+                for (uint32_t i = 0; i < count; ++i) {
+                    uint64_t off = 0;
+                    if (!readUint64BE(off)) {
+                        tableMalformed = true;
+                        break;
                     }
+                    chunkOffsets.append(off);
                 }
             }
         }
@@ -356,13 +377,34 @@ void GpmfMp4Reader::parseMdia(uint64_t start, uint64_t end)
         return;
     }
 
-    if (!isMeta || !isGpmd || !m_payloads.isEmpty() || sampleSizes.isEmpty()
-        || chunkOffsets.isEmpty()) {
+    if (!isMeta || !isGpmd || !m_payloads.isEmpty() || m_gpmdMalformed)
+        return;
+    if (tableMalformed) {
+        m_gpmdMalformed = true;
         return;
     }
+    if (sampleSizes.isEmpty())
+        return;
 
+    QVector<PayloadEntry> payloads;
+    if (chunkOffsets.isEmpty()
+        || !expandGpmdPayloads(sampleSizes, stscEntries, chunkOffsets, payloads)) {
+        m_gpmdMalformed = true;
+        return;
+    }
+    m_payloads = std::move(payloads);
+}
+
+bool GpmfMp4Reader::expandGpmdPayloads(const QVector<uint32_t> &sampleSizes,
+                                       const QVector<StscEntry> &stscEntries,
+                                       const QVector<uint64_t> &chunkOffsets,
+                                       QVector<PayloadEntry> &out) const
+{
     // Expand ISO BMFF stsc + stco/co64 + stsz into per-sample file offsets.
-    m_payloads.reserve(sampleSizes.size());
+    // Every declared sample must be valid and in-bounds so we never return a partial
+    // payload list that would shift stabilization timestamps onto earlier frames.
+    out.clear();
+    out.reserve(sampleSizes.size());
     int sampleIdx = 0;
     int stscIdx = 0;
     for (int chunkIdx = 0; chunkIdx < chunkOffsets.size() && sampleIdx < sampleSizes.size();
@@ -377,14 +419,15 @@ void GpmfMp4Reader::parseMdia(uint64_t start, uint64_t end)
         uint64_t sampleOffset = chunkOffsets[chunkIdx];
         for (uint32_t s = 0; s < samplesInChunk && sampleIdx < sampleSizes.size(); ++s) {
             const uint32_t sampleSize = sampleSizes[sampleIdx++];
-            if (sampleOffset > m_fileSize || sampleSize > m_fileSize - sampleOffset)
-                break;
-            if (sampleSize > 0 && sampleSize <= kMaxPayloadBytes) {
-                m_payloads.append({sampleOffset, sampleSize});
+            if (sampleSize == 0 || sampleSize > kMaxPayloadBytes || sampleOffset > m_fileSize
+                || sampleSize > m_fileSize - sampleOffset) {
+                return false;
             }
+            out.append({sampleOffset, sampleSize});
             sampleOffset += sampleSize;
         }
     }
+    return sampleIdx == sampleSizes.size();
 }
 
 bool GpmfMp4Reader::readPayload(int index, QByteArray &out)

@@ -74,6 +74,10 @@ private:
     void parseUdta(uint64_t start, uint64_t end);
     void parseTrak(uint64_t start, uint64_t end);
     void parseMdia(uint64_t start, uint64_t end);
+    bool expandGpmdPayloads(const QVector<uint32_t> &sampleSizes,
+                            const QVector<StscEntry> &stscEntries,
+                            const QVector<uint64_t> &chunkOffsets,
+                            QVector<PayloadEntry> &out) const;
 
     QFile m_file;
     uint64_t m_fileSize = 0;
@@ -82,6 +86,7 @@ private:
     uint32_t m_videoFrames = 0;
     QVector<PayloadEntry> m_payloads;
     QByteArray m_udtaGpmf;
+    bool m_gpmdMalformed = false;
 };
 
 #endif // GPMFMP4READER_H
