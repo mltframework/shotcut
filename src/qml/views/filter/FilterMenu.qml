@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Meltytech, LLC
+ * Copyright (c) 2014-2026 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -260,7 +260,7 @@ Rectangle {
                     implicitHeight: vidButton.height
                     padding: 0
                     text: '▼'
-                    onClicked: vidMenu.popup()
+                    onClicked: vidMenu.popup(0, vidMenuButton.height)
                     background: Rectangle {
                         topRightRadius: 3
                         bottomRightRadius: 3
