@@ -1169,6 +1169,22 @@ uint32_t GPMF_SizeOfComplexTYPE(char *type, uint32_t typestringlength)
 }
 
 
+static GPMF_ERR advance_sample_window(uint8_t **data,
+                                      uint32_t *remaining_sample_size,
+                                      uint32_t sample_size,
+                                      uint32_t sample_offset,
+                                      uint32_t read_samples)
+{
+	uint64_t offset_bytes = (uint64_t)sample_offset * (uint64_t)sample_size;
+	if (offset_bytes > (uint64_t)(*remaining_sample_size))
+		return GPMF_ERROR_MEMORY;
+	*remaining_sample_size -= (uint32_t)offset_bytes;
+	*data += (size_t)offset_bytes;
+	if ((uint64_t)sample_size * (uint64_t)read_samples > (uint64_t)(*remaining_sample_size))
+		return GPMF_ERROR_MEMORY;
+	return GPMF_OK;
+}
+
 GPMF_ERR GPMF_FormattedData(GPMF_stream *ms, void *buffer, uint32_t buffersize, uint32_t sample_offset, uint32_t read_samples)
 {
 	if (ms && buffer)
@@ -1203,13 +1219,10 @@ GPMF_ERR GPMF_FormattedData(GPMF_stream *ms, void *buffer, uint32_t buffersize, 
 				return GPMF_ERROR_MEMORY;
 		}
 
-		if (sample_size * read_samples > buffersize)
+		if ((uint64_t)sample_size * (uint64_t)read_samples > (uint64_t)buffersize)
 			return GPMF_ERROR_MEMORY;
 
-		remaining_sample_size -= sample_offset * sample_size; // skip samples
-		data += sample_offset * sample_size;
-
-		if (remaining_sample_size < sample_size * read_samples)
+		if (GPMF_OK != advance_sample_window(&data, &remaining_sample_size, sample_size, sample_offset, read_samples))
 			return GPMF_ERROR_MEMORY;
 
 		if (type == GPMF_TYPE_COMPLEX)
@@ -1571,19 +1584,9 @@ GPMF_ERR GPMF_ScaledData(GPMF_stream *ms, void *buffer, uint32_t buffersize, uin
 
 			data = (uint8_t *)uncompressedSamples;
 
-			if ((uint64_t)sample_offset * (uint64_t)sample_size > remaining_sample_size)
-			{
-				ret = GPMF_ERROR_MEMORY;
+			ret = advance_sample_window(&data, &remaining_sample_size, sample_size, sample_offset, read_samples);
+			if (ret != GPMF_OK)
 				goto cleanup;
-			}
-			remaining_sample_size -= sample_offset * sample_size; // skip samples
-			data += sample_offset * sample_size;
-
-			if ((uint64_t)sample_size * (uint64_t)read_samples > remaining_sample_size)
-			{
-				ret = GPMF_ERROR_MEMORY;
-				goto cleanup;
-			}
 		}
 		else if (type == GPMF_TYPE_COMPLEX)
 		{
@@ -1591,10 +1594,7 @@ GPMF_ERR GPMF_ScaledData(GPMF_stream *ms, void *buffer, uint32_t buffersize, uin
 			GPMF_stream find_stream;
 			GPMF_CopyState(ms, &find_stream);
 
-			remaining_sample_size -= sample_offset * sample_size; // skip samples
-			data += sample_offset * sample_size;
-
-			if (remaining_sample_size < sample_size * read_samples)
+			if (GPMF_OK != advance_sample_window(&data, &remaining_sample_size, sample_size, sample_offset, read_samples))
 				return GPMF_ERROR_MEMORY;
 
 			if (GPMF_OK == GPMF_FindPrev(&find_stream, GPMF_KEY_TYPE, GPMF_RECURSE_LEVELS|GPMF_TOLERANT))
@@ -1618,9 +1618,7 @@ GPMF_ERR GPMF_ScaledData(GPMF_stream *ms, void *buffer, uint32_t buffersize, uin
 		else
 		{
 
-			remaining_sample_size -= sample_offset * sample_size; // skip samples
-			data += sample_offset * sample_size;
-			if (remaining_sample_size < sample_size * read_samples)
+			if (GPMF_OK != advance_sample_window(&data, &remaining_sample_size, sample_size, sample_offset, read_samples))
 				return GPMF_ERROR_MEMORY;
 
 			complextype[0] = type;
@@ -1631,13 +1629,19 @@ GPMF_ERR GPMF_ScaledData(GPMF_stream *ms, void *buffer, uint32_t buffersize, uin
 			elements = sample_size / inputtypesize;
 		}
 
-		if (output_sample_size * elements * read_samples > buffersize)
 		{
-			ret = GPMF_ERROR_MEMORY;
-			goto cleanup;
+			uint64_t output_row_bytes = (uint64_t)output_sample_size * (uint64_t)elements;
+			if (output_sample_size == 0
+				|| (read_samples > 0
+					&& (output_row_bytes > (uint64_t)buffersize
+						|| output_row_bytes * (uint64_t)read_samples > (uint64_t)buffersize)))
+			{
+				ret = GPMF_ERROR_MEMORY;
+				goto cleanup;
+			}
 		}
 
-		if (read_samples * sample_size > total_sample_data_bytes)
+		if ((uint64_t)read_samples * (uint64_t)sample_size > (uint64_t)total_sample_data_bytes)
 		{
 			ret = GPMF_ERROR_MEMORY;
 			goto cleanup;
@@ -1942,8 +1946,12 @@ cleanup:
 
 GPMF_ERR GPMF_DecompressedSize(GPMF_stream *ms, uint32_t *neededsize)
 {
-	if (ms && neededsize)
+	if (ms && ms->buffer && neededsize)
 	{
+		if (ms->buffer_size_longs < 3 || ms->pos > ms->buffer_size_longs - 3)
+			return GPMF_ERROR_MEMORY;
+		if (GPMF_SAMPLE_TYPE(ms->buffer[ms->pos + 1]) != GPMF_TYPE_COMPRESSED)
+			return GPMF_ERROR_BAD_STRUCTURE;
 		*neededsize = GPMF_DATA_SIZE(ms->buffer[ms->pos + 2]); // The first 32-bit of data, is the uncomresseded type-size-repeat
 		return GPMF_OK;
 	}

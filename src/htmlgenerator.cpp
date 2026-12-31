@@ -288,7 +288,9 @@ void HtmlGenerator::onMessageReceived(const QString &message)
             }
         }
     } else if (obj.contains("error")) {
-        LOG_ERROR() << "Error received:" << QJsonDocument(obj["error"].toObject()).toJson();
+        fail(QStringLiteral("Chrome DevTools error: %1")
+                 .arg(QString::fromUtf8(
+                     QJsonDocument(obj["error"].toObject()).toJson(QJsonDocument::Compact))));
     }
 }
 
@@ -380,15 +382,14 @@ void HtmlGenerator::handleAnimationFrame(const QJsonObject &result)
     const auto filename = QDir(m_outputPath).filePath(QString("frame_%1.png").arg(frameNumber));
 
     QFile file(filename);
-    if (file.open(QIODevice::WriteOnly)) {
-        file.write(imageData);
-        file.close();
-        LOG_DEBUG() << "Captured frame" << (m_currentFrame + 1) << "/" << m_totalFrames;
-        emit progressUpdate(float(m_currentFrame + 1) / m_totalFrames);
-    } else {
+    if (!file.open(QIODevice::WriteOnly) || file.write(imageData) != imageData.size()
+        || !file.flush()) {
         fail(QStringLiteral("Failed to save frame: %1").arg(file.errorString()));
         return;
     }
+    file.close();
+    LOG_DEBUG() << "Captured frame" << (m_currentFrame + 1) << "/" << m_totalFrames;
+    emit progressUpdate(float(m_currentFrame + 1) / m_totalFrames);
 
     m_currentFrame++;
 
@@ -447,21 +448,19 @@ void HtmlGenerator::takeScreenshot()
 void HtmlGenerator::handleScreenshotResult(const QJsonObject &result)
 {
     m_pendingScreenshot = false;
-    m_screenshotCompleted = true;
 
     const auto base64Data = result["data"].toString();
     const auto imageData = QByteArray::fromBase64(base64Data.toUtf8());
-    bool success = false;
 
     QFile file(m_outputPath);
-    if (file.open(QIODevice::WriteOnly)) {
-        file.write(imageData);
-        file.close();
-        success = true;
-        LOG_DEBUG() << "Screenshot saved to:" << m_outputPath;
-    } else {
-        LOG_ERROR() << "Failed to save screenshot:" << file.errorString();
+    if (!file.open(QIODevice::WriteOnly) || file.write(imageData) != imageData.size()
+        || !file.flush()) {
+        fail(QStringLiteral("Failed to save screenshot: %1").arg(file.errorString()));
+        return;
     }
+    file.close();
+    m_screenshotCompleted = true;
+    LOG_DEBUG() << "Screenshot saved to:" << m_outputPath;
 
     // Close the browser and exit
     sendCommand("Browser.close");
@@ -470,8 +469,7 @@ void HtmlGenerator::handleScreenshotResult(const QJsonObject &result)
         if (m_chromeProcess && m_chromeProcess->state() == QProcess::Running)
             m_chromeProcess->terminate();
     });
-    if (success)
-        emit imageReady(m_outputPath);
+    emit imageReady(m_outputPath);
 }
 
 int HtmlGenerator::sendCommand(const QString &method, const QJsonObject &params)

@@ -339,6 +339,52 @@ private slots:
             GPMF_Free(&stream);
         }
     }
+
+    void formattedAndScaledOverflowAndDecompressedSizeBounds()
+    {
+        // Build a valid 1-sample CORI stream (4 int16 elements = 8 bytes).
+        QByteArray dataBytes(8, '\0');
+        QByteArray payload = makeStream(makeGpmfKlv("CORI", 's', 8, 1, dataBytes));
+        GPMF_stream stream = {};
+        QCOMPARE(GPMF_Init(&stream,
+                           reinterpret_cast<uint32_t *>(payload.data()),
+                           static_cast<uint32_t>(payload.size())),
+                 GPMF_OK);
+        QCOMPARE(GPMF_FindNext(&stream, STR2FOURCC("CORI"), GPMF_RECURSE_LEVELS), GPMF_OK);
+
+        // 1. 32-bit wrap in read_samples * sample_size (0x20000000 * 8 == 0 mod 2^32).
+        uint8_t smallBuf[64] = {};
+        QCOMPARE(GPMF_FormattedData(&stream, smallBuf, sizeof(smallBuf), 0, 0x20000000u),
+                 GPMF_ERROR_MEMORY);
+
+        // 2. Out-of-bounds sample_offset must not underflow remaining_sample_size.
+        QCOMPARE(GPMF_FormattedData(&stream, smallBuf, sizeof(smallBuf), 10, 1), GPMF_ERROR_MEMORY);
+        QCOMPARE(GPMF_ScaledData(&stream, smallBuf, sizeof(smallBuf), 10, 1, GPMF_TYPE_DOUBLE),
+                 GPMF_ERROR_MEMORY);
+
+        // 3. 32-bit wrap in both sample_size * read_samples (8 * 0x20000000 == 0)
+        // and output_sample_size * elements * read_samples (32 * 0x20000000 == 0).
+        QCOMPARE(GPMF_ScaledData(&stream,
+                                 smallBuf,
+                                 sizeof(smallBuf),
+                                 0,
+                                 0x20000000u,
+                                 GPMF_TYPE_DOUBLE),
+                 GPMF_ERROR_MEMORY);
+
+        // 4. GPMF_DecompressedSize rejects non-compressed records and truncated streams.
+        uint32_t needed = 0;
+        QCOMPARE(GPMF_DecompressedSize(&stream, &needed), GPMF_ERROR_BAD_STRUCTURE);
+
+        GPMF_stream trunc = {};
+        uint32_t twoWords[2] = {STR2FOURCC("CORI"), 0};
+        trunc.buffer = twoWords;
+        trunc.buffer_size_longs = 2;
+        trunc.pos = 0;
+        QCOMPARE(GPMF_DecompressedSize(&trunc, &needed), GPMF_ERROR_MEMORY);
+
+        GPMF_Free(&stream);
+    }
 };
 
 QTEST_APPLESS_MAIN(TestGpmfParser)
