@@ -279,12 +279,22 @@ private:
 
     Quat orient(int i) const { return conj(normalized(qmul(m_iori[i], coriAt(i)))); }
 
+    static Quat alignHemisphere(const Quat &q, const Quat &reference)
+    {
+        const float dot = reference.x * q.x + reference.y * q.y + reference.z * q.z
+                          + reference.w * q.w;
+        if (dot < 0.0f)
+            return {-q.x, -q.y, -q.z, -q.w};
+        return q;
+    }
+
     QVector<Quat> antishakeStates() const
     {
         QVector<Quat> out;
         out.reserve(m_n);
         Quat prevCam = kIdentity;
         Quat prevRoll = kIdentity;
+        Quat follow = kIdentity;
         float prevAngle = 0.0f;
         for (int i = 0; i < m_n; ++i) {
             const Quat cam = orient(i);
@@ -293,7 +303,9 @@ private:
             prevCam = cam;
             prevRoll = roll;
             prevAngle = nextAngle;
-            out.append(qmul(cam, roll));
+            const Quat s = alignHemisphere(qmul(cam, roll), follow);
+            follow = s;
+            out.append(s);
         }
         return out;
     }
@@ -312,12 +324,7 @@ private:
         out.reserve(m_n);
         Quat follow = kIdentity;
         for (int i = 0; i < m_n; ++i) {
-            Quat s = horizonQuat(i);
-            const Quat sum{follow.x + s.x, follow.y + s.y, follow.z + s.z, follow.w + s.w};
-            const Quat diff{follow.x - s.x, follow.y - s.y, follow.z - s.z, follow.w - s.w};
-            if (magnitude(sum) < magnitude(diff)) {
-                s = {-s.x, -s.y, -s.z, -s.w};
-            }
+            const Quat s = alignHemisphere(horizonQuat(i), follow);
             follow = s;
             out.append(s);
         }
@@ -327,7 +334,7 @@ private:
     Quat window(const QVector<Quat> &states, int i, int half) const
     {
         const int lo = std::max(0, i - half);
-        const int hi = std::min(std::max(0, m_n - 2), i + half);
+        const int hi = std::min(m_n - 1, i + half);
         Quat q{0.0f, 0.0f, 0.0f, 0.0f};
         for (int k = lo; k <= hi; ++k) {
             const float w = static_cast<float>(half + 1 - std::abs(k - i));

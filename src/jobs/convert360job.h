@@ -60,6 +60,7 @@ private:
 
     QString m_finalOutputFile;
     QString m_tempOutputFile;
+    QString m_tempFinalFile;
     QString m_sendcmdFile;
     GoPro360EncodeRequest m_request;
     GoPro360EncodePlan m_plan;

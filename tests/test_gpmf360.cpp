@@ -18,6 +18,10 @@
 #include "gpmf/gpmfeuler.h"
 #include "gpmf/gpmfmp4reader.h"
 
+extern "C" {
+#include "gpmf/GPMF_parser.h"
+}
+
 #include <QByteArray>
 #include <QFile>
 #include <QTemporaryDir>
@@ -734,6 +738,86 @@ private slots:
         hugeFps.videoFrames = 10;
         const auto rHugeFps = GpmfEuler::computeFromTelemetry(hugeFps, GpmfEuler::State::AllOn);
         QVERIFY2(rHugeFps.ok, qPrintable(rHugeFps.error));
+    }
+
+    void antiShakeHemisphereAlignmentAndFinalSampleWindow()
+    {
+        // Alternating sign-flipped cori quaternions represent identical rotations; AntiShake must
+        // align hemispheres before averaging so output matches the unflipped sequence.
+        GpmfEuler::Telemetry base;
+        base.fps = 30.0;
+        base.videoFrames = 6;
+        for (int i = 0; i < 6; ++i) {
+            const double angle = (10.0 + i * 2.0) * (kPi / 180.0) * 0.5;
+            base.cori.append({0.0f,
+                              static_cast<float>(std::sin(angle)),
+                              0.0f,
+                              static_cast<float>(std::cos(angle))});
+            base.iori.append({0.0f, 0.0f, 0.0f, 1.0f});
+            base.grav.append({0.0f, 1.0f, 0.0f});
+        }
+        GpmfEuler::Telemetry flipped = base;
+        for (int i = 1; i < flipped.cori.size(); i += 2) {
+            auto &q = flipped.cori[i];
+            q = {-q.x, -q.y, -q.z, -q.w};
+        }
+
+        const auto rBase = GpmfEuler::computeFromTelemetry(base, GpmfEuler::State::AntiShake);
+        const auto rFlipped = GpmfEuler::computeFromTelemetry(flipped, GpmfEuler::State::AntiShake);
+        QVERIFY2(rBase.ok, qPrintable(rBase.error));
+        QVERIFY2(rFlipped.ok, qPrintable(rFlipped.error));
+        QCOMPARE(rBase.euler.size(), rFlipped.euler.size());
+        for (int i = 0; i < rBase.euler.size(); ++i) {
+            QVERIFY(std::abs(rBase.euler[i].yaw - rFlipped.euler[i].yaw) < 1e-4);
+            QVERIFY(std::abs(rBase.euler[i].pitch - rFlipped.euler[i].pitch) < 1e-4);
+            QVERIFY(std::abs(rBase.euler[i].roll - rFlipped.euler[i].roll) < 1e-4);
+        }
+
+        // Two-frame input must include states[1] in the smoothing window (m_n - 1).
+        GpmfEuler::Telemetry twoSame;
+        twoSame.fps = 30.0;
+        twoSame.videoFrames = 2;
+        twoSame.cori = {{0.0f, 0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, 0.0f, 1.0f}};
+        twoSame.iori = {{0.0f, 0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, 0.0f, 1.0f}};
+        twoSame.grav = {{0.0f, 1.0f, 0.0f}, {0.0f, 1.0f, 0.0f}};
+
+        GpmfEuler::Telemetry twoTiltedSecond = twoSame;
+        twoTiltedSecond.grav[1] = {0.70710678f, 0.70710678f, 0.0f}; // 45 deg roll on frame 1
+
+        const auto rSame = GpmfEuler::computeFromTelemetry(twoSame, GpmfEuler::State::HorizonLevel);
+        const auto rTilted = GpmfEuler::computeFromTelemetry(twoTiltedSecond,
+                                                             GpmfEuler::State::HorizonLevel);
+        QVERIFY2(rSame.ok, qPrintable(rSame.error));
+        QVERIFY2(rTilted.ok, qPrintable(rTilted.error));
+        QVERIFY(std::abs(rSame.euler[0].roll) < 1e-4);
+        QVERIFY(std::abs(rTilted.euler[1].roll) > 10.0);
+    }
+
+    void gpmfNestLimitRejectedWithoutOverflow()
+    {
+        // Build a GPMF payload nested GPMF_NEST_LIMIT (16) levels deep inside an outer DEVC
+        // (so nest_level reaches 16, which must be rejected rather than indexing nest_size[16]).
+        QByteArray payload = makeGpmfKlv("TEST", 'L', 4, 1, QByteArray(4, '\0'));
+        for (int depth = 0; depth < GPMF_NEST_LIMIT; ++depth) {
+            payload = makeGpmfKlv("STRM", 0, 1, static_cast<uint16_t>(payload.size()), payload);
+        }
+        payload = makeGpmfKlv("DEVC", 0, 1, static_cast<uint16_t>(payload.size()), payload);
+        while (payload.size() % 4 != 0)
+            payload.append('\0');
+
+        GPMF_stream stream = {};
+        QCOMPARE(GPMF_Init(&stream,
+                           reinterpret_cast<uint32_t *>(payload.data()),
+                           static_cast<uint32_t>(payload.size())),
+                 GPMF_OK);
+        QCOMPARE(GPMF_Validate(&stream, GPMF_RECURSE_LEVELS), GPMF_ERROR_BAD_STRUCTURE);
+        QVERIFY(stream.nest_level < GPMF_NEST_LIMIT);
+
+        GPMF_ResetState(&stream);
+        QCOMPARE(GPMF_FindNext(&stream, STR2FOURCC("TEST"), GPMF_RECURSE_LEVELS),
+                 GPMF_ERROR_BAD_STRUCTURE);
+        QVERIFY(stream.nest_level < GPMF_NEST_LIMIT);
+        GPMF_Free(&stream);
     }
 
     void realSampleFileIfConfigured()

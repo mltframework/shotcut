@@ -32,9 +32,23 @@
 #include <QThread>
 #include <QTimer>
 
+#include <filesystem>
+#include <system_error>
+
 namespace {
 
-QString createTempOutputPath(const QString &finalOutputFile, GoPro360EncodeRequest::Format format)
+std::filesystem::path toFsPath(const QString &path)
+{
+#ifdef Q_OS_WIN
+    return std::filesystem::path(path.toStdWString());
+#else
+    return std::filesystem::path(QFile::encodeName(path).constData());
+#endif
+}
+
+QString createTempOutputPath(const QString &finalOutputFile,
+                             GoPro360EncodeRequest::Format format,
+                             const QString &tag = QStringLiteral("pending"))
 {
     const QFileInfo fi(finalOutputFile);
     QString suffix = fi.suffix();
@@ -42,9 +56,21 @@ QString createTempOutputPath(const QString &finalOutputFile, GoPro360EncodeReque
         suffix = (format == GoPro360EncodeRequest::LossyHevcMp4) ? QStringLiteral("mp4")
                                                                  : QStringLiteral("mov");
     }
-    const QString candidate = QStringLiteral("%1/.%2.shotcut-360-pending.%3")
-                                  .arg(fi.path(), fi.completeBaseName(), suffix);
+    const QString candidate = QStringLiteral("%1/.%2.shotcut-360-%3.%4")
+                                  .arg(fi.path(), fi.completeBaseName(), tag, suffix);
     return Util::getNextFile(candidate);
+}
+
+bool publishTempFile(const QString &tempPath, const QString &finalPath, QString *errorOut)
+{
+    std::error_code ec;
+    std::filesystem::rename(toFsPath(tempPath), toFsPath(finalPath), ec);
+    if (ec) {
+        if (errorOut)
+            *errorOut = QString::fromLocal8Bit(ec.message().c_str());
+        return false;
+    }
+    return true;
 }
 
 } // namespace
@@ -95,6 +121,10 @@ void Convert360Job::cleanupTempFiles()
     if (!m_tempOutputFile.isEmpty()) {
         QFile::remove(m_tempOutputFile);
         m_tempOutputFile.clear();
+    }
+    if (!m_tempFinalFile.isEmpty()) {
+        QFile::remove(m_tempFinalFile);
+        m_tempFinalFile.clear();
     }
     if (!m_sendcmdFile.isEmpty()) {
         QFile::remove(m_sendcmdFile);
@@ -314,15 +344,18 @@ void Convert360Job::startSpatialMetadataInjection()
     emit progressUpdated(m_item, 96);
 
     const QString tempOutput = m_tempOutputFile;
-    const QString finalOutput = m_finalOutputFile;
+    m_tempFinalFile = createTempOutputPath(m_finalOutputFile,
+                                           m_request.format,
+                                           QStringLiteral("spatial"));
+    const QString tempFinal = m_tempFinalFile;
     const auto cancelFlag = m_cancelFlag;
 
-    m_workerThread = QThread::create([this, tempOutput, finalOutput, cancelFlag]() {
+    m_workerThread = QThread::create([this, tempOutput, tempFinal, cancelFlag]() {
         const bool ok = SpatialMedia::injectSpherical(tempOutput.toUtf8().constData(),
-                                                      finalOutput.toUtf8().constData(),
+                                                      tempFinal.toUtf8().constData(),
                                                       cancelFlag.get());
         if (!ok || cancelFlag->load())
-            QFile::remove(finalOutput);
+            QFile::remove(tempFinal);
 
         QMetaObject::invokeMethod(
             this,
@@ -331,13 +364,24 @@ void Convert360Job::startSpatialMetadataInjection()
                     return;
                 reapWorkerThread();
                 m_phase = Phase::Done;
-                cleanupTempFiles();
 
                 if (ok && !stopped() && !cancelFlag->load()) {
-                    appendToLog(tr("Equirectangular spatial metadata written.\n"));
-                    AbstractJob::onFinished(0, QProcess::NormalExit);
+                    QString renameError;
+                    if (publishTempFile(m_tempFinalFile, m_finalOutputFile, &renameError)) {
+                        m_tempFinalFile.clear();
+                        cleanupTempFiles();
+                        appendToLog(tr("Equirectangular spatial metadata written.\n"));
+                        AbstractJob::onFinished(0, QProcess::NormalExit);
+                    } else {
+                        cleanupTempFiles();
+                        appendToLog(tr("Failed to write output file %1: %2\n")
+                                        .arg(m_finalOutputFile, renameError));
+                        LOG_ERROR()
+                            << "Failed to publish" << m_finalOutputFile << ":" << renameError;
+                        AbstractJob::onFinished(1, QProcess::NormalExit);
+                    }
                 } else {
-                    QFile::remove(m_finalOutputFile);
+                    cleanupTempFiles();
                     if (!ok && !cancelFlag->load()) {
                         appendToLog(tr("Failed to inject equirectangular spatial metadata.\n"));
                         LOG_ERROR()

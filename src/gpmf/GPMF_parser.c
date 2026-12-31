@@ -123,8 +123,9 @@ GPMF_ERR GPMF_Validate(GPMF_stream *ms, GPMF_LEVELS recurse)
 					uint32_t validnest;
 					ms->pos += 2;
 					ms->nest_level++;
-					if (ms->nest_level > GPMF_NEST_LIMIT)
+					if (ms->nest_level >= GPMF_NEST_LIMIT)
 					{
+						ms->nest_level--;
 						DBG_MSG("ERROR: nest level within %c%c%c%c too deep -- GPMF_ERROR_BAD_STRUCTURE\n", PRINTF_4CC(key));
 						return GPMF_ERROR_BAD_STRUCTURE;
 					}
@@ -306,8 +307,11 @@ GPMF_ERR GPMF_Next(GPMF_stream *ms, GPMF_LEVELS recurse)
 					ms->nest_size[ms->nest_level] -= size + 2;
 
 					ms->nest_level++;
-					if (ms->nest_level > GPMF_NEST_LIMIT)
+					if (ms->nest_level >= GPMF_NEST_LIMIT)
+					{
+						ms->nest_level--;
 						return GPMF_ERROR_BAD_STRUCTURE;
+					}
 
 					ms->nest_size[ms->nest_level] = size;
 				}
