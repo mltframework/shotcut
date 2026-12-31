@@ -18,6 +18,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Shotcut.Controls as Shotcut
+import "fov.js" as Fov
 
 Shotcut.KeyframableFilter {
     id: root
@@ -38,12 +39,14 @@ Shotcut.KeyframableFilter {
     property double pitchDefault: 0.0
     property double rollDefault: 0.0
     property string rorderDefault: 'rpy'
-    property double hFovDefault: 0.0
-    property double vFovDefault: 0.0
-    property bool linkFovDefault: false
+    property string currentOutput: outputDefault
+    property var fovDefaults: Fov.defaults(outputDefault, profile)
+    property double hFovDefault: fovDefaults.h
+    property double vFovDefault: fovDefaults.v
+    property bool linkFovDefault: true
 
     function projectionIndex(model, value, fallbackValue) {
-        const normalized = value === 'e' ? 'equirect' : value;
+        const normalized = Fov.normalizeProjection(value, fallbackValue);
         for (let i = 0; i < model.count; i++) {
             if (model.get(i).value === normalized)
                 return i;
@@ -55,18 +58,12 @@ Shotcut.KeyframableFilter {
         return 0;
     }
 
-    function isLinkFovEnabled() {
-        const text = filter.get(linkFovParam);
-        if (text === undefined || text === null || text === '')
-            return linkFovDefault;
-        return text !== '0' && text !== 'false';
-    }
-
     function setControls() {
         const position = getPosition();
         blockUpdate = true;
+        currentOutput = Fov.normalizeProjection(filter.get(outputParam), outputDefault);
         inputCombo.currentIndex = projectionIndex(inputModel, filter.get(inputParam), inputDefault);
-        outputCombo.currentIndex = projectionIndex(outputModel, filter.get(outputParam), outputDefault);
+        outputCombo.currentIndex = projectionIndex(outputModel, currentOutput, outputDefault);
         yawSlider.value = filter.getDouble(yawParam, position);
         yawKeyframesButton.checked = filter.animateIn <= 0 && filter.animateOut <= 0
             && filter.keyframeCount(yawParam) > 0;
@@ -82,7 +79,7 @@ Shotcut.KeyframableFilter {
         vFovSlider.value = filter.getDouble(vFovParam, position);
         vFovKeyframesButton.checked = filter.animateIn <= 0 && filter.animateOut <= 0
             && filter.keyframeCount(vFovParam) > 0;
-        linkFovCheckBox.checked = isLinkFovEnabled();
+        linkFovCheckBox.checked = Fov.isLinked(filter.get(linkFovParam));
         blockUpdate = false;
         enableControls(isSimpleKeyframesActive());
     }
@@ -103,17 +100,77 @@ Shotcut.KeyframableFilter {
         updateFilter(vFovParam, vFovSlider.value, vFovKeyframesButton, null);
     }
 
+    function syncPeerFov(fromHorizontal, value, peerParam, peerSlider, peerButton, position) {
+        const peerValue = Fov.linkedPeer(fromHorizontal, value, currentOutput, profile);
+        blockUpdate = true;
+        peerSlider.value = peerValue;
+        blockUpdate = false;
+        updateFilter(peerParam, peerValue, peerButton, position);
+    }
+
     function updateFov(param, value, button, peerParam, peerSlider, peerButton) {
         if (blockUpdate)
             return;
         const position = getPosition();
-        updateFilter(param, value, button, position);
         if (linkFovCheckBox.checked) {
-            blockUpdate = true;
-            peerSlider.value = value;
-            blockUpdate = false;
-            updateFilter(peerParam, value, peerButton, position);
+            filter.blockSignals = true;
+            syncPeerFov(param === hFovParam, value, peerParam, peerSlider, peerButton, position);
+            filter.blockSignals = false;
         }
+        updateFilter(param, value, button, position);
+    }
+
+    function setOutputProjection(output) {
+        if (output === currentOutput)
+            return;
+        const oldH = hFovSlider.value;
+        const oldV = vFovSlider.value;
+        blockUpdate = true;
+        currentOutput = output;
+        blockUpdate = false;
+        if (isSimpleKeyframesActive()) {
+            const position = getPosition();
+            const maxAngle = Fov.max(output);
+            const clampedH = Fov.clamp(oldH, Fov.MIN_FOV, maxAngle);
+            const nextV = linkFovCheckBox.checked
+                ? Fov.linkedPeer(true, clampedH, output, profile)
+                : Fov.clamp(oldV, Fov.MIN_FOV, maxAngle);
+            filter.blockSignals = true;
+            if (clampedH !== oldH)
+                updateFilter(hFovParam, clampedH, hFovKeyframesButton, position);
+            if (nextV !== oldV)
+                updateFilter(vFovParam, nextV, vFovKeyframesButton, position);
+            filter.blockSignals = false;
+        }
+        filter.set(outputParam, output);
+    }
+
+    function resetFov(isHorizontal) {
+        if (!isSimpleKeyframesActive())
+            return;
+        const d = Fov.defaults(currentOutput, profile);
+        if (!linkFovCheckBox.checked) {
+            if (isHorizontal)
+                hFovSlider.value = d.h;
+            else
+                vFovSlider.value = d.v;
+            return;
+        }
+        const position = getPosition();
+        const hChanged = hFovSlider.value !== d.h;
+        const vChanged = vFovSlider.value !== d.v;
+        if (!hChanged && !vChanged)
+            return;
+        blockUpdate = true;
+        hFovSlider.value = d.h;
+        vFovSlider.value = d.v;
+        blockUpdate = false;
+        filter.blockSignals = hChanged && vChanged;
+        if (vChanged)
+            updateFilter(vFovParam, d.v, vFovKeyframesButton, position);
+        filter.blockSignals = false;
+        if (hChanged)
+            updateFilter(hFovParam, d.h, hFovKeyframesButton, position);
     }
 
     function toggleFovKeyframes(checked, param, value, peerParam, peerSlider, peerButton) {
@@ -279,15 +336,12 @@ Shotcut.KeyframableFilter {
             }
             onActivated: index => {
                 if (!blockUpdate)
-                    filter.set(outputParam, outputModel.get(index).value);
+                    setOutputProjection(outputModel.get(index).value);
             }
         }
 
         Shotcut.UndoButton {
-            onClicked: {
-                outputCombo.currentIndex = projectionIndex(outputModel, outputDefault, outputDefault);
-                filter.set(outputParam, outputDefault);
-            }
+            onClicked: setOutputProjection(outputDefault)
         }
 
         Item {
@@ -383,14 +437,14 @@ Shotcut.KeyframableFilter {
             Layout.alignment: Qt.AlignRight
 
             Shotcut.HoverTip {
-                text: qsTr('Output horizontal field of view in degrees (0 = automatic).')
+                text: qsTr('Output horizontal field of view in degrees.')
             }
         }
 
         Shotcut.SliderSpinner {
             id: hFovSlider
-            minimumValue: 0
-            maximumValue: 360
+            minimumValue: Fov.MIN_FOV
+            maximumValue: Fov.max(currentOutput)
             spinnerWidth: 110
             decimals: 2
             stepSize: 1
@@ -399,7 +453,7 @@ Shotcut.KeyframableFilter {
         }
 
         Shotcut.UndoButton {
-            onClicked: hFovSlider.value = hFovDefault
+            onClicked: resetFov(true)
         }
 
         Shotcut.KeyframesButton {
@@ -412,14 +466,14 @@ Shotcut.KeyframableFilter {
             Layout.alignment: Qt.AlignRight
 
             Shotcut.HoverTip {
-                text: qsTr('Output vertical field of view in degrees (0 = automatic).')
+                text: qsTr('Output vertical field of view in degrees.')
             }
         }
 
         Shotcut.SliderSpinner {
             id: vFovSlider
-            minimumValue: 0
-            maximumValue: 360
+            minimumValue: Fov.MIN_FOV
+            maximumValue: Fov.max(currentOutput)
             spinnerWidth: 110
             decimals: 2
             stepSize: 1
@@ -428,7 +482,7 @@ Shotcut.KeyframableFilter {
         }
 
         Shotcut.UndoButton {
-            onClicked: vFovSlider.value = vFovDefault
+            onClicked: resetFov(false)
         }
 
         Shotcut.KeyframesButton {
@@ -445,7 +499,14 @@ Shotcut.KeyframableFilter {
             Layout.columnSpan: 3
             text: qsTr('Link horizontal and vertical FOV')
             checked: linkFovDefault
-            onClicked: filter.set(linkFovParam, checked ? 1 : 0)
+            onClicked: {
+                if (checked && isSimpleKeyframesActive()) {
+                    filter.blockSignals = true;
+                    syncPeerFov(true, hFovSlider.value, vFovParam, vFovSlider, vFovKeyframesButton, getPosition());
+                    filter.blockSignals = false;
+                }
+                filter.set(linkFovParam, checked ? 1 : 0);
+            }
         }
 
         Item {

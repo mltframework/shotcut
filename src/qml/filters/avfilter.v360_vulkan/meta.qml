@@ -43,14 +43,14 @@ Metadata {
                 name: qsTr('Horizontal FOV', 'field of view')
                 property: 'av.h_fov'
                 isCurve: true
-                minimum: 0
+                minimum: 1
                 maximum: 360
             },
             Parameter {
                 name: qsTr('Vertical FOV', 'field of view')
                 property: 'av.v_fov'
                 isCurve: true
-                minimum: 0
+                minimum: 1
                 maximum: 360
             }
         ]

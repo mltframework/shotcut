@@ -16,18 +16,16 @@
  */
 import QtQuick
 import Shotcut.Controls as Shotcut
+import "fov.js" as Fov
 
 Shotcut.VuiBase {
     id: root
 
     property var keyframableParameters: ['av.yaw', 'av.pitch', 'av.roll', 'av.h_fov', 'av.v_fov']
-    property var startValues: [0, 0, 0, 0, 0]
-    property var middleValues: [0, 0, 0, 0, 0]
-    property var endValues: [0, 0, 0, 0, 0]
-
-    function clamp(x, min, max) {
-        return Math.max(min, Math.min(max, x));
-    }
+    property var fovDefaults: Fov.defaults('flat', profile)
+    property var startValues: [0, 0, 0, fovDefaults.h, fovDefaults.v]
+    property var middleValues: [0, 0, 0, fovDefaults.h, fovDefaults.v]
+    property var endValues: [0, 0, 0, fovDefaults.h, fovDefaults.v]
 
     function getPosition() {
         return Math.max(producer.position - (filter.in - producer.in), 0);
@@ -47,13 +45,6 @@ Shotcut.VuiBase {
             if (filter.animateOut > 0)
                 endValues[i] = filter.getDouble(name, filter.duration - 1);
         }
-    }
-
-    function isLinkFovEnabled() {
-        const text = filter.get('shotcut:linkFov');
-        if (text === undefined || text === null || text === '')
-            return false;
-        return text !== '0' && text !== 'false';
     }
 
     function updateProperty(name, value) {
@@ -123,21 +114,28 @@ Shotcut.VuiBase {
             if (!isSimpleKeyframesActive())
                 return;
             if (mouse.modifiers & Qt.ControlModifier) {
-                updateProperty('av.roll', clamp(startRoll + 0.5 * (startY - mouse.y), -180, 180));
+                updateProperty('av.roll', Fov.clamp(startRoll + 0.5 * (startY - mouse.y), -180, 180));
             } else {
-                updateProperty('av.yaw', clamp(startYaw + 0.2 * (startX - mouse.x), -180, 180));
-                updateProperty('av.pitch', clamp(startPitch + 0.1 * (mouse.y - startY), -180, 180));
+                updateProperty('av.yaw', Fov.clamp(startYaw + 0.2 * (startX - mouse.x), -180, 180));
+                updateProperty('av.pitch', Fov.clamp(startPitch + 0.1 * (mouse.y - startY), -180, 180));
             }
         }
         onWheel: wheel => {
             if (!isSimpleKeyframesActive())
                 return;
             initializeSimpleKeyframes();
+            const output = Fov.normalizeProjection(filter.get('av.output'), 'flat');
+            const currentHFov = filter.getDouble('av.h_fov', getPosition());
             const delta = 0.03 * wheel.angleDelta.y;
-            const hFov = clamp(filter.getDouble('av.h_fov', getPosition()) + delta, 0, 360);
+            const hFov = Fov.round(Fov.clamp(currentHFov + delta, Fov.MIN_FOV, Fov.max(output)));
+            if (hFov === currentHFov)
+                return;
+            if (Fov.isLinked(filter.get('shotcut:linkFov'))) {
+                filter.blockSignals = true;
+                updateProperty('av.v_fov', Fov.linkedPeer(true, hFov, output, profile));
+                filter.blockSignals = false;
+            }
             updateProperty('av.h_fov', hFov);
-            if (isLinkFovEnabled())
-                updateProperty('av.v_fov', hFov);
         }
     }
 }
