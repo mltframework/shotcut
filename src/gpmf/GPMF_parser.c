@@ -1663,12 +1663,21 @@ GPMF_ERR GPMF_ScaledData(GPMF_stream *ms, void *buffer, uint32_t buffersize, uin
 						}
 					}
 
-					GPMF_FormattedData(&fs, scal_buffer, scal_buffersize, 0, scal_count);
+					if ((uint64_t)scal_count * (uint64_t)scal_typesize > scal_buffersize)
+					{
+						ret = GPMF_ERROR_MEMORY;
+						goto cleanup;
+					}
+
+					ret = GPMF_FormattedData(&fs, scal_buffer, scal_buffersize, 0, scal_count);
+					if (ret != GPMF_OK)
+						goto cleanup;
 
 					scal_data = (uint32_t *)scal_buffer;
 					break;
 				default:
-					return GPMF_ERROR_SCALE_NOT_SUPPORTED;
+					ret = GPMF_ERROR_SCALE_NOT_SUPPORTED;
+					goto cleanup;
 					break;
 				}
 			}
@@ -1702,17 +1711,25 @@ GPMF_ERR GPMF_ScaledData(GPMF_stream *ms, void *buffer, uint32_t buffersize, uin
 					mtrx_sample_size = GPMF_SAMPLE_SIZE(fs.buffer[fs.pos + 1]);
 					mtrx_typesize = GPMF_SizeofType((GPMF_SampleType)mtrx_type);
 					mtrx_found_size = mtrx_count * mtrx_sample_size / mtrx_typesize;
+					if (elements > 8 || (uint64_t)elements * (uint64_t)elements * (uint64_t)mtrx_typesize > mtrx_buffersize)
+					{
+						ret = GPMF_ERROR_MEMORY;
+						goto cleanup;
+					}
 					if (mtrx_found_size != matrix_size)  // e.g XYZ is a 3x3 matrix, RGBA is a 4x4 matrix
 					{
 						ret = GPMF_ERROR_SCALE_COUNT;
 						goto cleanup;
 					}
-					
-					GPMF_FormattedData(&fs, mtrx_buffer, mtrx_buffersize, 0, mtrx_count);
+
+					ret = GPMF_FormattedData(&fs, mtrx_buffer, mtrx_buffersize, 0, mtrx_count);
+					if (ret != GPMF_OK)
+						goto cleanup;
 					mtrx_data = (uint32_t *)mtrx_buffer;
 					break;
 				default:
-					return GPMF_ERROR_SCALE_NOT_SUPPORTED;
+					ret = GPMF_ERROR_SCALE_NOT_SUPPORTED;
+					goto cleanup;
 					break;
 				}
 
@@ -1746,6 +1763,12 @@ GPMF_ERR GPMF_ScaledData(GPMF_stream *ms, void *buffer, uint32_t buffersize, uin
 				if (orio_len == orin_len && orin_len > 1 && orio_len == elements)
 				{
 					uint32_t x, y, pos = 0;
+
+					if (elements > 8 || (uint64_t)elements * (uint64_t)elements * (uint64_t)output_sample_size > mtrx_buffersize)
+					{
+						ret = GPMF_ERROR_MEMORY;
+						goto cleanup;
+					}
 
 					mtrx_data = (uint32_t*)mtrx_buffer;
 					mtrx_type = outputType;
@@ -1922,6 +1945,9 @@ GPMF_ERR GPMF_Decompress(GPMF_stream *ms, uint32_t *localbuf, uint32_t localbuf_
 
 		memset(localbuf, 0, localbuf_size); 
 
+		if (ms->buffer_size_longs < 3 || ms->pos > ms->buffer_size_longs - 3)
+			return GPMF_ERROR_MEMORY;
+
 		// unpack here
 		GPMF_SampleType type = (GPMF_SampleType)GPMF_SAMPLE_TYPE(ms->buffer[ms->pos + 2]);// The first 32-bit of data, is the uncomresseded type-size-repeat
 		uint8_t *start = (uint8_t *)&ms->buffer[ms->pos + 3];
@@ -1930,13 +1956,19 @@ GPMF_ERR GPMF_Decompress(GPMF_stream *ms, uint32_t *localbuf, uint32_t localbuf_
 		uint16_t *compressed_data;
 		uint32_t sample_size = GPMF_SAMPLE_SIZE(ms->buffer[ms->pos + 2]);
 		uint32_t sizeoftype = GPMF_SizeofType(type);
-		if(sizeoftype == 0) 
+		if (sizeoftype == 0)
 			return GPMF_ERROR_MEMORY;
 		uint32_t chn = 0, channels = sample_size / sizeoftype;
 		uint32_t compressed_size = GPMF_DATA_PACKEDSIZE(ms->buffer[ms->pos + 1]);
 		uint32_t uncompressed_size = GPMF_DATA_PACKEDSIZE(ms->buffer[ms->pos + 2]);
+		size_t available_bytes = (size_t)(ms->buffer_size_longs - ms->pos - 3) * 4;
+		if (compressed_size < 4)
+			return GPMF_ERROR_MEMORY;
+		size_t payload_bytes = (size_t)(compressed_size - 4);
+		if (payload_bytes > available_bytes)
+			payload_bytes = available_bytes;
 
-		if (sizeoftype == 0 && localbuf_size < uncompressed_size)
+		if (channels == 0 || localbuf_size < uncompressed_size)
 			return GPMF_ERROR_MEMORY;
 
 		int signed_type = 1;
@@ -1966,7 +1998,7 @@ GPMF_ERR GPMF_Decompress(GPMF_stream *ms, uint32_t *localbuf, uint32_t localbuf_
 		int32_t last;
 		uint32_t pos, end = 0;
 
-		if(sample_size > compressed_size)
+		if (sample_size > payload_bytes || sample_size > localbuf_size)
 			return GPMF_ERROR_MEMORY;
 			
 		memcpy(&buf_u8[0], start, sample_size);
@@ -1977,7 +2009,7 @@ GPMF_ERR GPMF_Decompress(GPMF_stream *ms, uint32_t *localbuf, uint32_t localbuf_
 		{
 			pos = 1;
 
-			if (sOffset >= localbuf_size)
+			if (sOffset + sizeoftype > payload_bytes)
 				return GPMF_ERROR_MEMORY;
 
 			switch ((int)sizeoftype * signed_type)
@@ -1991,7 +2023,7 @@ GPMF_ERR GPMF_Decompress(GPMF_stream *ms, uint32_t *localbuf, uint32_t localbuf_
 						
 			sOffset = ((sOffset + 1) & (uint32_t)~1); //16-bit aligned compressed data
 
-			if (sOffset >= compressed_size)
+			if (sOffset + 4 > payload_bytes)
 				return GPMF_ERROR_MEMORY;
 
 			compressed_data = (uint16_t *)&start[sOffset];
@@ -2087,7 +2119,7 @@ GPMF_ERR GPMF_Decompress(GPMF_stream *ms, uint32_t *localbuf, uint32_t localbuf_
 							nextBits -= needed;
 							if (nextBits <= 0)
 							{
-								if(((size_t)compressed_data - (size_t)start) >= compressed_size)
+								if (((size_t)compressed_data - (size_t)start) + 2 > payload_bytes)
 									return GPMF_ERROR_MEMORY;
 								nextWord = BYTESWAP16(*compressed_data);
 								compressed_data++;
@@ -2147,7 +2179,7 @@ GPMF_ERR GPMF_Decompress(GPMF_stream *ms, uint32_t *localbuf, uint32_t localbuf_
 					nextBits -= needed;
 					if (nextBits <= 0)
 					{
-						if (((size_t)compressed_data - (size_t)start) >= compressed_size)
+						if (((size_t)compressed_data - (size_t)start) + 2 > payload_bytes)
 							return GPMF_ERROR_MEMORY;
 						nextWord = BYTESWAP16(*compressed_data);
 						compressed_data++;

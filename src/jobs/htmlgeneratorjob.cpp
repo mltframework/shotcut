@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025 Meltytech, LLC
+ * Copyright (c) 2025-2026 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -47,7 +47,7 @@ HtmlGeneratorJob::HtmlGeneratorJob(const QString &name,
     , m_outputPath(outputPath)
     , m_duration(duration)
     , m_generator(nullptr)
-    , m_isGeneratingFrames(true)
+    , m_isGeneratingFrames(false)
     , m_previousPercent(0)
 {
     setTarget(outputPath);
@@ -66,10 +66,26 @@ HtmlGeneratorJob::HtmlGeneratorJob(const QString &name,
     m_successActions << action;
 }
 
+void HtmlGeneratorJob::finishWithFailure()
+{
+    QMetaObject::invokeMethod(
+        this,
+        [this]() {
+            if (!isFinished())
+                AbstractJob::onFinished(1, QProcess::NormalExit);
+        },
+        Qt::QueuedConnection);
+}
+
 void HtmlGeneratorJob::start()
 {
+    AbstractJob::start();
+    setPauseActionsEnabled(false);
+
     if (!m_tempDir || !m_tempDir->isValid()) {
         LOG_ERROR() << "Invalid temp directory";
+        appendToLog(tr("Failed to create temporary directory for HTML animation frames.\n"));
+        finishWithFailure();
         return;
     }
 
@@ -78,6 +94,8 @@ void HtmlGeneratorJob::start()
     QFile htmlFile(m_htmlFilePath);
     if (!htmlFile.open(QIODevice::WriteOnly)) {
         LOG_ERROR() << "Failed to create HTML file:" << htmlFile.errorString();
+        appendToLog(tr("Failed to create HTML file: %1\n").arg(htmlFile.errorString()));
+        finishWithFailure();
         return;
     }
     htmlFile.write(m_html.toUtf8());
@@ -94,6 +112,7 @@ void HtmlGeneratorJob::start()
             &HtmlGenerator::imageReady,
             this,
             &HtmlGeneratorJob::onAnimationFramesReady);
+    connect(m_generator, &HtmlGenerator::failed, this, &HtmlGeneratorJob::onHtmlGeneratorFailed);
     connect(m_generator,
             &HtmlGenerator::progressUpdate,
             this,
@@ -103,7 +122,6 @@ void HtmlGeneratorJob::start()
     const QSize size(qRound(MLT.profile().width() * MLT.profile().sar()), MLT.profile().height());
 
     // Start the animation capture
-    AbstractJob::start();
     m_isGeneratingFrames = true;
 
     m_generator->launchBrowser(Settings.chromiumPath(), url, size, m_tempDir->path());
@@ -111,8 +129,52 @@ void HtmlGeneratorJob::start()
     LOG_DEBUG() << "Started HTML animation generation:" << url;
 }
 
+void HtmlGeneratorJob::stop()
+{
+    if (isFinished())
+        return;
+    if (!ran()) {
+        cancel();
+        return;
+    }
+    setKilled(true);
+    setPauseActionsEnabled(false);
+    if (m_isGeneratingFrames) {
+        m_isGeneratingFrames = false;
+        if (m_generator) {
+            m_generator->cancel();
+            m_generator->deleteLater();
+            m_generator = nullptr;
+        }
+        finishWithFailure();
+        return;
+    }
+    AbstractJob::stop();
+}
+
+void HtmlGeneratorJob::onHtmlGeneratorFailed(const QString &error)
+{
+    if (!m_isGeneratingFrames)
+        return;
+    m_isGeneratingFrames = false;
+    if (m_generator) {
+        m_generator->deleteLater();
+        m_generator = nullptr;
+    }
+    appendToLog(error + QLatin1Char('\n'));
+    finishWithFailure();
+}
+
 void HtmlGeneratorJob::onAnimationFramesReady()
 {
+    if (!m_isGeneratingFrames || stopped()) {
+        if (m_generator) {
+            m_generator->deleteLater();
+            m_generator = nullptr;
+        }
+        return;
+    }
+
     LOG_DEBUG() << "Animation frames ready, starting FFmpeg conversion";
     m_isGeneratingFrames = false;
     emit progressUpdated(m_item, 80); // Frames generation is done
@@ -137,9 +199,9 @@ void HtmlGeneratorJob::onAnimationFramesReady()
 
     setReadChannel(QProcess::StandardError);
     LOG_DEBUG() << ffmpegPath.absoluteFilePath() + " " + args.join(' ');
+    setPauseActionsEnabled(true);
 
-    // Start FFmpeg process (this will call AbstractJob::start with program and args)
-    AbstractJob::start(ffmpegPath.absoluteFilePath(), args);
+    startProcess(ffmpegPath.absoluteFilePath(), args);
 }
 
 void HtmlGeneratorJob::onReadyRead()

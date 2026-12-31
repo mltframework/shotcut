@@ -820,6 +820,111 @@ private slots:
         GPMF_Free(&stream);
     }
 
+    void gpmfScaledAndCompressedBoundsRejected()
+    {
+        auto makeStream = [](const QByteArray &strmBody) {
+            const QByteArray strm
+                = makeGpmfKlv("STRM", 0, 1, static_cast<uint16_t>(strmBody.size()), strmBody);
+            QByteArray devc = makeGpmfKlv("DEVC", 0, 1, static_cast<uint16_t>(strm.size()), strm);
+            while (devc.size() % 4 != 0)
+                devc.append('\0');
+            return devc;
+        };
+
+        // 1. 65-element sample with 65 float SCAL values (260 bytes > 256-byte scal_buffer).
+        {
+            QByteArray scalBytes(65 * 4, '\0');
+            QByteArray dataBytes(65 * 2, '\0');
+            QByteArray body = makeGpmfKlv("SCAL", 'f', 4, 65, scalBytes)
+                              + makeGpmfKlv("CORI", 's', 130, 1, dataBytes);
+            QByteArray payload = makeStream(body);
+            GPMF_stream stream = {};
+            QCOMPARE(GPMF_Init(&stream,
+                               reinterpret_cast<uint32_t *>(payload.data()),
+                               static_cast<uint32_t>(payload.size())),
+                     GPMF_OK);
+            QCOMPARE(GPMF_FindNext(&stream, STR2FOURCC("CORI"), GPMF_RECURSE_LEVELS), GPMF_OK);
+            QVector<double> out(65, 0.0);
+            QCOMPARE(GPMF_ScaledData(&stream,
+                                     out.data(),
+                                     static_cast<uint32_t>(out.size() * sizeof(double)),
+                                     0,
+                                     1,
+                                     GPMF_TYPE_DOUBLE),
+                     GPMF_ERROR_MEMORY);
+            GPMF_Free(&stream);
+        }
+
+        // 2. 6-element sample with 6x6 double MTRX (288 bytes > 256-byte mtrx_buffer).
+        {
+            QByteArray mtrxBytes(36 * 8, '\0');
+            QByteArray dataBytes(6 * 2, '\0');
+            QByteArray body = makeGpmfKlv("MTRX", 'd', 48, 6, mtrxBytes)
+                              + makeGpmfKlv("CORI", 's', 12, 1, dataBytes);
+            QByteArray payload = makeStream(body);
+            GPMF_stream stream = {};
+            QCOMPARE(GPMF_Init(&stream,
+                               reinterpret_cast<uint32_t *>(payload.data()),
+                               static_cast<uint32_t>(payload.size())),
+                     GPMF_OK);
+            QCOMPARE(GPMF_FindNext(&stream, STR2FOURCC("CORI"), GPMF_RECURSE_LEVELS), GPMF_OK);
+            QVector<double> out(6, 0.0);
+            QCOMPARE(GPMF_ScaledData(&stream,
+                                     out.data(),
+                                     static_cast<uint32_t>(out.size() * sizeof(double)),
+                                     0,
+                                     1,
+                                     GPMF_TYPE_DOUBLE),
+                     GPMF_ERROR_MEMORY);
+            GPMF_Free(&stream);
+        }
+
+        // 3. 6-element sample with matching ORIN/ORIO strings and double output (6x6x8 = 288 > 256).
+        {
+            QByteArray dataBytes(6 * 2, '\0');
+            QByteArray body = makeGpmfKlv("ORIN", 'c', 6, 1, QByteArray("ABCDEF", 6))
+                              + makeGpmfKlv("ORIO", 'c', 6, 1, QByteArray("ABCDEF", 6))
+                              + makeGpmfKlv("CORI", 's', 12, 1, dataBytes);
+            QByteArray payload = makeStream(body);
+            GPMF_stream stream = {};
+            QCOMPARE(GPMF_Init(&stream,
+                               reinterpret_cast<uint32_t *>(payload.data()),
+                               static_cast<uint32_t>(payload.size())),
+                     GPMF_OK);
+            QCOMPARE(GPMF_FindNext(&stream, STR2FOURCC("CORI"), GPMF_RECURSE_LEVELS), GPMF_OK);
+            QVector<double> out(6, 0.0);
+            QCOMPARE(GPMF_ScaledData(&stream,
+                                     out.data(),
+                                     static_cast<uint32_t>(out.size() * sizeof(double)),
+                                     0,
+                                     1,
+                                     GPMF_TYPE_DOUBLE),
+                     GPMF_ERROR_MEMORY);
+            GPMF_Free(&stream);
+        }
+
+        // 4. Truncated compressed CORI: declares 2x 8-byte samples but only contains descriptor + 1st sample.
+        {
+            QByteArray compData;
+            compData.append('s');
+            compData.append(static_cast<char>(8));
+            appendBE16(compData, 2); // uncompressed header: 2 samples of 8 bytes = 16 bytes
+            compData.append(QByteArray(8, '\0')); // 1st sample only; missing quantizer & bitstream
+            QByteArray body
+                = makeGpmfKlv("CORI", '#', static_cast<uint8_t>(compData.size()), 1, compData);
+            QByteArray payload = makeStream(body);
+            GPMF_stream stream = {};
+            QCOMPARE(GPMF_Init(&stream,
+                               reinterpret_cast<uint32_t *>(payload.data()),
+                               static_cast<uint32_t>(payload.size())),
+                     GPMF_OK);
+            QCOMPARE(GPMF_FindNext(&stream, STR2FOURCC("CORI"), GPMF_RECURSE_LEVELS), GPMF_OK);
+            uint32_t outBuf[16] = {};
+            QCOMPARE(GPMF_Decompress(&stream, outBuf, sizeof(outBuf)), GPMF_ERROR_MEMORY);
+            GPMF_Free(&stream);
+        }
+    }
+
     void realSampleFileIfConfigured()
     {
         const QString sample = qEnvironmentVariable("SHOTCUT_TEST_GOPRO360_FILE");

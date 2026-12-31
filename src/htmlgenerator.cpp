@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025 Meltytech, LLC
+ * Copyright (c) 2025-2026 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -36,6 +36,9 @@ HtmlGenerator::HtmlGenerator(QObject *parent)
     connect(m_webSocket, &QWebSocket::connected, this, &HtmlGenerator::onWebSocketConnected);
     connect(m_webSocket, &QWebSocket::textMessageReceived, this, &HtmlGenerator::onMessageReceived);
     connect(m_webSocket, &QWebSocket::disconnected, this, &HtmlGenerator::onWebSocketDisconnected);
+    connect(m_webSocket, &QWebSocket::errorOccurred, this, [this](QAbstractSocket::SocketError) {
+        fail(QStringLiteral("Chrome DevTools WebSocket error: %1").arg(m_webSocket->errorString()));
+    });
 }
 
 HtmlGenerator::~HtmlGenerator()
@@ -45,6 +48,37 @@ HtmlGenerator::~HtmlGenerator()
         m_chromeProcess->waitForFinished(2000);
         m_chromeProcess->kill();
     }
+}
+
+void HtmlGenerator::cancel()
+{
+    if (m_canceled)
+        return;
+    m_canceled = true;
+    if (m_animationTimer)
+        m_animationTimer->stop();
+    if (m_webSocket)
+        m_webSocket->close();
+    if (m_chromeProcess && m_chromeProcess->state() != QProcess::NotRunning) {
+        m_chromeProcess->terminate();
+        if (!m_chromeProcess->waitForFinished(1000))
+            m_chromeProcess->kill();
+    }
+}
+
+void HtmlGenerator::fail(const QString &error)
+{
+    if (isDone())
+        return;
+    m_failed = true;
+    LOG_ERROR() << error;
+    if (m_animationTimer)
+        m_animationTimer->stop();
+    if (m_webSocket)
+        m_webSocket->close();
+    if (m_chromeProcess && m_chromeProcess->state() != QProcess::NotRunning)
+        m_chromeProcess->terminate();
+    emit failed(error);
 }
 
 void HtmlGenerator::setAnimationParameters(double fps, int duration)
@@ -90,8 +124,8 @@ void HtmlGenerator::launchBrowser(const QString &executablePath,
     m_chromeProcess->start(executablePath, arguments);
 
     if (!m_chromeProcess->waitForStarted(5000)) {
-        LOG_ERROR() << "Failed to start browser process";
         Settings.setChromiumPath(QString());
+        fail(QStringLiteral("Failed to start browser process."));
         return;
     }
 
@@ -101,14 +135,23 @@ void HtmlGenerator::launchBrowser(const QString &executablePath,
 
 void HtmlGenerator::connectToBrowser()
 {
+    if (isDone())
+        return;
     // Get the list of pages from Chrome
     QNetworkRequest request(QUrl("http://localhost:9222/json/list"));
     QNetworkReply *reply = m_networkManager->get(request);
 
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        if (isDone()) {
+            reply->deleteLater();
+            return;
+        }
         if (reply->error() != QNetworkReply::NoError) {
-            LOG_ERROR() << "Failed to get Chrome debug info:" << reply->errorString();
+            const QString err
+                = QStringLiteral("Failed to get Chrome debug info: %1").arg(reply->errorString());
             Settings.setChromiumPath(QString());
+            reply->deleteLater();
+            fail(err);
             return;
         }
 
@@ -139,12 +182,21 @@ void HtmlGenerator::connectToBrowser()
 
 void HtmlGenerator::createNewPage()
 {
+    if (isDone())
+        return;
     QNetworkRequest request(QUrl("http://localhost:9222/json/new"));
     auto *reply = m_networkManager->get(request);
 
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        if (isDone()) {
+            reply->deleteLater();
+            return;
+        }
         if (reply->error() != QNetworkReply::NoError) {
-            LOG_ERROR() << "Failed to create new page:" << reply->errorString();
+            const QString err
+                = QStringLiteral("Failed to create new page: %1").arg(reply->errorString());
+            reply->deleteLater();
+            fail(err);
             return;
         }
 
@@ -153,7 +205,8 @@ void HtmlGenerator::createNewPage()
         const auto webSocketUrl = page["webSocketDebuggerUrl"].toString();
 
         if (webSocketUrl.isEmpty()) {
-            LOG_ERROR() << "No WebSocket URL found in new page response";
+            reply->deleteLater();
+            fail(QStringLiteral("No WebSocket URL found in new page response."));
             return;
         }
 
@@ -165,6 +218,8 @@ void HtmlGenerator::createNewPage()
 
 void HtmlGenerator::onWebSocketConnected()
 {
+    if (isDone())
+        return;
     LOG_DEBUG() << "Connected to Chrome DevTools";
 
     // Enable Runtime and Page events
@@ -195,6 +250,8 @@ void HtmlGenerator::onWebSocketConnected()
 
 void HtmlGenerator::onMessageReceived(const QString &message)
 {
+    if (isDone())
+        return;
     // if (!message.contains("\"data\""))
     //     LOG_DEBUG() << "Received message:" << message;
 
@@ -228,13 +285,17 @@ void HtmlGenerator::onMessageReceived(const QString &message)
 void HtmlGenerator::onWebSocketDisconnected()
 {
     LOG_DEBUG() << "Disconnected from Chrome DevTools";
+    if (!isDone())
+        fail(QStringLiteral("Disconnected from Chrome DevTools before capture completed."));
 }
 
 void HtmlGenerator::onChromeProcessFinished(int exitCode, QProcess::ExitStatus exitStatus)
 {
-    // Q_UNUSED(exitCode)
     Q_UNUSED(exitStatus)
     LOG_DEBUG() << "Chrome process finished" << exitCode;
+    if (!isDone()) {
+        fail(QStringLiteral("Chrome process exited prematurely with code %1.").arg(exitCode));
+    }
 }
 
 void HtmlGenerator::onChromeProcessError(QProcess::ProcessError error)
@@ -245,16 +306,18 @@ void HtmlGenerator::onChromeProcessError(QProcess::ProcessError error)
         return;
     }
 
-    LOG_ERROR() << "Chrome process error:" << error;
+    fail(QStringLiteral("Chrome process error: %1").arg(m_chromeProcess->errorString()));
 }
 
 void HtmlGenerator::startAnimationCapture()
 {
+    if (isDone())
+        return;
     // Create output directory
     const QDir outputDir(m_outputPath);
     if (!outputDir.exists()) {
         if (!outputDir.mkpath(".")) {
-            LOG_ERROR() << "Failed to create output directory:" << m_outputPath;
+            fail(QStringLiteral("Failed to create output directory: %1").arg(m_outputPath));
             return;
         }
     }
@@ -278,6 +341,8 @@ void HtmlGenerator::startAnimationCapture()
 
 void HtmlGenerator::captureAnimationFrame()
 {
+    if (isDone())
+        return;
     if (m_currentFrame >= m_totalFrames) {
         completeAnimationCapture();
         return;
@@ -311,7 +376,7 @@ void HtmlGenerator::handleAnimationFrame(const QJsonObject &result)
         LOG_DEBUG() << "Captured frame" << (m_currentFrame + 1) << "/" << m_totalFrames;
         emit progressUpdate(float(m_currentFrame + 1) / m_totalFrames);
     } else {
-        LOG_ERROR() << "Failed to save frame:" << file.errorString();
+        fail(QStringLiteral("Failed to save frame: %1").arg(file.errorString()));
         return;
     }
 
@@ -352,6 +417,8 @@ void HtmlGenerator::completeAnimationCapture()
 
 void HtmlGenerator::takeScreenshot()
 {
+    if (isDone())
+        return;
     if (m_pendingScreenshot) {
         LOG_DEBUG() << "Screenshot already pending, skipping";
         return;
