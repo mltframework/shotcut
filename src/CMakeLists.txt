@@ -264,6 +264,7 @@ add_executable(shotcut WIN32 MACOSX_BUNDLE
   widgets/producerpreviewwidget.cpp widgets/producerpreviewwidget.h
   widgets/pulseaudiowidget.cpp widgets/pulseaudiowidget.h
   widgets/pulseaudiowidget.ui
+  widgets/quickwidgetreveal.cpp widgets/quickwidgetreveal.h
   widgets/resourcewidget.cpp widgets/resourcewidget.h
   widgets/scopes/audioloudnessscopewidget.cpp widgets/scopes/audioloudnessscopewidget.h
   widgets/scopes/audiopeakmeterscopewidget.cpp widgets/scopes/audiopeakmeterscopewidget.h

@@ -20,6 +20,7 @@
 #include "Logger.h"
 #include "qmltypes/qmlutilities.h"
 #include "settings.h"
+#include "widgets/quickwidgetreveal.h"
 
 #include <QDir>
 #include <QEvent>
@@ -68,6 +69,7 @@ Transcode360Dialog::Transcode360Dialog(const QString &message, QWidget *parent)
     layout->setSizeConstraint(QLayout::SetFixedSize);
     layout->addWidget(m_quickWidget);
     m_quickWidget->setFocus();
+    QuickWidgetReveal::install(this);
 }
 
 Transcode360Dialog::~Transcode360Dialog()

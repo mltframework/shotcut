@@ -92,6 +92,7 @@
 #include "widgets/noisewidget.h"
 #include "widgets/plasmawidget.h"
 #include "widgets/pulseaudiowidget.h"
+#include "widgets/quickwidgetreveal.h"
 #include "widgets/textproducerwidget.h"
 #include "widgets/timelinepropertieswidget.h"
 #include "widgets/toneproducerwidget.h"
@@ -277,6 +278,8 @@ MainWindow::MainWindow()
         if (child->whatsThis().isEmpty() && !child->toolTip().isEmpty())
             child->setWhatsThis(child->toolTip());
     }
+
+    QuickWidgetReveal::install(this, [this]() { Database::singleton(this); });
 
     LOG_DEBUG() << "end";
 }
@@ -1115,7 +1118,7 @@ void MainWindow::connectVideoWidgetSignals()
             // event loop runs).
             auto filter = m_filterController->currentFilter();
             auto meta = filter ? m_filterController->attachedModel()->getMetadata(
-                            m_filterController->currentIndex())
+                                     m_filterController->currentIndex())
                                : nullptr;
             videoWidget->setCurrentFilter(filter, meta);
         },
@@ -3709,17 +3712,6 @@ void MainWindow::showEvent(QShowEvent *event)
     WindowsTaskbarButton::getInstance().setParentWindow(windowHandle());
 #endif
     onAutosaveTimeout();
-
-    QTimer::singleShot(400, this, [=]() {
-        Database::singleton(this);
-        this->setProperty("windowOpacity", 1.0);
-    });
-}
-
-void MainWindow::hideEvent(QHideEvent *event)
-{
-    Q_UNUSED(event)
-    setProperty("windowOpacity", 0.0);
 }
 
 void MainWindow::resizeEvent(QResizeEvent *event)

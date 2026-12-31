@@ -177,6 +177,7 @@ add_executable(test_transcode360dialog
   test_transcode360dialog.cpp
   ${CMAKE_SOURCE_DIR}/src/dialogs/transcode360dialog.cpp
   ${CMAKE_SOURCE_DIR}/src/settings.cpp
+  ${CMAKE_SOURCE_DIR}/src/widgets/quickwidgetreveal.cpp
 )
 target_compile_definitions(test_transcode360dialog PRIVATE
   SHOTCUT_QML_DIR="${CMAKE_SOURCE_DIR}/src/qml"

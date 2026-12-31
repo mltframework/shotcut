@@ -24,9 +24,12 @@ Rectangle {
 
     required property QtObject dialogModel
 
+    readonly property int minDialogWidth: 492
+    readonly property int contentMargin: 12
+
     color: dialogPalette.window
-    width: Math.max(492, Math.ceil(contentLayout.implicitWidth) + 24)
-    height: Math.ceil(contentLayout.implicitHeight) + 24
+    width: Math.max(minDialogWidth, Math.ceil(contentLayout.implicitWidth) + contentMargin * 2)
+    height: Math.ceil(contentLayout.implicitHeight) + contentMargin * 2
 
     SystemPalette {
         id: dialogPalette
@@ -75,7 +78,7 @@ Rectangle {
             left: parent.left
             right: parent.right
             top: parent.top
-            margins: 12
+            margins: root.contentMargin
         }
         spacing: 8
         Keys.onReturnPressed: dialogModel.accept()
@@ -86,7 +89,7 @@ Rectangle {
 
             objectName: "messageLabel"
             Layout.fillWidth: true
-            Layout.preferredWidth: 0
+            Layout.preferredWidth: root.minDialogWidth - root.contentMargin * 2
             text: dialogModel.message
             wrapMode: Text.WordWrap
             color: dialogPalette.windowText

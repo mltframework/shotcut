@@ -176,6 +176,13 @@ private slots:
         dialog.setAdvancedVisible(false);
         QTRY_COMPARE(dialog.height(), collapsedHeight);
 
+        // Verify hide/re-show stays visible with matching settled height and no warnings.
+        dialog.hide();
+        dialog.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+        QCOMPARE(dialog.windowOpacity(), 1.0);
+        QTRY_COMPARE(dialog.height(), collapsedHeight);
+
         dialog.setKeepAdvancedOpen(true);
         QVERIFY(Settings.convertAdvanced());
 
