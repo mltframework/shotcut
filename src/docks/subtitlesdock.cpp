@@ -620,19 +620,13 @@ void SubtitlesDock::editSubtitleTrack()
     SubtitlesModel::SubtitleTrack track = m_model->getTrack(currentIndex);
     SubtitleTrackDialog dialog(track.name, track.lang, this);
     if (dialog.exec() == QDialog::Accepted) {
-        QList<SubtitlesModel::SubtitleTrack> tracks = m_model->getTracks();
-        for (int t = 0; t < tracks.count(); t++) {
-            if (t == currentIndex) {
-                if (dialog.getName() == track.name && dialog.getLanguage() == track.lang) {
-                    // Nothing changed
-                    return;
-                }
-            } else {
-                if (dialog.getName() == track.name) {
-                    MAIN.showStatusMessage(tr("Subtitle track already exists: %1").arg(track.name));
-                    return;
-                }
-            }
+        if (dialog.getName() == track.name && dialog.getLanguage() == track.lang) {
+            // Nothing changed
+            return;
+        }
+        if (dialog.getName() != track.name && trackNameExists(dialog.getName())) {
+            MAIN.showStatusMessage(tr("Subtitle track already exists: %1").arg(dialog.getName()));
+            return;
         }
         track.name = dialog.getName();
         track.lang = dialog.getLanguage();
