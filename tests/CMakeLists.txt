@@ -146,3 +146,55 @@ add_executable(test_simplekeyframeseasing
 target_include_directories(test_simplekeyframeseasing PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_simplekeyframeseasing PRIVATE Qt6::Core Qt6::Test PkgConfig::mlt++)
 add_test(NAME simplekeyframeseasing COMMAND test_simplekeyframeseasing)
+
+add_executable(test_gpmf360
+  test_gpmf360.cpp
+  ${CMAKE_SOURCE_DIR}/src/gpmf/GPMF_parser.c
+  ${CMAKE_SOURCE_DIR}/src/gpmf/gpmfmp4reader.cpp
+  ${CMAKE_SOURCE_DIR}/src/gpmf/gpmfeuler.cpp
+)
+target_include_directories(test_gpmf360 PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_gpmf360 PRIVATE Qt6::Core Qt6::Test)
+add_test(NAME gpmf360 COMMAND test_gpmf360)
+
+add_executable(test_gopro360encode
+  test_gopro360encode.cpp
+  ${CMAKE_SOURCE_DIR}/src/gopro360encode.cpp
+)
+target_include_directories(test_gopro360encode PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_gopro360encode PRIVATE Qt6::Core Qt6::Test)
+add_test(NAME gopro360encode COMMAND test_gopro360encode)
+
+add_executable(test_transcode360dialog
+  test_transcode360dialog.cpp
+  ${CMAKE_SOURCE_DIR}/src/dialogs/transcode360dialog.cpp
+  ${CMAKE_SOURCE_DIR}/src/settings.cpp
+)
+target_include_directories(test_transcode360dialog PRIVATE
+  ${CMAKE_SOURCE_DIR}/src
+  ${CMAKE_SOURCE_DIR}/CuteLogger/include
+)
+target_link_libraries(test_transcode360dialog PRIVATE
+  Qt6::Core
+  Qt6::Multimedia
+  Qt6::Test
+  Qt6::Widgets
+  CuteLogger
+  PkgConfig::mlt++
+)
+add_test(NAME transcode360dialog COMMAND test_transcode360dialog -platform offscreen)
+
+add_executable(test_spatialmedia64
+  test_spatialmedia64.cpp
+  ${CMAKE_SOURCE_DIR}/src/spatialmedia/box.cpp
+  ${CMAKE_SOURCE_DIR}/src/spatialmedia/container.cpp
+  ${CMAKE_SOURCE_DIR}/src/spatialmedia/mpeg4_container.cpp
+  ${CMAKE_SOURCE_DIR}/src/spatialmedia/sa3d.cpp
+  ${CMAKE_SOURCE_DIR}/src/spatialmedia/spatialmedia.cpp
+)
+target_include_directories(test_spatialmedia64 PRIVATE
+  ${CMAKE_SOURCE_DIR}/src
+  ${CMAKE_SOURCE_DIR}/CuteLogger/include
+)
+target_link_libraries(test_spatialmedia64 PRIVATE Qt6::Core Qt6::Test CuteLogger)
+add_test(NAME spatialmedia64 COMMAND test_spatialmedia64)

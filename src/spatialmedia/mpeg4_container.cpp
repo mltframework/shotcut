@@ -43,7 +43,12 @@ std::unique_ptr<Mpeg4Container> Mpeg4Container::load ( std::fstream &fsIn ) //, 
 {
   // Load the mpeg4 file structure of a file.
 //  fsIn.seekg ( 0, 2 );
-  int32_t iSize = fsIn.tellg ( );
+  const std::streampos posEnd = fsIn.tellg ( );
+  if ( posEnd <= 0 )  {
+    std::cerr << "Error, invalid .mp4 file size." << std::endl;
+    return nullptr;
+  }
+  const uint64_t iSize = static_cast<uint64_t>(posEnd);
   std::vector<Box *> list = load_multiple ( fsIn, 0, iSize );
 
   if ( list.empty ( ) )  {
@@ -109,25 +114,27 @@ void Mpeg4Container::print_structure ( const char *pIndent )
   }
 }
 
-void Mpeg4Container::save ( std::fstream &fsIn, std::fstream &fsOut, int32_t )
+void Mpeg4Container::save ( std::fstream &fsIn, std::fstream &fsOut, int64_t, const std::atomic<bool> *cancel )
 {
   // Save mpeg4 filecontent to file.
   resize ( );
-  uint32_t iNewPos = 0;
+  uint64_t iNewPos = 0;
   std::vector<Box *>::iterator it = m_listContents.begin ( );
   while ( it != m_listContents.end () )  {
     Box *pBox = *it++;
     if ( memcmp( pBox->m_name, constants::TAG_MDAT, 4 ) == 0 )  {
-      iNewPos += pBox->m_iHeaderSize;
+      iNewPos += pBox->outputHeaderSize ( );
       break;
     }
     iNewPos += pBox->size ( );
   }
-  uint32_t iDelta = iNewPos - m_iFirstMDatPos;
+  const int64_t iDelta = static_cast<int64_t>(iNewPos) - static_cast<int64_t>(m_iFirstMDatPos);
   it = m_listContents.begin ( );
   while ( it != m_listContents.end () )  {
     Box *pBox = *it++; 
-    pBox->save ( fsIn, fsOut, iDelta );
+    pBox->save ( fsIn, fsOut, iDelta, cancel );
+    if ( ! fsOut )
+      return;
   }
 }
 

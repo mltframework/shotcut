@@ -41,7 +41,9 @@ public:
     QStandardItem *standardItem();
     bool ran() const;
     bool stopped() const;
-    bool isFinished() const { return (ran() && state() != QProcess::Running); }
+    bool isRunning() const { return m_ran && !m_completed; }
+    bool isFinished() const { return m_completed; }
+    bool succeeded() const { return m_completed && m_success; }
     void appendToLog(const QString &);
     QString log() const;
     QString label() const { return m_label; }
@@ -77,6 +79,8 @@ signals:
     void finished(AbstractJob *job, bool isSuccess, QString failureTime = QString());
 
 protected:
+    void startProcess(const QString &program, const QStringList &arguments);
+    void setPauseActionsEnabled(bool enabled);
     void setKilled(bool = true);
     QList<QAction *> m_standardActions;
     QList<QAction *> m_successActions;

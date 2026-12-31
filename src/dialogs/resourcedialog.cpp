@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2023-2024 Meltytech, LLC
+ * Copyright (c) 2023-2026 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -22,6 +22,7 @@
 #include "qmltypes/qmlapplication.h"
 #include "transcodedialog.h"
 #include "transcoder.h"
+#include "util.h"
 #include "widgets/resourcewidget.h"
 
 #include <QDialogButtonBox>
@@ -99,17 +100,32 @@ void ResourceDialog::convert()
         return;
     }
 
-    TranscodeDialog
-        dialog(tr("Choose an edit-friendly format below and then click OK to choose a file name. "
-                  "After choosing a file name, a job is created. "
-                  "When it is done, double-click the job to open it.\n"),
-               MLT.profile().progressive(),
-               this);
-    dialog.setWindowTitle(tr("Convert..."));
-    dialog.setWindowModality(QmlApplication::dialogModality());
-    Transcoder transcoder;
-    transcoder.setProducers(producers);
-    transcoder.convert(dialog);
+    QList<Mlt::Producer> gopro360Producers;
+    QList<Mlt::Producer> regularProducers;
+    for (Mlt::Producer &producer : producers) {
+        if (Util::isGoPro360(&producer))
+            gopro360Producers.append(producer);
+        else
+            regularProducers.append(producer);
+    }
+
+    if (!gopro360Producers.isEmpty()) {
+        Transcoder::convert360(gopro360Producers, this);
+    }
+
+    if (!regularProducers.isEmpty()) {
+        TranscodeDialog dialog(
+            tr("Choose an edit-friendly format below and then click OK to choose a file name. "
+               "After choosing a file name, a job is created. "
+               "When it is done, double-click the job to open it.\n"),
+            MLT.profile().progressive(),
+            this);
+        dialog.setWindowTitle(tr("Convert..."));
+        dialog.setWindowModality(QmlApplication::dialogModality());
+        Transcoder transcoder;
+        transcoder.setProducers(regularProducers);
+        transcoder.convert(dialog);
+    }
     accept();
 }
 

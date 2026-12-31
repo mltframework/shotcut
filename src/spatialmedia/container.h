@@ -2,6 +2,7 @@
 /*****************************************************************************
  * 
  * Copyright 2016 Varol Okan. All rights reserved.
+ * Copyright (c) 2026 Meltytech, LLC
  * 
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -30,15 +31,15 @@ class Container : public Box
     Container ( uint32_t iPadding=0 );
     virtual ~Container ( );
 
-    static Box *load ( std::fstream &, uint32_t iPos, uint32_t iEnd );
-    static std::vector<Box *>load_multiple ( std::fstream &, uint32_t iPos, uint32_t iEnd );
+    static Box *load ( std::fstream &, uint64_t iPos, uint64_t iEnd );
+    static std::vector<Box *>load_multiple ( std::fstream &, uint64_t iPos, uint64_t iEnd, bool *ok = nullptr );
 
     void resize ( );
     virtual void print_structure ( const char * );
     void remove ( const char * );
     bool add    ( Box * );
     bool merge  ( Box * );
-    virtual void save ( std::fstream &, std::fstream &, int32_t );
+    virtual void save ( std::fstream &, std::fstream &, int64_t, const std::atomic<bool> *cancel = nullptr );
 
 public:
     uint32_t m_iPadding;

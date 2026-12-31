@@ -35,6 +35,13 @@ public:
     // Used when the first command fails. Retried once, without changing the output file.
     void setFallbackArgs(const QStringList &args);
 
+    static QString executablePath();
+    static QStringList drainStderrLines(QByteArray &buffer,
+                                        const QByteArray &chunk,
+                                        bool flushRemainder = false);
+    static double parseTimeToSeconds(const QString &time);
+    static bool parseProgressLine(const QString &line, double &duration, double &timeOut);
+
 public slots:
     virtual void stop();
 
@@ -46,8 +53,11 @@ protected slots:
     void onFinished(int exitCode, QProcess::ExitStatus exitStatus) override;
 
 private:
+    void processStderr(const QByteArray &chunk, bool flushRemainder = false);
+
     QStringList m_args;
     QStringList m_fallbackArgs;
+    QByteArray m_stderrBuffer;
     double m_duration;
     int m_previousPercent;
     bool m_isOpenLog;

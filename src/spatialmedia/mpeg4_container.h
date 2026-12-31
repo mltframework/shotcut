@@ -38,13 +38,13 @@ class Mpeg4Container : public Container
 
     void merge ( Box * );
     virtual void print_structure ( const char *p="" );
-    virtual void save ( std::fstream &, std::fstream &, int32_t );
+    virtual void save ( std::fstream &, std::fstream &, int64_t, const std::atomic<bool> *cancel = nullptr );
 
 public:
   Box *m_pMoovBox;
   Box *m_pFreeBox;
   Box *m_pFTYPBox;
   Mpeg4Container *m_pFirstMDatBox;
-  uint32_t m_iFirstMDatPos;
+  uint64_t m_iFirstMDatPos;
 };
 

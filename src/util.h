@@ -93,6 +93,7 @@ public:
     static QString getNextFile(const QString &filePath);
     static QString trcString(int trc);
     static bool trcIsSdrCompatible(int trc);
+    static bool isGoPro360(Mlt::Producer *producer);
     static QString getConversionAdvice(Mlt::Producer *producer);
     static mlt_color mltColorFromQColor(const QColor &color);
     static void offerSingleFileConversion(QString &message,

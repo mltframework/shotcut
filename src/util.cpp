@@ -824,13 +824,51 @@ bool Util::trcIsSdrCompatible(int trc)
     return trc <= 7 || trc == 11 || trc == 13 || trc == 14 || trc == 15 || trc == 18;
 }
 
+bool Util::isGoPro360(Mlt::Producer *producer)
+{
+    if (!producer || !producer->is_valid())
+        return false;
+    const QString resource = Util::GetFilenameFromProducer(producer);
+    if (!QFile::exists(resource) || !resource.endsWith(QLatin1String(".360"), Qt::CaseInsensitive))
+        return false;
+    if (producer->get_int("meta.media.nb_streams") <= 0)
+        producer->probe();
+    const int nbStreams = producer->get_int("meta.media.nb_streams");
+    int firstWidth = 0;
+    int firstHeight = 0;
+    int matchingVideoStreams = 0;
+    for (int i = 0; i < nbStreams; ++i) {
+        const QString typeKey = QStringLiteral("meta.media.%1.stream.type").arg(i);
+        if (QLatin1String(producer->get(typeKey.toLatin1().constData())) != QLatin1String("video"))
+            continue;
+        const int w = producer->get_int(
+            QStringLiteral("meta.media.%1.codec.width").arg(i).toLatin1().constData());
+        const int h = producer->get_int(
+            QStringLiteral("meta.media.%1.codec.height").arg(i).toLatin1().constData());
+        if (w <= 0 || h <= 0)
+            continue;
+        if (firstWidth == 0) {
+            firstWidth = w;
+            firstHeight = h;
+            matchingVideoStreams = 1;
+        } else if (w == firstWidth && h == firstHeight) {
+            ++matchingVideoStreams;
+        }
+    }
+    return matchingVideoStreams >= 2 && firstWidth >= firstHeight * 3;
+}
+
 QString Util::getConversionAdvice(Mlt::Producer *producer)
 {
     QString advice;
     producer->probe();
     QString resource = Util::GetFilenameFromProducer(producer);
     int trc = producer->get_int("meta.media.color_trc");
-    if (!Settings.isHdrCompatibleProcessingMode() && !Util::trcIsSdrCompatible(trc)) {
+    if (Util::isGoPro360(producer)) {
+        LOG_INFO() << resource << "is GoPro 360 spherical";
+        advice = QObject::tr("This file uses a proprietary spherical format that needs conversion "
+                             "to standard equirectangular.");
+    } else if (!Settings.isHdrCompatibleProcessingMode() && !Util::trcIsSdrCompatible(trc)) {
         QString trcString = Util::trcString(trc);
         LOG_INFO() << resource << "Probable HDR" << trcString;
         advice = QObject::tr("This file uses color transfer characteristics %1, which may result "
@@ -860,6 +898,11 @@ mlt_color Util::mltColorFromQColor(const QColor &color)
 
 void Util::offerSingleFileConversion(QString &message, Mlt::Producer *producer, QWidget *parent)
 {
+    if (Util::isGoPro360(producer)) {
+        Transcoder::convert360(producer, parent, message, true);
+        return;
+    }
+
     TranscodeDialog
         dialog(message.append(QObject::tr(
                    " Do you want to convert it to an edit-friendly format?\n\n"

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2012-2025 Meltytech, LLC
+ * Copyright (c) 2012-2026 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -47,9 +47,8 @@ void JobQueue::cleanup()
 {
     QMutexLocker locker(&m_mutex);
     foreach (AbstractJob *job, m_jobs) {
-        if (job->state() == QProcess::Running) {
+        if (job->isRunning()) {
             job->stop();
-            break;
         }
     }
     qDeleteAll(m_jobs);
@@ -182,7 +181,7 @@ void JobQueue::startNextJob()
     if (!m_jobs.isEmpty()) {
         foreach (AbstractJob *job, m_jobs) {
             // if there is already a job started or running, then exit
-            if (job->ran() && job->state() != QProcess::NotRunning)
+            if (job->isRunning())
                 break;
             // otherwise, start first non-started job and exit
             if (!job->ran()) {
@@ -237,7 +236,7 @@ bool JobQueue::isPaused() const
 bool JobQueue::hasIncomplete() const
 {
     foreach (AbstractJob *job, m_jobs) {
-        if (!job->ran() || job->state() == QProcess::Running)
+        if (!job->isFinished())
             return true;
     }
     return false;

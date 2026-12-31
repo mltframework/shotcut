@@ -188,7 +188,7 @@ bool AbstractJob::paused() const
     return m_isPaused;
 }
 
-void AbstractJob::start(const QString &program, const QStringList &arguments)
+void AbstractJob::startProcess(const QString &program, const QStringList &arguments)
 {
     QString prog = program;
     QStringList args = arguments;
@@ -201,15 +201,26 @@ void AbstractJob::start(const QString &program, const QStringList &arguments)
     }
 #endif
     QProcess::start(prog, args);
-    AbstractJob::start();
     m_actionPause->setEnabled(true);
     m_actionResume->setEnabled(false);
     m_isPaused = false;
 }
 
+void AbstractJob::setPauseActionsEnabled(bool enabled)
+{
+    m_actionPause->setEnabled(enabled && !m_isPaused);
+    m_actionResume->setEnabled(enabled && m_isPaused);
+}
+
+void AbstractJob::start(const QString &program, const QStringList &arguments)
+{
+    AbstractJob::start();
+    startProcess(program, arguments);
+}
+
 void AbstractJob::stop()
 {
-    if (paused()) {
+    if (paused() && state() == QProcess::Running && QProcess::processId() > 0) {
 #ifdef Q_OS_WIN
         ::DebugActiveProcessStop(QProcess::processId());
 #else
@@ -226,6 +237,8 @@ void AbstractJob::stop()
 
 void AbstractJob::pause()
 {
+    if (state() != QProcess::Running || QProcess::processId() <= 0)
+        return;
     m_isPaused = true;
     m_actionPause->setEnabled(false);
     m_actionResume->setEnabled(true);
@@ -240,6 +253,8 @@ void AbstractJob::pause()
 
 void AbstractJob::resume()
 {
+    if (state() != QProcess::Running || QProcess::processId() <= 0)
+        return;
     m_actionPause->setEnabled(true);
     m_actionResume->setEnabled(false);
     m_startingPercent = -1;

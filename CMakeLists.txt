@@ -14,7 +14,7 @@ project(shotcut
   VERSION ${SHOTCUT_VERSION}
   DESCRIPTION "cross-platform (Qt), open-source (GPLv3) video editor"
   HOMEPAGE_URL "https://www.shotcut.org"
-  LANGUAGES CXX
+  LANGUAGES C CXX
 )
 
 if(WIN32)
@@ -169,6 +169,7 @@ if(CLANG_FORMAT)
   if(ClangFormat_FOUND)
     file(GLOB_RECURSE FORMAT_FILES "src/*.h" "src/*.c" "src/*.cpp")
     # exclude 3rd party & generated source from format checking
+    list(FILTER FORMAT_FILES EXCLUDE REGEX "/.*/gpmf/GPMF_")
     list(FILTER FORMAT_FILES EXCLUDE REGEX "/.*/spatialmedia/")
     list(FILTER FORMAT_FILES EXCLUDE REGEX "/.*/defaultlayouts.h")
     list(FILTER FORMAT_FILES EXCLUDE REGEX "/.*/*_autogen/")

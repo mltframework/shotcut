@@ -24,6 +24,7 @@ jobs:
           do
             [[ $file =~ "./src/" ]] &&
             [[ ! $file =~ "spatialmedia" ]] &&
+            [[ ! $file =~ "/gpmf/GPMF_" ]] &&
             [[ ! $file =~ "defaultlayouts.h" ]] &&
             [[ ! $file =~ "_autogen" ]] &&
             FILTERED_FILES+=($file)
