@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2026 Meltytech, LLC
+ * Copyright (c) 2014-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -85,6 +85,10 @@ public:
     static void cameraFrameRateSize(const QByteArray &deviceName, qreal &frameRate, QSize &size);
     static bool ProducerIsTimewarp(Mlt::Producer *producer);
     static QString GetFilenameFromProducer(Mlt::Producer *producer, bool useOriginal = true);
+    // Returns a probed producer for the original media file, opening a temporary
+    // software-decoded avformat producer when `producer` is proxied or timewarped.
+    // Returns an invalid producer if the original media cannot be opened.
+    static Mlt::Producer originalMediaProducer(Mlt::Producer *producer);
     static double GetSpeedFromProducer(Mlt::Producer *producer);
     static QString updateCaption(Mlt::Producer *producer);
     static void passProducerProperties(Mlt::Producer *src, Mlt::Producer *dst);
@@ -93,6 +97,7 @@ public:
     static QString getNextFile(const QString &filePath);
     static QString trcString(int trc);
     static bool trcIsSdrCompatible(int trc);
+    static bool isGoPro360(Mlt::Producer *producer);
     static QString getConversionAdvice(Mlt::Producer *producer);
     static mlt_color mltColorFromQColor(const QColor &color);
     static void offerSingleFileConversion(QString &message,

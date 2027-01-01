@@ -19,6 +19,7 @@
 
 #include <iostream>
 #include <assert.h>
+#include <limits>
 #include <string.h>
 
 #include "constants.h"
@@ -36,18 +37,28 @@ Container::Container ( uint32_t iPadding )
 
 Container::~Container ( )
 {
+  Box::clear ( m_listContents );
 }
 
-Box *Container::load ( std::fstream &fs, uint32_t iPos, uint32_t iEnd )
+Box *Container::load ( std::fstream &fs, uint64_t iPos, uint64_t iEnd )
 {
 //  if ( iPos == 0 )
 //       iPos = fs.tellg ( );
 
-  fs.seekg ( iPos );
+  if ( iPos > iEnd || iEnd - iPos < 8 )  {
+    std::cerr << "Error, truncated container header at " << iPos << std::endl;
+    return NULL;
+  }
+
+  fs.seekg ( static_cast<std::streamoff>(iPos) );
   uint32_t iHeaderSize = 8;
   uint64_t iSize = readUint32 ( fs );
   char name[4];
   fs.read ( name, 4 );
+  if ( ! fs )  {
+    std::cerr << "Error, failed to read container header at " << iPos << std::endl;
+    return NULL;
+  }
 
   int32_t iArrSize = (int32_t)(sizeof(constants::CONTAINERS_LIST)/sizeof(constants::CONTAINERS_LIST[0]));
   bool bIsBox = true;
@@ -69,12 +80,17 @@ Box *Container::load ( std::fstream &fs, uint32_t iPos, uint32_t iEnd )
   }
 
   if( iSize == 1 )  {
+    if ( iEnd - iPos < 16 )  {
+      std::cerr << "Error, truncated extended container header at " << iPos << std::endl;
+      return NULL;
+    }
     iSize = readUint64 ( fs );
     iHeaderSize = 16;
+  } else if ( iSize == 0 ) {
+    iSize = iEnd - iPos;
   }
 
-  if ( iPos > iEnd || iSize < iHeaderSize
-       || iSize > static_cast<uint64_t>(iEnd - iPos) )  {
+  if ( ! fs || iSize < iHeaderSize || iSize > (iEnd - iPos) )  {
     std::cerr << "Error, invalid size " << iSize << " in " << name << " at " << iPos << std::endl;
     return NULL;
   }
@@ -83,13 +99,13 @@ Box *Container::load ( std::fstream &fs, uint32_t iPos, uint32_t iEnd )
   if ( memcmp ( name, constants::TAG_STSD, 4 ) == 0 )
     iPadding = 8;
 
-  uint32_t iCurrentPos = 0;
+  std::streampos iCurrentPos = 0;
   int16_t  iSampleDescVersion = 0;
   iArrSize = (int32_t)(sizeof(constants::SOUND_SAMPLE_DESCRIPTIONS)/sizeof(constants::SOUND_SAMPLE_DESCRIPTIONS[0]));
   for ( auto t=0; t<iArrSize; t++ )  {
     if ( memcmp ( name, constants::SOUND_SAMPLE_DESCRIPTIONS[t], 4 ) == 0 )  {
       iCurrentPos = fs.tellg ( );
-      fs.seekg ( iCurrentPos + 8 );
+      fs.seekg ( iCurrentPos + static_cast<std::streamoff>(8) );
       fs.read  ( (char *)&iSampleDescVersion, 2 );
       iSampleDescVersion = be16toh ( iSampleDescVersion );
       fs.seekg ( iCurrentPos );
@@ -118,12 +134,13 @@ Box *Container::load ( std::fstream &fs, uint32_t iPos, uint32_t iEnd )
   memcpy ( pNewBox->m_name, name, 4 );
   pNewBox->m_iPosition    = iPos;
   pNewBox->m_iHeaderSize  = iHeaderSize;
-  pNewBox->m_iContentSize = static_cast<uint32_t>(iSize - iHeaderSize);
+  pNewBox->m_iContentSize = iSize - iHeaderSize;
   pNewBox->m_iPadding     = iPadding;
+  bool childrenOk = true;
   pNewBox->m_listContents = load_multiple ( fs, iPos + iHeaderSize + iPadding,
-                                              iPos + static_cast<uint32_t>(iSize) );
+                                              iPos + iSize, &childrenOk );
 
-  if ( pNewBox->m_listContents.empty ( ) )  {
+  if ( ! childrenOk )  {
     delete pNewBox;
     return NULL;
   }
@@ -131,18 +148,22 @@ Box *Container::load ( std::fstream &fs, uint32_t iPos, uint32_t iEnd )
   return pNewBox;
 }
 
-std::vector<Box *> Container::load_multiple ( std::fstream &fs, uint32_t iPos, uint32_t iEnd )
+std::vector<Box *> Container::load_multiple ( std::fstream &fs, uint64_t iPos, uint64_t iEnd, bool *ok )
 {
+  if ( ok )
+    *ok = true;
   std::vector<Box *> list, empty;
   while ( iPos < iEnd )  {
     Box *pBox = load ( fs, iPos, iEnd );
     if ( ! pBox )  {
       std::cerr << "Error, failed to load box." << std::endl;
       clear ( list );
+      if ( ok )
+        *ok = false;
       return empty;
     }
     list.push_back ( pBox );
-    iPos = pBox->m_iPosition + pBox->size ( );
+    iPos = pBox->m_iPosition + pBox->inputSize ( );
   }
   return list;
 }
@@ -166,7 +187,7 @@ void Container::print_structure ( const char *pIndent )
 {
   // Prints the box structure and recurses on contents."""
   uint32_t iSize1 = m_iHeaderSize;
-  uint32_t iSize2 = m_iContentSize;
+  uint64_t iSize2 = m_iContentSize;
   std::cout <<  "{" << pIndent << "} {" << name ( ) << "} [{" << iSize1 << "}, {" << iSize2 << "}]" << std::endl;
 
   int32_t iCount = m_listContents.size ( );
@@ -247,22 +268,30 @@ bool Container::merge ( Box *pElem )
   return true;
 }
 
-void Container::save ( std::fstream &fsIn, std::fstream &fsOut, int32_t iDelta )
+void Container::save ( std::fstream &fsIn, std::fstream &fsOut, int64_t iDelta, const std::atomic<bool> *cancel )
 {
   // Saves box to out_fh reading uncached content from in_fh.
   // iDelta : file change size for updating stco and co64 files.
-  if ( m_iHeaderSize == 16 )  {
+  if ( cancel && cancel->load() ) {
+    fsOut.setstate(std::ios::failbit);
+    return;
+  }
+  const uint32_t outHdr = outputHeaderSize ( );
+  const uint64_t iBoxSize = size ( );
+  if ( outHdr == 16 )  {
     writeUint32 ( fsOut, 1 );
     fsOut.write ( m_name, 4 );
-    writeUint64 ( fsOut, size ( ) );
+    writeUint64 ( fsOut, iBoxSize );
   }
-  else if ( m_iHeaderSize == 8 )  {
-    writeUint32 ( fsOut, size ( ) );
+  else if ( outHdr == 8 )  {
+    writeUint32 ( fsOut, static_cast<uint32_t>(iBoxSize) );
     fsOut.write ( m_name, 4 );
   }
   if ( m_iPadding > 0 )  {
-    fsIn.seekg ( content_start ( ) );
-    Box::tag_copy ( fsIn, fsOut, m_iPadding );
+    fsIn.seekg ( static_cast<std::streamoff>(content_start ( )) );
+    Box::tag_copy ( fsIn, fsOut, m_iPadding, cancel );
+    if ( ! fsOut )
+      return;
   }
 
   std::vector<Box *>::iterator it = m_listContents.begin ( );
@@ -270,6 +299,8 @@ void Container::save ( std::fstream &fsIn, std::fstream &fsOut, int32_t iDelta )
     Box *pElement = *it++;
     if ( ! pElement )
       continue;
-    pElement->save ( fsIn, fsOut, iDelta );
+    pElement->save ( fsIn, fsOut, iDelta, cancel );
+    if ( ! fsOut )
+      return;
   }
 }

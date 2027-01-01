@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025 Meltytech, LLC
+ * Copyright (c) 2025-2026 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -35,16 +35,22 @@ public:
                      QThread::Priority priority = QThread::HighPriority);
     void start() override;
 
+public slots:
+    void stop() override;
+
 protected slots:
     void onFinished(int exitCode, QProcess::ExitStatus exitStatus) override;
     void onReadyRead() override;
 
 private slots:
     void onAnimationFramesReady();
+    void onHtmlGeneratorFailed(const QString &error);
     void onHtmlGeneratorProgress(float progress);
     void onOpenTriggered();
 
 private:
+    void finishWithFailure();
+
     QString m_html;
     QString m_outputPath;
     int m_duration;

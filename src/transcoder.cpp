@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2023-2026 Meltytech, LLC
+ * Copyright (c) 2023-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -17,9 +17,15 @@
 
 #include "transcoder.h"
 
+#include "Logger.h"
+#include "dialogs/transcode360dialog.h"
+#include "gopro360encode.h"
 #include "jobqueue.h"
+#include "jobs/convert360job.h"
 #include "jobs/ffmpegjob.h"
 #include "mainwindow.h"
+#include "player.h"
+#include "qmltypes/qmlapplication.h"
 #include "settings.h"
 #include "shotcut_mlt_properties.h"
 #include "util.h"
@@ -29,7 +35,14 @@
 
 static const auto kHandleSeconds = 15.0;
 
-void Transcoder::setProducers(QList<Mlt::Producer> &producers)
+void Transcoder::pausePlayback()
+{
+    if (MAIN.player())
+        MAIN.player()->pause();
+    MLT.pause();
+}
+
+void Transcoder::setProducers(const QList<Mlt::Producer> &producers)
 {
     m_producers = producers;
 }
@@ -44,8 +57,91 @@ void Transcoder::addProducer(Mlt::Producer *producer)
     m_producers.append(*producer);
 }
 
+void Transcoder::dispatchConversion(
+    const QString &windowTitle,
+    const QString &nameFormat,
+    const QString &nameFilter,
+    const QString &suffix,
+    bool isSubClip,
+    const std::function<void(Mlt::Producer *, const QString &)> &convertFn)
+{
+    QString path = Settings.savePath();
+    QString filename;
+
+    if (m_producers.length() == 1) {
+        QString resource = Util::GetFilenameFromProducer(&m_producers[0]);
+        QFileInfo fi(resource);
+        filename = path + nameFormat.arg(fi.completeBaseName(), suffix);
+        if (isSubClip) {
+            filename = Util::getNextFile(path);
+        }
+        filename = QFileDialog::getSaveFileName(MAIN.centralWidget(),
+                                                windowTitle,
+                                                filename,
+                                                nameFilter,
+                                                nullptr,
+                                                Util::getFileDialogOptions());
+        if (filename.isEmpty()) {
+            return;
+        }
+        if (filename == QDir::toNativeSeparators(resource)) {
+            QMessageBox::warning(MAIN.centralWidget(),
+                                 windowTitle,
+                                 QObject::tr("Unable to write file %1\n"
+                                             "Perhaps you do not have permission.\n"
+                                             "Try again with a different folder.")
+                                     .arg(fi.fileName()));
+            return;
+        }
+        if (JOBS.targetIsInProgress(filename)) {
+            MAIN.showStatusMessage(tr("A job already exists for %1").arg(filename));
+            return;
+        }
+        if (Util::warnIfNotWritable(filename, MAIN.centralWidget(), windowTitle))
+            return;
+
+        if (Util::warnIfLowDiskSpace(filename)) {
+            MAIN.showStatusMessage(tr("Convert canceled"));
+            return;
+        }
+        convertFn(&m_producers[0], filename);
+    } else if (m_producers.length() > 1) {
+        path = QFileDialog::getExistingDirectory(MAIN.centralWidget(),
+                                                 windowTitle,
+                                                 path,
+                                                 Util::getFileDialogOptions());
+        if (path.isEmpty()) {
+            MAIN.showStatusMessage(tr("Convert canceled"));
+            return;
+        }
+        if (Util::warnIfNotWritable(path, MAIN.centralWidget(), windowTitle)) {
+            return;
+        }
+        if (Util::warnIfLowDiskSpace(path)) {
+            MAIN.showStatusMessage(tr("Convert canceled"));
+            return;
+        }
+
+        for (auto &producer : m_producers) {
+            QString resource = Util::GetFilenameFromProducer(&producer);
+            QFileInfo fi(resource);
+            filename = path + nameFormat.arg(fi.completeBaseName(), suffix);
+            filename = Util::getNextFile(filename);
+            if (JOBS.targetIsInProgress(filename)) {
+                MAIN.showStatusMessage(tr("A job already exists for %1").arg(filename));
+                return;
+            }
+            convertFn(&producer, filename);
+        }
+    }
+    if (!filename.isEmpty()) {
+        Settings.setSavePath(QFileInfo(filename).path());
+    }
+}
+
 void Transcoder::convert(TranscodeDialog &dialog)
 {
+    pausePlayback();
     int result = dialog.exec();
     if (dialog.isCheckBoxChecked()) {
         Settings.setShowConvertClipDialog(false);
@@ -54,9 +150,7 @@ void Transcoder::convert(TranscodeDialog &dialog)
         return;
     }
 
-    QString path = Settings.savePath();
     QString suffix = dialog.isSubClip() ? tr("Sub-clip") + ' ' : tr("Converted");
-    QString filename;
     QString nameFormat;
     QString nameFilter;
 
@@ -75,74 +169,161 @@ void Transcoder::convert(TranscodeDialog &dialog)
         break;
     }
 
-    if (m_producers.length() == 1) {
-        QString resource = Util::GetFilenameFromProducer(&m_producers[0]);
-        QFileInfo fi(resource);
-        filename = path + nameFormat.arg(fi.completeBaseName(), suffix);
-        if (dialog.isSubClip()) {
-            filename = Util::getNextFile(path);
-        }
-        filename = QFileDialog::getSaveFileName(MAIN.centralWidget(),
-                                                dialog.windowTitle(),
-                                                filename,
-                                                nameFilter,
-                                                nullptr,
-                                                Util::getFileDialogOptions());
-        if (!filename.isEmpty()) {
-            if (filename == QDir::toNativeSeparators(resource)) {
-                QMessageBox::warning(MAIN.centralWidget(),
-                                     dialog.windowTitle(),
-                                     QObject::tr("Unable to write file %1\n"
-                                                 "Perhaps you do not have permission.\n"
-                                                 "Try again with a different folder.")
-                                         .arg(fi.fileName()));
-                return;
-            }
-            if (JOBS.targetIsInProgress(filename)) {
-                MAIN.showStatusMessage(tr("A job already exists for %1").arg(filename));
-                return;
-            }
-            if (Util::warnIfNotWritable(filename, MAIN.centralWidget(), dialog.windowTitle()))
-                return;
+    dispatchConversion(dialog.windowTitle(),
+                       nameFormat,
+                       nameFilter,
+                       suffix,
+                       dialog.isSubClip(),
+                       [this, &dialog](Mlt::Producer *producer, const QString &filename) {
+                           convertProducer(producer, dialog, filename);
+                       });
+}
 
-            if (Util::warnIfLowDiskSpace(filename)) {
-                MAIN.showStatusMessage(tr("Convert canceled"));
-                return;
-            }
-        }
-        convertProducer(&m_producers[0], dialog, filename);
-    } else if (m_producers.length() > 1) {
-        path = QFileDialog::getExistingDirectory(MAIN.centralWidget(),
-                                                 dialog.windowTitle(),
-                                                 path,
-                                                 Util::getFileDialogOptions());
-        if (path.isEmpty()) {
-            MAIN.showStatusMessage(tr("Convert canceled"));
-            return;
-        }
-        if (Util::warnIfNotWritable(path, MAIN.centralWidget(), dialog.windowTitle())) {
-            return;
-        }
-        if (Util::warnIfLowDiskSpace(path)) {
-            MAIN.showStatusMessage(tr("Convert canceled"));
-            return;
-        }
+void Transcoder::convert360(Mlt::Producer *producer,
+                            QWidget *parent,
+                            const QString &adviceMessage,
+                            bool showDontShowAgain)
+{
+    if (!producer)
+        return;
+    QList<Mlt::Producer> list;
+    list.append(*producer);
+    convert360(list, parent, adviceMessage, showDontShowAgain);
+}
 
-        for (auto &producer : m_producers) {
-            QString resource = Util::GetFilenameFromProducer(&producer);
-            QFileInfo fi(resource);
-            filename = path + nameFormat.arg(fi.completeBaseName(), suffix);
-            filename = Util::getNextFile(filename);
-            if (JOBS.targetIsInProgress(filename)) {
-                if (JOBS.targetIsInProgress(filename)) {
-                    MAIN.showStatusMessage(tr("A job already exists for %1").arg(filename));
-                    return;
-                }
+void Transcoder::convert360(const QList<Mlt::Producer> &producers,
+                            QWidget *parent,
+                            const QString &adviceMessage,
+                            bool showDontShowAgain)
+{
+    if (producers.isEmpty())
+        return;
+
+    QString message;
+    if (!adviceMessage.isEmpty()) {
+        message = adviceMessage
+                  + tr(" Do you want to convert it to standard equirectangular now?\n\n"
+                       "If yes, choose a format below and then click OK to choose a file name. "
+                       "After choosing a file name, a job is created. "
+                       "When it is done, it automatically replaces clips, or you can double-click "
+                       "the job to open it.\n");
+    } else if (producers.size() > 1) {
+        message = tr("Choose a format below to convert GoPro 360 files to standard "
+                     "equirectangular, then click OK to choose a folder. "
+                     "After choosing a folder, jobs are created. "
+                     "When done, double-click a job to open it.\n");
+    } else {
+        message = tr("Choose a format below to convert this GoPro 360 file to standard "
+                     "equirectangular, then click OK to choose a file name. "
+                     "After choosing a file name, a job is created. "
+                     "When it is done, double-click the job to open it.\n");
+    }
+
+    Transcode360Dialog dialog(message, parent);
+    dialog.setWindowModality(QmlApplication::dialogModality());
+    if (showDontShowAgain)
+        dialog.showCheckBox();
+
+    Transcoder transcoder;
+    transcoder.setProducers(producers);
+    transcoder.convert360(dialog);
+}
+
+void Transcoder::convert360(Transcode360Dialog &dialog)
+{
+    pausePlayback();
+    int result = dialog.exec();
+    if (dialog.isCheckBoxChecked()) {
+        Settings.setShowConvertClipDialog(false);
+    }
+    if (result != QDialog::Accepted) {
+        return;
+    }
+
+    const QString suffix = tr("Converted");
+    QString nameFormat;
+    QString nameFilter;
+    if (dialog.format() == GoPro360EncodeRequest::LossyHevcMp4) {
+        nameFormat = QStringLiteral("/%1 - %2.mp4");
+        nameFilter = tr("MP4 (*.mp4);;All Files (*)");
+    } else {
+        nameFormat = QStringLiteral("/%1 - %2.mov");
+        nameFilter = tr("MOV (*.mov);;All Files (*)");
+    }
+
+    dispatchConversion(dialog.windowTitle(),
+                       nameFormat,
+                       nameFilter,
+                       suffix,
+                       false,
+                       [this, &dialog](Mlt::Producer *producer, const QString &filename) {
+                           convert360Producer(producer, dialog, filename);
+                       });
+}
+
+void Transcoder::convert360Producer(Mlt::Producer *producer,
+                                    Transcode360Dialog &dialog,
+                                    const QString &filename)
+{
+    if (!producer || !producer->is_valid())
+        return;
+
+    const QString resource = Util::GetFilenameFromProducer(producer);
+    Mlt::Producer sourceProducer = Util::originalMediaProducer(producer);
+    if (!sourceProducer.is_valid()) {
+        LOG_WARNING() << "Failed to open original 360 media:" << resource;
+        MAIN.showStatusMessage(tr("Failed to open %1").arg(resource));
+        return;
+    }
+
+    GoPro360EncodeRequest request;
+    request.inputFile = resource;
+    request.format = dialog.format();
+    const int normalizedCs = sourceProducer.get_int("meta.media.colorspace");
+    if (normalizedCs > 0)
+        request.colorspace = normalizedCs;
+
+    QString firstVideoPixFmt;
+    const int nbStreams = sourceProducer.get_int("meta.media.nb_streams");
+    for (int i = 0; i < nbStreams; ++i) {
+        const QString typeKey = QStringLiteral("meta.media.%1.stream.type").arg(i);
+        if (QLatin1String(sourceProducer.get(typeKey.toLatin1().constData()))
+            == QLatin1String("video")) {
+            const int h = sourceProducer.get_int(
+                QStringLiteral("meta.media.%1.codec.height").arg(i).toLatin1().constData());
+            if (h > 0)
+                request.sourceHeight = h;
+            firstVideoPixFmt = QString::fromLatin1(sourceProducer.get(
+                QStringLiteral("meta.media.%1.codec.pix_fmt").arg(i).toLatin1().constData()));
+            request.is10Bit = firstVideoPixFmt.contains(QLatin1String("10"));
+            if (normalizedCs <= 0) {
+                const int cs = sourceProducer.get_int(
+                    QStringLiteral("meta.media.%1.codec.colorspace").arg(i).toLatin1().constData());
+                if (cs > 0)
+                    request.colorspace = cs;
             }
-            convertProducer(&producer, dialog, filename);
+            break;
         }
     }
-    Settings.setSavePath(QFileInfo(filename).path());
+
+    if (producer->get("color_range")) {
+        request.fullRange = (producer->get_int("color_range") == 2);
+    } else if (producer->get("force_full_range")) {
+        request.fullRange = producer->get_int("force_full_range") != 0;
+    } else {
+        const QString colorRange = QString::fromLatin1(
+            sourceProducer.get("meta.media.color_range"));
+        request.fullRange = (colorRange == QLatin1String("full")
+                             || colorRange == QLatin1String("pc")
+                             || firstVideoPixFmt.startsWith(QLatin1String("yuvj")));
+    }
+
+    const QString hash = Util::getHash(*producer);
+    producer->Mlt::Properties::clear(kOriginalResourceProperty);
+
+    auto *job = new Convert360Job(filename, request, dialog.stabilizationState());
+    job->setPostJobAction(new ReplaceAllPostJobAction(resource, filename, hash));
+    JOBS.add(job);
 }
 
 void Transcoder::convertProducer(Mlt::Producer *producer, TranscodeDialog &dialog, QString filename)

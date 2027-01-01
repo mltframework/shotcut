@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2026 Meltytech, LLC
+ * Copyright (c) 2014-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -824,13 +824,78 @@ bool Util::trcIsSdrCompatible(int trc)
     return trc <= 7 || trc == 11 || trc == 13 || trc == 14 || trc == 15 || trc == 18;
 }
 
+Mlt::Producer Util::originalMediaProducer(Mlt::Producer *producer)
+{
+    if (!producer || !producer->is_valid())
+        return Mlt::Producer();
+
+    Mlt::Producer sourceProducer;
+    if (producer->get_int(kIsProxyProperty) || producer->get(kOriginalResourceProperty)
+        || ProducerIsTimewarp(producer)) {
+        const QString resource = GetFilenameFromProducer(producer);
+        if (resource.isEmpty())
+            return Mlt::Producer();
+        sourceProducer = Mlt::Producer(MLT.profile(),
+                                       "avformat",
+                                       softwareDecodeResource(resource).toUtf8().constData());
+        if (!sourceProducer.is_valid())
+            return Mlt::Producer();
+    } else {
+        sourceProducer = Mlt::Producer(*producer);
+    }
+
+    if (sourceProducer.get_int("meta.media.nb_streams") <= 0)
+        sourceProducer.probe();
+    return sourceProducer;
+}
+
+bool Util::isGoPro360(Mlt::Producer *producer)
+{
+    if (!producer || !producer->is_valid())
+        return false;
+    const QString resource = Util::GetFilenameFromProducer(producer);
+    if (!QFile::exists(resource) || !resource.endsWith(QLatin1String(".360"), Qt::CaseInsensitive))
+        return false;
+    Mlt::Producer sourceProducer = originalMediaProducer(producer);
+    if (!sourceProducer.is_valid())
+        return false;
+    const int nbStreams = sourceProducer.get_int("meta.media.nb_streams");
+    int firstWidth = 0;
+    int firstHeight = 0;
+    int matchingVideoStreams = 0;
+    for (int i = 0; i < nbStreams; ++i) {
+        const QString typeKey = QStringLiteral("meta.media.%1.stream.type").arg(i);
+        if (QLatin1String(sourceProducer.get(typeKey.toLatin1().constData()))
+            != QLatin1String("video"))
+            continue;
+        const int w = sourceProducer.get_int(
+            QStringLiteral("meta.media.%1.codec.width").arg(i).toLatin1().constData());
+        const int h = sourceProducer.get_int(
+            QStringLiteral("meta.media.%1.codec.height").arg(i).toLatin1().constData());
+        if (w <= 0 || h <= 0)
+            continue;
+        if (firstWidth == 0) {
+            firstWidth = w;
+            firstHeight = h;
+            matchingVideoStreams = 1;
+        } else if (w == firstWidth && h == firstHeight) {
+            ++matchingVideoStreams;
+        }
+    }
+    return matchingVideoStreams >= 2 && firstWidth >= firstHeight * 2;
+}
+
 QString Util::getConversionAdvice(Mlt::Producer *producer)
 {
     QString advice;
     producer->probe();
     QString resource = Util::GetFilenameFromProducer(producer);
     int trc = producer->get_int("meta.media.color_trc");
-    if (!Settings.isHdrCompatibleProcessingMode() && !Util::trcIsSdrCompatible(trc)) {
+    if (Util::isGoPro360(producer)) {
+        LOG_INFO() << resource << "is GoPro 360 spherical";
+        advice = QObject::tr("This file uses a proprietary spherical format that needs conversion "
+                             "to standard equirectangular.");
+    } else if (!Settings.isHdrCompatibleProcessingMode() && !Util::trcIsSdrCompatible(trc)) {
         QString trcString = Util::trcString(trc);
         LOG_INFO() << resource << "Probable HDR" << trcString;
         advice = QObject::tr("This file uses color transfer characteristics %1, which may result "
@@ -860,6 +925,11 @@ mlt_color Util::mltColorFromQColor(const QColor &color)
 
 void Util::offerSingleFileConversion(QString &message, Mlt::Producer *producer, QWidget *parent)
 {
+    if (Util::isGoPro360(producer)) {
+        Transcoder::convert360(producer, parent, message, true);
+        return;
+    }
+
     TranscodeDialog
         dialog(message.append(QObject::tr(
                    " Do you want to convert it to an edit-friendly format?\n\n"

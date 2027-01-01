@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2023 Meltytech, LLC
+ * Copyright (c) 2023-2026 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -24,6 +24,11 @@
 #include <QList>
 #include <QObject>
 
+#include <functional>
+
+class Transcode360Dialog;
+class QWidget;
+
 class Transcoder : public QObject
 {
     Q_OBJECT
@@ -32,13 +37,33 @@ public:
     explicit Transcoder()
         : QObject()
     {}
-    void setProducers(QList<Mlt::Producer> &producers);
+    void setProducers(const QList<Mlt::Producer> &producers);
     void addProducer(Mlt::Producer &producer);
     void addProducer(Mlt::Producer *producer);
     void convert(TranscodeDialog &dialog);
 
+    static void pausePlayback();
+    static void convert360(Mlt::Producer *producer,
+                           QWidget *parent,
+                           const QString &adviceMessage = QString(),
+                           bool showDontShowAgain = false);
+    static void convert360(const QList<Mlt::Producer> &producers,
+                           QWidget *parent,
+                           const QString &adviceMessage = QString(),
+                           bool showDontShowAgain = false);
+
 private:
+    void convert360(Transcode360Dialog &dialog);
+    void dispatchConversion(const QString &windowTitle,
+                            const QString &nameFormat,
+                            const QString &nameFilter,
+                            const QString &suffix,
+                            bool isSubClip,
+                            const std::function<void(Mlt::Producer *, const QString &)> &convertFn);
     void convertProducer(Mlt::Producer *producer, TranscodeDialog &dialog, QString filename);
+    void convert360Producer(Mlt::Producer *producer,
+                            Transcode360Dialog &dialog,
+                            const QString &filename);
     QList<Mlt::Producer> m_producers;
 };
 

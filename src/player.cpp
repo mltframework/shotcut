@@ -457,6 +457,8 @@ Player::Player(QWidget *parent)
             onDurationChanged();
         }
     });
+    m_playTimer.setSingleShot(true);
+    connect(&m_playTimer, &QTimer::timeout, this, [this]() { play(); });
 
     setFocusPolicy(Qt::StrongFocus);
 }
@@ -869,6 +871,7 @@ void Player::keyPressEvent(QKeyEvent *event)
 
 void Player::play(double speed)
 {
+    m_playTimer.stop();
     // Start from beginning if trying to start at the end.
     if (m_position >= m_duration - 1 && !MLT.isMultitrack()) {
         emit seeked(m_previousIn);
@@ -885,12 +888,14 @@ void Player::play(double speed)
 
 void Player::pause(int position)
 {
+    m_playTimer.stop();
     emit paused(position);
     showPaused();
 }
 
 void Player::stop()
 {
+    m_playTimer.stop();
     emit stopped();
     Actions["playerPlayPauseAction"]->setIcon(m_playIcon);
 }
@@ -910,6 +915,7 @@ void Player::seek(int position)
 
 void Player::reset()
 {
+    m_playTimer.stop();
     m_scrubber->setMarkers(QList<int>());
     m_inPointLabel->setText(blankTime());
     m_selectedLabel->setText(blankTime());
@@ -930,6 +936,7 @@ void Player::reset()
 
 void Player::onProducerOpened(bool play)
 {
+    m_playTimer.stop();
     if (!MLT.producer() || !MLT.producer()->is_valid())
         return;
     m_projectWidget->hide();
@@ -995,7 +1002,7 @@ void Player::onProducerOpened(bool play)
                 // This seek purges the consumer to prevent latent end-of-stream detection.
                 seek(0);
             }
-            QTimer::singleShot(500, this, SLOT(play()));
+            m_playTimer.start(500);
         }
     } else {
         pause(0);

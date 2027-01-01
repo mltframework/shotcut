@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025 Meltytech, LLC
+ * Copyright (c) 2025-2026 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -40,10 +40,12 @@ public:
                        const QString &url,
                        const QSize &viewport,
                        const QString &outputPath);
+    void cancel();
 
 signals:
     void progressUpdate(float);
     void imageReady(QString outputPath);
+    void failed(const QString &error);
 
 private slots:
     void connectToBrowser();
@@ -60,6 +62,8 @@ private slots:
     void takeScreenshot();
     void handleScreenshotResult(const QJsonObject &result);
     int sendCommand(const QString &method, const QJsonObject &params = QJsonObject());
+    bool isDone() const { return m_canceled || m_failed || m_screenshotCompleted; }
+    void fail(const QString &error);
 
 private:
     QWebSocket *m_webSocket;
@@ -72,6 +76,8 @@ private:
     bool m_pendingScreenshot = false;
     int m_screenshotMessageId = 0;
     bool m_screenshotCompleted = false;
+    bool m_canceled = false;
+    bool m_failed = false;
     QTemporaryDir m_tempDir;
 
     // Animation recording members

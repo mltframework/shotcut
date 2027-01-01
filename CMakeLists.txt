@@ -14,7 +14,7 @@ project(shotcut
   VERSION ${SHOTCUT_VERSION}
   DESCRIPTION "cross-platform (Qt), open-source (GPLv3) video editor"
   HOMEPAGE_URL "https://www.shotcut.org"
-  LANGUAGES CXX
+  LANGUAGES C CXX
 )
 
 if(WIN32)
@@ -32,7 +32,7 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
 include(FeatureSummary)
 
-set(CMAKE_CXX_STANDARD 11)
+set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_AUTOMOC ON)
@@ -169,6 +169,7 @@ if(CLANG_FORMAT)
   if(ClangFormat_FOUND)
     file(GLOB_RECURSE FORMAT_FILES "src/*.h" "src/*.c" "src/*.cpp")
     # exclude 3rd party & generated source from format checking
+    list(FILTER FORMAT_FILES EXCLUDE REGEX "/.*/gpmf/GPMF_")
     list(FILTER FORMAT_FILES EXCLUDE REGEX "/.*/spatialmedia/")
     list(FILTER FORMAT_FILES EXCLUDE REGEX "/.*/defaultlayouts.h")
     list(FILTER FORMAT_FILES EXCLUDE REGEX "/.*/*_autogen/")

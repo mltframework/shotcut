@@ -63,13 +63,20 @@ void FfmpegJob::setFallbackArgs(const QStringList &args)
     m_fallbackArgs = args;
 }
 
+QString FfmpegJob::executablePath()
+{
+    const QString shotcutPath = qApp->applicationDirPath();
+    const QFileInfo ffmpegPath(shotcutPath, QStringLiteral("ffmpeg"));
+    return ffmpegPath.absoluteFilePath();
+}
+
 void FfmpegJob::start()
 {
-    QString shotcutPath = qApp->applicationDirPath();
-    QFileInfo ffmpegPath(shotcutPath, "ffmpeg");
+    m_stderrBuffer.clear();
+    const QString program = executablePath();
     setReadChannel(QProcess::StandardError);
-    LOG_DEBUG() << ffmpegPath.absoluteFilePath() + " " + m_args.join(' ');
-    AbstractJob::start(ffmpegPath.absoluteFilePath(), m_args);
+    LOG_DEBUG() << program + " " + m_args.join(' ');
+    AbstractJob::start(program, m_args);
 }
 
 void FfmpegJob::stop()
@@ -91,9 +98,39 @@ void FfmpegJob::onOpenTriggered()
     }
 }
 
-static double timeToSeconds(QString time)
+QStringList FfmpegJob::drainStderrLines(QByteArray &buffer,
+                                        const QByteArray &chunk,
+                                        bool flushRemainder)
 {
-    int h, m, s, mil;
+    if (!chunk.isEmpty())
+        buffer.append(chunk);
+
+    QStringList lines;
+    qsizetype start = 0;
+    const qsizetype size = buffer.size();
+    for (qsizetype i = 0; i < size; ++i) {
+        const char ch = buffer.at(i);
+        if (ch == '\n' || ch == '\r') {
+            lines.append(QString::fromUtf8(buffer.constData() + start, i - start));
+            if (ch == '\r' && i + 1 < size && buffer.at(i + 1) == '\n')
+                ++i;
+            start = i + 1;
+        }
+    }
+
+    if (start > 0)
+        buffer.remove(0, start);
+
+    if (flushRemainder && !buffer.isEmpty()) {
+        lines.append(QString::fromUtf8(buffer));
+        buffer.clear();
+    }
+    return lines;
+}
+
+double FfmpegJob::parseTimeToSeconds(const QString &time)
+{
+    int h = 0, m = 0, s = 0, mil = 0;
     const int ret = std::sscanf(time.toLatin1().constData(), "%d:%d:%d.%d", &h, &m, &s, &mil);
     if (ret != 4) {
         LOG_ERROR() << "unable to parse time:" << time;
@@ -102,11 +139,38 @@ static double timeToSeconds(QString time)
     return (h * 60.0 * 60.0) + (m * 60.0) + s + (mil / 100.0);
 }
 
+bool FfmpegJob::parseProgressLine(const QString &line, double &duration, double &timeOut)
+{
+    if (duration == 0.0 && line.contains(QLatin1String("Duration:"))) {
+        QString dur = line.mid(line.indexOf(QLatin1String("Duration:")) + 9);
+        dur = dur.left(dur.indexOf(QLatin1Char(',')));
+        const double parsed = parseTimeToSeconds(dur.trimmed());
+        if (parsed > 0.0)
+            duration = parsed;
+        return false;
+    }
+    if (duration > 0.0 && line.startsWith(QLatin1String("frame="))) {
+        const int timeIdx = line.indexOf(QLatin1String("time="));
+        const int bitrateIdx = line.indexOf(QLatin1String(" bitrate"));
+        if (timeIdx >= 0 && bitrateIdx > timeIdx + 5) {
+            const QString timeStr = line.mid(timeIdx + 5, bitrateIdx - (timeIdx + 5)).trimmed();
+            const double parsed = parseTimeToSeconds(timeStr);
+            if (parsed >= 0.0) {
+                timeOut = parsed;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 void FfmpegJob::onFinished(int exitCode, QProcess::ExitStatus exitStatus)
 {
+    processStderr(readAll(), true);
     const bool failed = exitStatus != QProcess::NormalExit || exitCode != 0;
     if (failed && !stopped() && !m_triedFallback && !m_fallbackArgs.isEmpty()) {
         m_triedFallback = true;
+        m_stderrBuffer.clear();
         m_duration = 0.0;
         m_previousPercent = 0;
         const QString message(tr("Hardware decode or scale failed; retrying with a software "
@@ -115,34 +179,43 @@ void FfmpegJob::onFinished(int exitCode, QProcess::ExitStatus exitStatus)
         LOG_INFO() << message;
         m_args = QStringList{QStringLiteral("-hide_banner")};
         m_args.append(m_fallbackArgs);
-        QTimer::singleShot(0, this, [this]() { start(); });
+        QTimer::singleShot(0, this, [this]() {
+            if (stopped()) {
+                AbstractJob::onFinished(1, QProcess::NormalExit);
+                return;
+            }
+            const QString program = executablePath();
+            setReadChannel(QProcess::StandardError);
+            LOG_DEBUG() << program + " " + m_args.join(' ');
+            startProcess(program, m_args);
+        });
         return;
     }
     AbstractJob::onFinished(exitCode, exitStatus);
 }
 
-void FfmpegJob::onReadyRead()
+void FfmpegJob::processStderr(const QByteArray &chunk, bool flushRemainder)
 {
-    QString msg;
-    do {
-        msg = readLine();
-        if (!msg.startsWith("frame=") && (!msg.trimmed().isEmpty())) {
-            appendToLog(msg);
+    const QStringList lines = drainStderrLines(m_stderrBuffer, chunk, flushRemainder);
+    for (const QString &msg : lines) {
+        if (!msg.startsWith(QLatin1String("frame=")) && !msg.trimmed().isEmpty()) {
+            appendToLog(msg + QLatin1Char('\n'));
         }
-        if (m_duration == 0 && msg.contains("Duration:")) {
-            msg = msg.mid(msg.indexOf("Duration:") + 9);
-            msg = msg.left(msg.indexOf(','));
-            m_duration = timeToSeconds(msg);
-            emit progressUpdated(m_item, 0);
-        } else if (m_duration != 0 && msg.startsWith("frame=")) {
-            msg = msg.mid(msg.indexOf("time=") + 6);
-            msg = msg.left(msg.indexOf(" bitrate"));
-            double time = timeToSeconds(msg);
-            int percent = qRound(time * 100.0 / m_duration);
+        const bool hadDuration = m_duration > 0.0;
+        double time = -1.0;
+        if (parseProgressLine(msg, m_duration, time)) {
+            int percent = qBound(0, qRound(time * 100.0 / m_duration), 100);
             if (percent != m_previousPercent) {
                 emit progressUpdated(m_item, percent);
                 m_previousPercent = percent;
             }
+        } else if (!hadDuration && m_duration > 0.0) {
+            emit progressUpdated(m_item, 0);
         }
-    } while (!msg.isEmpty());
+    }
+}
+
+void FfmpegJob::onReadyRead()
+{
+    processStderr(readAll(), false);
 }

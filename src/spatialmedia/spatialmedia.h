@@ -1,7 +1,7 @@
 /*****************************************************************************
  *
  * Copyright 2016 Varol Okan. All rights reserved.
- * Copyright (c) 2020 Meltytech, LLC
+ * Copyright (c) 2020-2026 Meltytech, LLC
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -20,6 +20,7 @@
 #ifndef SPATIALMEDIA_H
 #define SPATIALMEDIA_H
 
+#include <atomic>
 #include <string>
 
 class SpatialMedia
@@ -28,7 +29,9 @@ private:
     SpatialMedia() {};
 
 public:
-    static bool injectSpherical(const std::string& inFile, const std::string& outFile);
+    static bool injectSpherical(const std::string& inFile,
+                                const std::string& outFile,
+                                const std::atomic<bool>* cancel = nullptr);
 };
 
 #endif // SPATIALMEDIA_H

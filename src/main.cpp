@@ -689,8 +689,6 @@ int main(int argc, char **argv)
         });
         if (!a.appDirArg.isEmpty())
             a.mainWindow->hideSetDataDirectory();
-        if (QQuickWindow::graphicsApi() != QSGRendererInterface::Vulkan)
-            a.mainWindow->setProperty("windowOpacity", 0.0);
         // The embedded player is a QQuickWidget. Its scene graph adopts the
         // top-level widget's VkDevice, so that device has to be created with
         // the external-memory extensions and the placebo GPU.

@@ -110,13 +110,12 @@ void JobsDock::on_treeView_customContextMenuRequested(const QPoint &pos)
     QMenu menu(this);
     AbstractJob *job = index.isValid() ? JOBS.jobFromIndex(index) : nullptr;
     if (job) {
-        if (job->ran() && job->state() == QProcess::NotRunning
-            && job->exitStatus() == QProcess::NormalExit) {
+        if (job->succeeded()) {
             menu.addActions(job->successActions());
         }
-        if (job->stopped() || (JOBS.isPaused() && !job->ran()))
+        if ((job->stopped() && job->isFinished()) || (JOBS.isPaused() && !job->ran()))
             menu.addAction(ui->actionRun);
-        if (job->state() == QProcess::Running)
+        if (job->isRunning())
             menu.addAction(ui->actionStopJob);
         else
             menu.addAction(ui->actionRemove);
@@ -125,7 +124,7 @@ void JobsDock::on_treeView_customContextMenuRequested(const QPoint &pos)
         menu.addActions(job->standardActions());
     }
     for (auto job : JOBS.jobs()) {
-        if (job->ran() && job->state() != QProcess::Running) {
+        if (job->isFinished()) {
             menu.addAction(ui->actionRemoveFinished);
             break;
         }
@@ -187,8 +186,7 @@ void JobsDock::on_menuButton_clicked()
 void JobsDock::on_treeView_doubleClicked(const QModelIndex &index)
 {
     AbstractJob *job = JOBS.jobFromIndex(index);
-    if (job && job->ran() && job->state() == QProcess::NotRunning
-        && job->exitStatus() == QProcess::NormalExit) {
+    if (job && job->succeeded()) {
         foreach (QAction *action, job->successActions()) {
             if (action->data() == "Open") {
                 action->trigger();

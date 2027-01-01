@@ -300,6 +300,7 @@ void EncodeJob::onFinished(int exitCode, QProcess::ExitStatus exitStatus)
         // Parse the XML.
         if (!m_xml->open()) {
             LOG_ERROR() << "Failed to open XML file for reading" << m_xml->fileName();
+            MeltJob::onFinished(exitCode, exitStatus);
             return;
         }
         QDomDocument dom(xmlPath());
@@ -322,6 +323,7 @@ void EncodeJob::onFinished(int exitCode, QProcess::ExitStatus exitStatus)
             appendToLog(message.append("\n"));
             if (!m_xml->open()) {
                 LOG_ERROR() << "Failed to open XML file for reading" << m_xml->fileName();
+                MeltJob::onFinished(exitCode, exitStatus);
                 return;
             }
             QTextStream textStream(m_xml.data());

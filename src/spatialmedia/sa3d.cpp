@@ -1,7 +1,7 @@
 /*****************************************************************************
  * 
  * Copyright 2016 Varol Okan. All rights reserved.
- * Copyright (c) 2024 Meltytech, LLC
+ * Copyright (c) 2024-2026 Meltytech, LLC
  * 
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -57,15 +57,13 @@ SA3DBox::~SA3DBox ( )
 }
 
 // Loads the SA3D box located at position pos in a mp4 file.
-Box *SA3DBox::load ( std::fstream &fs, uint32_t iPos, uint32_t iEnd )
+Box *SA3DBox::load ( std::fstream &fs, uint64_t iPos, uint64_t iEnd )
 {
   SA3DBox *pNewBox = NULL;
-  if ( iPos < 0 )
-       iPos = fs.tellg ( );
 
   char name[4];
 
-  fs.seekg( iPos );
+  fs.seekg( static_cast<std::streamoff>(iPos) );
   uint64_t boxSize = readUint32 ( fs );
   uint32_t headerSize = 8;
   fs.read ( name, 4 );
@@ -83,7 +81,7 @@ Box *SA3DBox::load ( std::fstream &fs, uint32_t iPos, uint32_t iEnd )
 
   uint32_t iSize = static_cast<uint32_t>(boxSize);
 
-  if ( 0 != memcmp ( name, constants::TAG_SA3D, sizeof ( *constants::TAG_SA3D ) ) )  {
+  if ( 0 != memcmp ( name, constants::TAG_SA3D, 4 ) )  {
     std::cerr << "Error: box is not an SA3D box." << std::endl;
     return NULL;
   }
@@ -110,7 +108,7 @@ Box *SA3DBox::load ( std::fstream &fs, uint32_t iPos, uint32_t iEnd )
   pNewBox->m_iAmbisonicNormalization   = readUint8 ( fs );
   pNewBox->m_iNumChannels    = readUint32 ( fs );
 
-  const uint32_t channelMapBytes = pNewBox->m_iContentSize - kFixedContentSize;
+  const uint64_t channelMapBytes = pNewBox->m_iContentSize - kFixedContentSize;
   if ( pNewBox->m_iNumChannels > channelMapBytes / sizeof(uint32_t) ) {
     std::cerr << "Error: SA3D channel map exceeds box bounds." << std::endl;
     delete pNewBox;
@@ -159,7 +157,7 @@ Box *SA3DBox::create (int32_t iNumChannels)
   return pNewBox;
 }
 
-void SA3DBox::save (std::fstream &fsIn, std::fstream &fsOut , int32_t)
+void SA3DBox::save (std::fstream &fsIn, std::fstream &fsOut , int64_t, const std::atomic<bool> *)
 {
   (void) fsIn; // unused
   //char tmp, name[4];
@@ -171,7 +169,7 @@ void SA3DBox::save (std::fstream &fsIn, std::fstream &fsOut , int32_t)
     //fsOut.write ( name,  4 ); I think this is a bug in the original code here.
   }
   else if ( m_iHeaderSize == 8 )  {
-    writeUint32 ( fsOut, size() );
+    writeUint32 ( fsOut, static_cast<uint32_t>(size()) );
     fsOut.write ( m_name, 4 );
   }
 

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2012-2025 Meltytech, LLC
+ * Copyright (c) 2012-2026 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -22,6 +22,7 @@
 
 #include <QIcon>
 #include <QSize>
+#include <QTimer>
 #include <QWidget>
 
 class DockToolBar;
@@ -176,6 +177,7 @@ private:
     QHBoxLayout *m_toolRow1;
     QHBoxLayout *m_toolRow2;
     int m_requestedPosition{0};
+    QTimer m_playTimer;
 
 private slots:
     void updateSelection();

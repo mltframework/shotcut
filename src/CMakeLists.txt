@@ -78,6 +78,7 @@ add_executable(shotcut WIN32 MACOSX_BUNDLE
   dialogs/systemsyncdialog.ui
   dialogs/textviewerdialog.cpp dialogs/textviewerdialog.h
   dialogs/textviewerdialog.ui
+  dialogs/transcode360dialog.cpp dialogs/transcode360dialog.h
   dialogs/transcodedialog.cpp dialogs/transcodedialog.h
   dialogs/transcodedialog.ui
   dialogs/transcribeaudiodialog.cpp dialogs/transcribeaudiodialog.h
@@ -105,11 +106,17 @@ add_executable(shotcut WIN32 MACOSX_BUNDLE
   docks/timelinedock.cpp docks/timelinedock.h
   exportpreset.cpp exportpreset.h
   FlatpakWrapperGenerator.cpp FlatpakWrapperGenerator.h
+  gopro360encode.cpp gopro360encode.h
+  gpmf/GPMF_bitstream.h gpmf/GPMF_common.h
+  gpmf/GPMF_parser.c gpmf/GPMF_parser.h
+  gpmf/gpmfeuler.cpp gpmf/gpmfeuler.h
+  gpmf/gpmfmp4reader.cpp gpmf/gpmfmp4reader.h
   gpuinfo.cpp gpuinfo.h
   htmlgenerator.h htmlgenerator.cpp
   jobqueue.cpp jobqueue.h
   jobs/abstractjob.cpp jobs/abstractjob.h
   jobs/bitrateviewerjob.h jobs/bitrateviewerjob.cpp
+  jobs/convert360job.cpp jobs/convert360job.h
   jobs/dockerpulljob.h jobs/dockerpulljob.cpp
   jobs/encodejob.cpp jobs/encodejob.h
   jobs/exportjobbuilder.cpp jobs/exportjobbuilder.h
@@ -257,6 +264,7 @@ add_executable(shotcut WIN32 MACOSX_BUNDLE
   widgets/producerpreviewwidget.cpp widgets/producerpreviewwidget.h
   widgets/pulseaudiowidget.cpp widgets/pulseaudiowidget.h
   widgets/pulseaudiowidget.ui
+  widgets/quickwidgetreveal.cpp widgets/quickwidgetreveal.h
   widgets/resourcewidget.cpp widgets/resourcewidget.h
   widgets/scopes/audioloudnessscopewidget.cpp widgets/scopes/audioloudnessscopewidget.h
   widgets/scopes/audiopeakmeterscopewidget.cpp widgets/scopes/audiopeakmeterscopewidget.h

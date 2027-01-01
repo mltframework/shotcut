@@ -92,6 +92,7 @@
 #include "widgets/noisewidget.h"
 #include "widgets/plasmawidget.h"
 #include "widgets/pulseaudiowidget.h"
+#include "widgets/quickwidgetreveal.h"
 #include "widgets/textproducerwidget.h"
 #include "widgets/timelinepropertieswidget.h"
 #include "widgets/toneproducerwidget.h"
@@ -278,6 +279,8 @@ MainWindow::MainWindow()
             child->setWhatsThis(child->toolTip());
     }
 
+    QuickWidgetReveal::install(this, [this]() { Database::singleton(this); });
+
     LOG_DEBUG() << "end";
 }
 
@@ -351,8 +354,11 @@ void MainWindow::setupAndConnectPlayerWidget()
     connect(m_player, SIGNAL(inChanged(int)), this, SLOT(onCutModified()));
     connect(m_player, SIGNAL(outChanged(int)), this, SLOT(onCutModified()));
     connect(m_player, SIGNAL(tabIndexChanged(int)), SLOT(onPlayerTabIndexChanged(int)));
-    connect(MLT.videoWidget(), SIGNAL(started()), SLOT(processMultipleFiles()));
-    connect(MLT.videoWidget(), SIGNAL(started()), SLOT(processSingleFile()));
+    connect(MLT.videoWidget(),
+            SIGNAL(started()),
+            SLOT(processMultipleFiles()),
+            Qt::QueuedConnection);
+    connect(MLT.videoWidget(), SIGNAL(started()), SLOT(processSingleFile()), Qt::QueuedConnection);
     connect(MLT.videoWidget(), SIGNAL(paused()), m_player, SLOT(showPaused()));
     connect(MLT.videoWidget(), SIGNAL(playing()), m_player, SLOT(showPlaying()));
     connect(MLT.videoWidget(), SIGNAL(toggleZoom(bool)), m_player, SLOT(toggleZoom(bool)));
@@ -3598,22 +3604,6 @@ bool MainWindow::eventFilter(QObject *target, QEvent *event)
                 return true;
             }
         }
-#if 0
-        QQuickWidget *focusedQuickWidget = qobject_cast<QQuickWidget *>(qApp->focusWidget());
-        if (focusedQuickWidget && focusedQuickWidget->quickWindow()->activeFocusItem()) {
-            event->accept();
-#if (QT_VERSION >= QT_VERSION_CHECK(6, 0, 0))
-            qApp->sendEvent(focusedQuickWidget->quickWindow()->activeFocusItem(), event);
-#else
-            focusedQuickWidget->quickWindow()
-                ->sendEvent(focusedQuickWidget->quickWindow()->activeFocusItem(), event);
-#endif
-            QWidget *w = focusedQuickWidget->parentWidget();
-            if (!event->isAccepted())
-                qApp->sendEvent(w, event);
-            return true;
-        }
-#endif
     }
     return QMainWindow::eventFilter(target, event);
 }
@@ -3722,17 +3712,6 @@ void MainWindow::showEvent(QShowEvent *event)
     WindowsTaskbarButton::getInstance().setParentWindow(windowHandle());
 #endif
     onAutosaveTimeout();
-
-    QTimer::singleShot(400, this, [=]() {
-        Database::singleton(this);
-        this->setProperty("windowOpacity", 1.0);
-    });
-}
-
-void MainWindow::hideEvent(QHideEvent *event)
-{
-    Q_UNUSED(event)
-    setProperty("windowOpacity", 0.0);
 }
 
 void MainWindow::resizeEvent(QResizeEvent *event)
@@ -4909,6 +4888,7 @@ void MainWindow::processMultipleFiles()
     int count = multipleFiles.length();
     if (count > 1) {
         m_multipleFilesLoading = true;
+        m_player->pause();
         LongUiTask longTask(tr("Open Files"));
         m_playlistDock->show();
         m_playlistDock->raise();
@@ -4951,13 +4931,12 @@ void MainWindow::processMultipleFiles()
 
 void MainWindow::processSingleFile()
 {
-    if (!m_multipleFilesLoading && Settings.showConvertClipDialog()
-        && !MLT.producer()->get_int(kShotcutSkipConvertProperty)) {
+    if (!m_multipleFilesLoading && Settings.showConvertClipDialog() && MLT.producer()
+        && MLT.producer()->is_valid() && !MLT.producer()->get_int(kShotcutSkipConvertProperty)) {
         QString convertAdvice = Util::getConversionAdvice(MLT.producer());
         if (!convertAdvice.isEmpty()) {
             MLT.producer()->set(kShotcutSkipConvertProperty, true);
             LongUiTask::cancel();
-            MLT.pause();
             Util::offerSingleFileConversion(convertAdvice, MLT.producer(), this);
         }
     }

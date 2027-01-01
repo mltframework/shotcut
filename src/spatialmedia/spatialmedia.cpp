@@ -1,7 +1,7 @@
 /*****************************************************************************
  *
  * Copyright 2016 Varol Okan. All rights reserved.
- * Copyright (c) 2020-2026 Meltytech, LLC
+ * Copyright (c) 2020-2027 Meltytech, LLC
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -26,6 +26,11 @@
 #include <iostream>
 #include <sstream>
 #include "Logger.h"
+
+#ifdef _WIN32
+#include <filesystem>
+#include <QString>
+#endif
 
 static const uint8_t SPHERICAL_UUID_ID[] = {0xff, 0xcc, 0x82, 0x63, 0xf8, 0x55, 0x4a, 0x93, 0x88, 0x14, 0x58, 0x7a, 0x02, 0x52, 0x1f, 0xdd };
 //    "\xff\xcc\x82\x63\xf8\x55\x4a\x93\x88\x14\x58\x7a\x02\x52\x1f\xdd")
@@ -107,27 +112,28 @@ static int get_aac_num_channels(Box *mp4aBox, std::fstream &inFile)
                 return get_aac_num_channels(box, inFile);
         } else if (!memcmp(constants::TAG_ESDS, box->m_name, size)) {
             // Read the AAC AudioSpecificConfig
-            char data[2];
-            inFile.seekg(box->content_start() + 4);
+            uint8_t data[2];
+            inFile.seekg(static_cast<std::streamoff>(box->content_start() + 4));
             // Verify the read descriptor is an elementary stream descriptor
-            inFile.read(data, 1);
+            inFile.read(reinterpret_cast<char*>(data), 1);
             if (data[0] != 3) break;
             // Verify the read descriptor is a decoder config. descriptor
             auto length = get_descriptor_length(inFile);
+            (void)length;
             inFile.seekg(3, std::ios_base::cur);
-            inFile.read(data, 1);
+            inFile.read(reinterpret_cast<char*>(data), 1);
             if (data[0] != 4) break;
             //  Verify the read descriptor is a decoder specific info descriptor
             length = get_descriptor_length(inFile);
             inFile.seekg(13, std::ios_base::cur); // offset to the decoder specific config descriptor
-            inFile.read(data, 1);
+            inFile.read(reinterpret_cast<char*>(data), 1);
             if (data[0] != 5) break;
             auto audio_specific_descriptor_size = get_descriptor_length(inFile);
             if (audio_specific_descriptor_size < 2) break;
-            inFile.read(data, 2);
+            inFile.read(reinterpret_cast<char*>(data), 2);
             auto object_type = (data[0] >> 3) & 0x1f;
             if (object_type != 2) break;
-            auto sampling_frequency_index = ((data[0] & 0x07) << 1 | (data[1] >> 7) & 0x01);
+            auto sampling_frequency_index = ((data[0] & 0x07) << 1 | ((data[1] >> 7) & 0x01));
             // TODO: If the sample rate is 96kHz an additional 24 bit offset
             // value here specifies the actual sample rate.
             if (sampling_frequency_index == 0) break;
@@ -140,10 +146,8 @@ static int get_aac_num_channels(Box *mp4aBox, std::fstream &inFile)
 
 static bool sound_samples_contains(const char *name)
 {
-    auto nameSize = sizeof(Box::m_name);
-    auto size = sizeof(constants::SOUND_SAMPLE_DESCRIPTIONS) / nameSize;
-    for (int i = 0; i < size; i++) {
-        if (!memcmp(name, constants::SOUND_SAMPLE_DESCRIPTIONS[i], nameSize))
+    for (const char *tag : constants::SOUND_SAMPLE_DESCRIPTIONS) {
+        if (!memcmp(name, tag, sizeof(Box::m_name)))
             return true;
     }
     return false;
@@ -152,24 +156,23 @@ static bool sound_samples_contains(const char *name)
 static int get_sample_description_num_channels(Box *ssdBox, std::fstream &inFile)
 {
     auto result = -1;
-    auto size = sizeof(ssdBox->m_name);
     auto pos = inFile.tellg();
-    char data[4];
+    uint8_t data[4];
 
     // Read the AAC AudioSpecificConfig
-    inFile.seekg(ssdBox->content_start() + 8);
-    inFile.read(data, 2);
+    inFile.seekg(static_cast<std::streamoff>(ssdBox->content_start() + 8));
+    inFile.read(reinterpret_cast<char*>(data), 2);
     auto version = (data[0] << 8) | data[1];
     inFile.seekg(2 + 4, std::ios_base::cur); // revision_level and vendor
     switch (version) {
     case 0:
     case 1:
-        inFile.read(data, 2);
+        inFile.read(reinterpret_cast<char*>(data), 2);
         result = (data[0] << 8) | data[1];
         break;
     case 2:
         inFile.seekg(24, std::ios_base::cur);
-        inFile.read(data, 4);
+        inFile.read(reinterpret_cast<char*>(data), 4);
         result = 0;
         for (int i = 0; i < 4; i++)
             result = (result << 8) | data[i];
@@ -255,8 +258,8 @@ static bool mpeg4_add_spherical ( Mpeg4Container &mpeg4, std::fstream &inFile, s
             continue;
 
           char name[4];
-          int iPos = pMDIA->content_start ( ) + 8;
-          inFile.seekg( iPos );
+          uint64_t iPos = pMDIA->content_start ( ) + 8;
+          inFile.seekg( static_cast<std::streamoff>(iPos) );
           inFile.read ( name, 4 );
           if ( memcmp ( name, constants::TRAK_TYPE_VIDE, 4 ) == 0 )  {
             bAdded = true;
@@ -275,9 +278,23 @@ static bool mpeg4_add_spherical ( Mpeg4Container &mpeg4, std::fstream &inFile, s
   return true;
 }
 
-bool SpatialMedia::injectSpherical(const std::string& strInFile, const std::string& strOutFile)
+static std::fstream openBinaryStream(const std::string &utf8Path, std::ios::openmode mode)
 {
-    std::fstream inFile(strInFile.c_str(), std::ios::in | std::ios::binary | std::ios::ate);
+#ifdef _WIN32
+    return std::fstream(std::filesystem::path(QString::fromUtf8(utf8Path.c_str()).toStdWString()), mode);
+#else
+    return std::fstream(utf8Path.c_str(), mode);
+#endif
+}
+
+bool SpatialMedia::injectSpherical(const std::string& strInFile,
+                                   const std::string& strOutFile,
+                                   const std::atomic<bool>* cancel)
+{
+    if (cancel && cancel->load()) {
+        return false;
+    }
+    std::fstream inFile = openBinaryStream(strInFile, std::ios::in | std::ios::binary | std::ios::ate);
     if (!inFile.is_open()) {
         LOG_ERROR() << "Error \"" << strInFile.c_str() << "\" does not exist or do not have permission.";
         return false;
@@ -296,17 +313,18 @@ bool SpatialMedia::injectSpherical(const std::string& strInFile, const std::stri
     bool bRet = mpeg4_add_spherical(*mpeg4, inFile, xml);
     if (!bRet) {
         LOG_ERROR() << "Error failed to insert spherical data";
+        return false;
     }
     LOG_INFO() << "Saved spatial media metadata";
 
-    std::fstream outFile(strOutFile.c_str(), std::ios::out | std::ios::binary);
+    std::fstream outFile = openBinaryStream(strOutFile, std::ios::out | std::ios::binary | std::ios::trunc);
     if (!outFile.is_open())  {
         LOG_ERROR() << "Error file: \"" << strOutFile.c_str() << "\" could not create or do not have permission.";
         return false;
     }
-    mpeg4->save(inFile, outFile, 0);
+    mpeg4->save(inFile, outFile, 0, cancel);
     outFile.flush();
-    if (!inFile || !outFile) {
+    if ((cancel && cancel->load()) || !inFile || !outFile) {
         LOG_ERROR() << "Error failed to save spatial media metadata";
         return false;
     }
