@@ -682,6 +682,120 @@ private slots:
                                              makeBox("stsz", stsz1),
                                              makeBox("stsc", stscTrunc),
                                              makeBox("stco", stco1)));
+
+            // Missing stsc box must fail rather than defaulting to 1 sample per chunk.
+            assertInvalidLayout(writeMetaMp4(QStringLiteral("missing_stsc.360"),
+                                             p0,
+                                             makeBox("stsz", stsz1),
+                                             QByteArray(),
+                                             makeBox("stco", stco1)));
+
+            // Empty stsc box (entry_count == 0) must fail.
+            QByteArray stscEmpty;
+            appendBE32(stscEmpty, 0);
+            appendBE32(stscEmpty, 0u);
+            assertInvalidLayout(writeMetaMp4(QStringLiteral("empty_stsc.360"),
+                                             p0,
+                                             makeBox("stsz", stsz1),
+                                             makeBox("stsc", stscEmpty),
+                                             makeBox("stco", stco1)));
+
+            // stsc whose first entry starts at chunk 2 (instead of 1) must fail.
+            QByteArray stscFirstChunk2;
+            appendBE32(stscFirstChunk2, 0);
+            appendBE32(stscFirstChunk2, 1u);
+            appendBE32(stscFirstChunk2, 2u);
+            appendBE32(stscFirstChunk2, 1u);
+            appendBE32(stscFirstChunk2, 1u);
+            assertInvalidLayout(writeMetaMp4(QStringLiteral("stsc_first_chunk_2.360"),
+                                             p0,
+                                             makeBox("stsz", stsz1),
+                                             makeBox("stsc", stscFirstChunk2),
+                                             makeBox("stco", stco1)));
+
+            // stsc with non-increasing firstChunk (1, 1) must fail.
+            QByteArray stscNonInc;
+            appendBE32(stscNonInc, 0);
+            appendBE32(stscNonInc, 2u);
+            appendBE32(stscNonInc, 1u);
+            appendBE32(stscNonInc, 1u);
+            appendBE32(stscNonInc, 1u);
+            appendBE32(stscNonInc, 1u);
+            appendBE32(stscNonInc, 1u);
+            appendBE32(stscNonInc, 1u);
+            assertInvalidLayout(writeMetaMp4(QStringLiteral("stsc_non_increasing.360"),
+                                             p0,
+                                             makeBox("stsz", stsz1),
+                                             makeBox("stsc", stscNonInc),
+                                             makeBox("stco", stco1)));
+
+            // stsc with zero samplesPerChunk must fail.
+            QByteArray stscZeroSamples;
+            appendBE32(stscZeroSamples, 0);
+            appendBE32(stscZeroSamples, 1u);
+            appendBE32(stscZeroSamples, 1u);
+            appendBE32(stscZeroSamples, 0u);
+            appendBE32(stscZeroSamples, 1u);
+            assertInvalidLayout(writeMetaMp4(QStringLiteral("stsc_zero_samples.360"),
+                                             p0,
+                                             makeBox("stsz", stsz1),
+                                             makeBox("stsc", stscZeroSamples),
+                                             makeBox("stco", stco1)));
+        }
+
+        // STRM containing only CORI/IORI/GRAV (no preceding SCAL/metadata child) must be found
+        // by GPMF_SeekToSamples() without skipping the first child.
+        {
+            QByteArray coriData, ioriData, gravData;
+            for (int i = 0; i < 6; ++i) {
+                appendBE16(coriData, 1);
+                appendBE16(coriData, 0);
+                appendBE16(coriData, 0);
+                appendBE16(coriData, 0);
+                appendBE16(ioriData, 1);
+                appendBE16(ioriData, 0);
+                appendBE16(ioriData, 0);
+                appendBE16(ioriData, 0);
+                appendBE16(gravData, 0);
+                appendBE16(gravData, 1);
+                appendBE16(gravData, 0);
+            }
+            const QByteArray coriKlv = makeGpmfKlv("CORI", 's', 8, 6, coriData);
+            const QByteArray ioriKlv = makeGpmfKlv("IORI", 's', 8, 6, ioriData);
+            const QByteArray gravKlv = makeGpmfKlv("GRAV", 's', 6, 6, gravData);
+            const QByteArray strmCori
+                = makeGpmfKlv("STRM", 0, 1, static_cast<uint16_t>(coriKlv.size()), coriKlv);
+            const QByteArray strmIori
+                = makeGpmfKlv("STRM", 0, 1, static_cast<uint16_t>(ioriKlv.size()), ioriKlv);
+            const QByteArray strmGrav
+                = makeGpmfKlv("STRM", 0, 1, static_cast<uint16_t>(gravKlv.size()), gravKlv);
+            const QByteArray body = strmCori + strmIori + strmGrav;
+            const QByteArray payloadOnly
+                = makeGpmfKlv("DEVC", 0, 1, static_cast<uint16_t>(body.size()), body);
+
+            QByteArray stszSingle, stscSingle, stcoSingle;
+            appendBE32(stszSingle, 0);
+            appendBE32(stszSingle, static_cast<uint32_t>(payloadOnly.size()));
+            appendBE32(stszSingle, 1u);
+            appendBE32(stscSingle, 0);
+            appendBE32(stscSingle, 1u);
+            appendBE32(stscSingle, 1u);
+            appendBE32(stscSingle, 1u);
+            appendBE32(stscSingle, 1u);
+            appendBE32(stcoSingle, 0);
+            appendBE32(stcoSingle, 1u);
+            appendBE32(stcoSingle, singleMdatOff);
+
+            const QString singleChildPath = writeMetaMp4(QStringLiteral("strm_single_child.360"),
+                                                         payloadOnly,
+                                                         makeBox("stsz", stszSingle),
+                                                         makeBox("stsc", stscSingle),
+                                                         makeBox("stco", stcoSingle));
+            QVERIFY(!singleChildPath.isEmpty());
+            const auto singleChildRes = GpmfEuler::computeFromFile(singleChildPath,
+                                                                   GpmfEuler::State::AllOn);
+            QVERIFY2(singleChildRes.ok, qPrintable(singleChildRes.error));
+            QCOMPARE(singleChildRes.euler.size(), 6);
         }
     }
 

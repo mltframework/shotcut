@@ -595,7 +595,7 @@ GPMF_ERR GPMF_SeekToSamples(GPMF_stream *ms)
 				return ret;
 			}
 
-			while (GPMF_OK == (ret = GPMF_Next(ms, GPMF_CURRENT_LEVEL | GPMF_TOLERANT)))
+			do
 			{
 				if (ms->pos + 1 >= ms->buffer_size_longs)
 				{
@@ -640,7 +640,7 @@ GPMF_ERR GPMF_SeekToSamples(GPMF_stream *ms)
 				{
 					return GPMF_OK; //found match
 				}
-			}
+			} while (GPMF_OK == (ret = GPMF_Next(ms, GPMF_CURRENT_LEVEL | GPMF_TOLERANT)));
 
 			// restore read position
 			memcpy(ms, &prevstate, sizeof(GPMF_stream));

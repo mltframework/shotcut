@@ -403,6 +403,15 @@ bool GpmfMp4Reader::expandGpmdPayloads(const QVector<uint32_t> &sampleSizes,
     // Expand ISO BMFF stsc + stco/co64 + stsz into per-sample file offsets.
     // Every declared sample must be valid and in-bounds so we never return a partial
     // payload list that would shift stabilization timestamps onto earlier frames.
+    if (stscEntries.isEmpty() || chunkOffsets.isEmpty() || stscEntries[0].firstChunk != 1)
+        return false;
+    for (int i = 0; i < stscEntries.size(); ++i) {
+        if (stscEntries[i].samplesPerChunk == 0)
+            return false;
+        if (i > 0 && stscEntries[i].firstChunk <= stscEntries[i - 1].firstChunk)
+            return false;
+    }
+
     out.clear();
     out.reserve(sampleSizes.size());
     int sampleIdx = 0;
@@ -413,9 +422,7 @@ bool GpmfMp4Reader::expandGpmdPayloads(const QVector<uint32_t> &sampleSizes,
         while (stscIdx + 1 < stscEntries.size() && chunkNum >= stscEntries[stscIdx + 1].firstChunk) {
             ++stscIdx;
         }
-        const uint32_t samplesInChunk = stscEntries.isEmpty()
-                                            ? 1u
-                                            : stscEntries[stscIdx].samplesPerChunk;
+        const uint32_t samplesInChunk = stscEntries[stscIdx].samplesPerChunk;
         uint64_t sampleOffset = chunkOffsets[chunkIdx];
         for (uint32_t s = 0; s < samplesInChunk && sampleIdx < sampleSizes.size(); ++s) {
             const uint32_t sampleSize = sampleSizes[sampleIdx++];
