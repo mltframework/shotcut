@@ -1118,7 +1118,7 @@ void MainWindow::connectVideoWidgetSignals()
             // event loop runs).
             auto filter = m_filterController->currentFilter();
             auto meta = filter ? m_filterController->attachedModel()->getMetadata(
-                                     m_filterController->currentIndex())
+                            m_filterController->currentIndex())
                                : nullptr;
             videoWidget->setCurrentFilter(filter, meta);
         },
