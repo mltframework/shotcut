@@ -40,6 +40,7 @@
 #include <QDir>
 #include <QDoubleSpinBox>
 #include <QFileInfo>
+#include <QHostAddress>
 #include <QMap>
 #include <QMediaDevices>
 #include <QMessageBox>
@@ -1314,6 +1315,30 @@ bool Util::isHttpsOnHost(const QString &urlString, QStringView host)
     return actual == expected || actual.endsWith(QLatin1Char('.') + expected);
 }
 
+namespace {
+
+// Allows plain http for loopback and private (RFC 1918) LAN addresses,
+// e.g. an OpenAI-compatible llama-server running on another machine.
+bool isAllowedHttpHost(const QString &host)
+{
+    if (host == QLatin1String("localhost"))
+        return true;
+    const QHostAddress address(host);
+    if (address.isNull())
+        return false;
+    if (address.protocol() == QAbstractSocket::IPv6Protocol)
+        return address.isLoopback();
+    const quint32 ipv4 = address.toIPv4Address();
+    const quint32 first = (ipv4 >> 24) & 0xFF;
+    const quint32 second = (ipv4 >> 16) & 0xFF;
+    return first == 127                                      // 127.0.0.0/8
+           || first == 10                                    // 10.0.0.0/8
+           || (first == 172 && second >= 16 && second <= 31) // 172.16.0.0/12
+           || (first == 192 && second == 168);               // 192.168.0.0/16
+}
+
+} // namespace
+
 bool Util::isAllowedApiBaseUrl(const QString &urlString)
 {
     const QUrl url(urlString, QUrl::StrictMode);
@@ -1323,8 +1348,7 @@ bool Util::isAllowedApiBaseUrl(const QString &urlString)
     if (url.scheme() == QLatin1String("https"))
         return !host.isEmpty();
     if (url.scheme() == QLatin1String("http"))
-        return host == QLatin1String("localhost") || host == QLatin1String("127.0.0.1")
-               || host == QLatin1String("::1");
+        return isAllowedHttpHost(host);
     return false;
 }
 

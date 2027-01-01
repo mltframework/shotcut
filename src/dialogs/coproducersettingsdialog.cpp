@@ -528,7 +528,9 @@ void CoproducerSettingsDialog::testOpenAi()
     }
     const auto baseUrl = currentBaseUrl();
     if (!Util::isAllowedApiBaseUrl(baseUrl)) {
-        QMessageBox::warning(this, tr("Test"), tr("Use https, or http for localhost only."));
+        QMessageBox::warning(this,
+                             tr("Test"),
+                             tr("Use https, or http for localhost or a private LAN address."));
         return;
     }
     const auto model = currentModelId();
@@ -665,7 +667,7 @@ void CoproducerSettingsDialog::refreshOpenAiModels(bool silent)
         if (!silent)
             QMessageBox::warning(this,
                                  tr("Refresh Models"),
-                                 tr("Use https, or http for localhost only."));
+                                 tr("Use https, or http for localhost or a private LAN address."));
         return;
     }
 
@@ -848,7 +850,8 @@ void CoproducerSettingsDialog::onAccepted()
     if (!local && !Util::isAllowedApiBaseUrl(currentBaseUrl())) {
         QMessageBox::warning(this,
                              tr("Coproducer Settings"),
-                             tr("The base URL must use https, or http for localhost only."));
+                             tr("The base URL must use https, or http for localhost or a private "
+                                "LAN address."));
         return;
     }
 

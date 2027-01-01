@@ -77,7 +77,7 @@ void OpenAiCompatibleProvider::sendMessage(const QList<ChatMessage> &history)
     }
     if (!Util::isAllowedApiBaseUrl(m_baseUrl)) {
         emit errorOccurred(tr("The configured API base URL is not allowed. Use https, or http for "
-                              "localhost only."));
+                              "localhost or a private LAN address."));
         return;
     }
 
