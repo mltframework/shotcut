@@ -1469,7 +1469,8 @@ void SubtitlesDock::seekToText(QString searchText, int step)
     QModelIndex start = m_treeView->currentIndex();
     if (!start.isValid()) {
         // Start from the beginning
-        start = m_model->itemModelIndex(0, trackIndex);
+        start = m_model->itemModelIndex(trackIndex, 0);
+        step = 0;
     }
     int startItemIndex = start.row();
     if (startItemIndex < 0) {
