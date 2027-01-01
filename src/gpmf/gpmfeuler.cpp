@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Meltytech, LLC
+ * Copyright (c) 2026-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -505,52 +505,65 @@ bool parseGpmfPayload(QByteArray &payload,
         if (key != kCori && key != kIori && key != kGrav)
             continue;
 
-        const uint32_t samples = GPMF_Repeat(&ms);
-        const uint32_t elements = GPMF_ElementsInStruct(&ms);
-        if (samples == 0)
-            continue;
         const uint32_t minElements = (key == kGrav) ? 3u : 4u;
-        if (elements < minElements) {
-            errorOut = QStringLiteral("Invalid GPMF telemetry element count");
-            return false;
-        }
+        GPMF_ERR nextErr = GPMF_OK;
+        for (; nextErr == GPMF_OK;
+             nextErr = GPMF_FindNext(&ms,
+                                     key,
+                                     static_cast<GPMF_LEVELS>(GPMF_CURRENT_LEVEL | GPMF_TOLERANT))) {
+            const uint32_t samples = GPMF_Repeat(&ms);
+            const uint32_t elements = GPMF_ElementsInStruct(&ms);
+            if (samples == 0)
+                continue;
+            if (elements < minElements) {
+                errorOut = QStringLiteral("Invalid GPMF telemetry element count");
+                return false;
+            }
 
-        const uint64_t totalValues = static_cast<uint64_t>(samples)
-                                     * static_cast<uint64_t>(elements);
-        if (totalValues > std::numeric_limits<uint32_t>::max() / sizeof(double)) {
-            errorOut = QStringLiteral("GPMF telemetry sample buffer overflow");
-            return false;
-        }
-        scaled.resize(static_cast<qsizetype>(totalValues));
-        const uint32_t bufBytes = static_cast<uint32_t>(totalValues * sizeof(double));
-        if (GPMF_ScaledData(&ms, scaled.data(), bufBytes, 0, samples, GPMF_TYPE_DOUBLE) != GPMF_OK) {
-            errorOut = QStringLiteral("Failed to decode GPMF telemetry");
-            return false;
-        }
+            const uint64_t totalValues = static_cast<uint64_t>(samples)
+                                         * static_cast<uint64_t>(elements);
+            if (totalValues > std::numeric_limits<uint32_t>::max() / sizeof(double)) {
+                errorOut = QStringLiteral("GPMF telemetry sample buffer overflow");
+                return false;
+            }
+            scaled.resize(static_cast<qsizetype>(totalValues));
+            const uint32_t bufBytes = static_cast<uint32_t>(totalValues * sizeof(double));
+            if (GPMF_ScaledData(&ms, scaled.data(), bufBytes, 0, samples, GPMF_TYPE_DOUBLE)
+                != GPMF_OK) {
+                errorOut = QStringLiteral("Failed to decode GPMF telemetry");
+                return false;
+            }
 
-        if (key == kCori) {
-            for (uint32_t i = 0; i < samples; ++i) {
-                const double *v = &scaled[static_cast<qsizetype>(i) * elements];
-                // GPMF stores (w, x, y, z); internal Quat is (x, y, z, w).
-                telemetry.cori.append({static_cast<float>(v[1]),
-                                       static_cast<float>(v[2]),
-                                       static_cast<float>(v[3]),
-                                       static_cast<float>(v[0])});
+            if (key == kCori) {
+                for (uint32_t i = 0; i < samples; ++i) {
+                    const double *v = &scaled[static_cast<qsizetype>(i) * elements];
+                    // GPMF stores (w, x, y, z); internal Quat is (x, y, z, w).
+                    telemetry.cori.append({static_cast<float>(v[1]),
+                                           static_cast<float>(v[2]),
+                                           static_cast<float>(v[3]),
+                                           static_cast<float>(v[0])});
+                }
+            } else if (key == kIori) {
+                for (uint32_t i = 0; i < samples; ++i) {
+                    const double *v = &scaled[static_cast<qsizetype>(i) * elements];
+                    telemetry.iori.append({static_cast<float>(v[1]),
+                                           static_cast<float>(v[2]),
+                                           static_cast<float>(v[3]),
+                                           static_cast<float>(v[0])});
+                }
+            } else if (key == kGrav) {
+                for (uint32_t i = 0; i < samples; ++i) {
+                    const double *v = &scaled[static_cast<qsizetype>(i) * elements];
+                    telemetry.grav.append({static_cast<float>(v[0]),
+                                           static_cast<float>(v[1]),
+                                           static_cast<float>(v[2])});
+                }
             }
-        } else if (key == kIori) {
-            for (uint32_t i = 0; i < samples; ++i) {
-                const double *v = &scaled[static_cast<qsizetype>(i) * elements];
-                telemetry.iori.append({static_cast<float>(v[1]),
-                                       static_cast<float>(v[2]),
-                                       static_cast<float>(v[3]),
-                                       static_cast<float>(v[0])});
-            }
-        } else if (key == kGrav) {
-            for (uint32_t i = 0; i < samples; ++i) {
-                const double *v = &scaled[static_cast<qsizetype>(i) * elements];
-                telemetry.grav.append(
-                    {static_cast<float>(v[0]), static_cast<float>(v[1]), static_cast<float>(v[2])});
-            }
+        }
+        if (nextErr != GPMF_ERROR_FIND && nextErr != GPMF_ERROR_BUFFER_END
+            && nextErr != GPMF_ERROR_LAST) {
+            errorOut = QStringLiteral("Malformed GPMF stream");
+            return false;
         }
     }
 

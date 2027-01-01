@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Meltytech, LLC
+ * Copyright (c) 2026-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -796,6 +796,87 @@ private slots:
                                                                    GpmfEuler::State::AllOn);
             QVERIFY2(singleChildRes.ok, qPrintable(singleChildRes.error));
             QCOMPARE(singleChildRes.euler.size(), 6);
+        }
+
+        // Consecutive same-key CORI/IORI/GRAV records inside a single STRM (including an empty
+        // repeat=0 record and a mid-stream SCAL update) must all be decoded.
+        {
+            QByteArray coriA, coriB, ioriA, ioriB, gravA, gravB;
+            for (int i = 0; i < 2; ++i) {
+                appendBE16(coriA, 100);
+                appendBE16(coriA, 0);
+                appendBE16(coriA, 0);
+                appendBE16(coriA, 0);
+                appendBE16(ioriA, 1);
+                appendBE16(ioriA, 0);
+                appendBE16(ioriA, 0);
+                appendBE16(ioriA, 0);
+                appendBE16(gravA, 0);
+                appendBE16(gravA, 1);
+                appendBE16(gravA, 0);
+            }
+            for (int i = 0; i < 4; ++i) {
+                appendBE16(coriB, 200);
+                appendBE16(coriB, 0);
+                appendBE16(coriB, 0);
+                appendBE16(coriB, 0);
+                appendBE16(ioriB, 1);
+                appendBE16(ioriB, 0);
+                appendBE16(ioriB, 0);
+                appendBE16(ioriB, 0);
+                // Tilted gravity (45 deg roll) on the second GRAV record so dropping it changes roll.
+                appendBE16(gravB, 100);
+                appendBE16(gravB, 100);
+                appendBE16(gravB, 0);
+            }
+            QByteArray scal100, scal200;
+            appendBE16(scal100, 100);
+            appendBE16(scal200, 200);
+
+            const QByteArray coriBody = makeGpmfKlv("SCAL", 's', 2, 1, scal100)
+                                        + makeGpmfKlv("CORI", 's', 8, 0, QByteArray())
+                                        + makeGpmfKlv("CORI", 's', 8, 2, coriA)
+                                        + makeGpmfKlv("SCAL", 's', 2, 1, scal200)
+                                        + makeGpmfKlv("CORI", 's', 8, 4, coriB);
+            const QByteArray ioriBody = makeGpmfKlv("IORI", 's', 8, 2, ioriA)
+                                        + makeGpmfKlv("IORI", 's', 8, 4, ioriB);
+            const QByteArray gravBody = makeGpmfKlv("GRAV", 's', 6, 2, gravA)
+                                        + makeGpmfKlv("GRAV", 's', 6, 4, gravB);
+
+            const QByteArray strmCori
+                = makeGpmfKlv("STRM", 0, 1, static_cast<uint16_t>(coriBody.size()), coriBody);
+            const QByteArray strmIori
+                = makeGpmfKlv("STRM", 0, 1, static_cast<uint16_t>(ioriBody.size()), ioriBody);
+            const QByteArray strmGrav
+                = makeGpmfKlv("STRM", 0, 1, static_cast<uint16_t>(gravBody.size()), gravBody);
+            const QByteArray body = strmCori + strmIori + strmGrav;
+            const QByteArray payloadMulti
+                = makeGpmfKlv("DEVC", 0, 1, static_cast<uint16_t>(body.size()), body);
+
+            QByteArray stszMulti, stscMulti, stcoMulti;
+            appendBE32(stszMulti, 0);
+            appendBE32(stszMulti, static_cast<uint32_t>(payloadMulti.size()));
+            appendBE32(stszMulti, 1u);
+            appendBE32(stscMulti, 0);
+            appendBE32(stscMulti, 1u);
+            appendBE32(stscMulti, 1u);
+            appendBE32(stscMulti, 1u);
+            appendBE32(stscMulti, 1u);
+            appendBE32(stcoMulti, 0);
+            appendBE32(stcoMulti, 1u);
+            appendBE32(stcoMulti, singleMdatOff);
+
+            const QString multiRecPath = writeMetaMp4(QStringLiteral("strm_multi_records.360"),
+                                                      payloadMulti,
+                                                      makeBox("stsz", stszMulti),
+                                                      makeBox("stsc", stscMulti),
+                                                      makeBox("stco", stcoMulti));
+            QVERIFY(!multiRecPath.isEmpty());
+            const auto multiRes = GpmfEuler::computeFromFile(multiRecPath,
+                                                             GpmfEuler::State::HorizonLevel);
+            QVERIFY2(multiRes.ok, qPrintable(multiRes.error));
+            QCOMPARE(multiRes.euler.size(), 6);
+            QVERIFY(std::abs(multiRes.euler.last().roll) > 20.0);
         }
     }
 
