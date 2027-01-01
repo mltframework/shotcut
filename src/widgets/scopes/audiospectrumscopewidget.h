@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2015 Meltytech, LLC
+ * Copyright (c) 2015-2026 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -40,6 +40,8 @@ private:
 
     // Members accessed by scope thread.
     Mlt::Filter *m_filter;
+    int m_framePosition; // Position of the last frame received
+    int m_fftPosition;   // Position given to the FFT filter
 
     // Members accessed only in the GUI thread
     AudioMeterWidget *m_audioMeter;

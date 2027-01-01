@@ -92,6 +92,8 @@ static const int AUDIBLE_BAND_COUNT = LAST_AUDIBLE_BAND_INDEX - FIRST_AUDIBLE_BA
 
 AudioSpectrumScopeWidget::AudioSpectrumScopeWidget()
     : ScopeWidget("AudioSpectrum")
+    , m_framePosition(-1)
+    , m_fftPosition(0)
     , m_audioMeter(0)
 {
     LOG_DEBUG() << "begin";
@@ -201,6 +203,18 @@ void AudioSpectrumScopeWidget::refreshScope(const QSize & /*size*/, bool /*full*
             int frequency = sFrame.get_audio_frequency();
             int samples = sFrame.get_audio_samples();
             Mlt::Frame mFrame = sFrame.clone(true, false, false);
+
+            // The FFT filter clears its sample window whenever the position does not
+            // advance by exactly 1. The player drops frames that it can not display in
+            // time, and a window that only holds one frame reads far too low. So, hide
+            // small forward gaps from the filter, and only let it reset on a seek.
+            const int position = sFrame.get_position();
+            const qint64 gap = qint64(position) - m_framePosition;
+            const bool isContinuous = gap > 0 && gap * samples <= frequency; // up to 1 second
+            m_framePosition = position;
+            m_fftPosition += isContinuous ? 1 : 2;
+            mlt_frame_set_position(mFrame.get_frame(), m_fftPosition);
+
             m_filter->process(mFrame);
             mFrame.get_audio(format, frequency, channels, samples);
             refresh = true;
