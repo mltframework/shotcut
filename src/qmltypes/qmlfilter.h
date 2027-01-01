@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2013-2026 Meltytech, LLC
+ * Copyright (c) 2013-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -128,6 +128,7 @@ public:
     int duration();
     Q_INVOKABLE void resetProperty(const QString &name);
     Q_INVOKABLE void clearSimpleAnimation(const QString &name);
+    // The returned animation is borrowed; use MltPropertiesLocker while using it.
     Mlt::Animation getAnimation(const QString &name);
     Q_INVOKABLE int keyframeCount(const QString &name);
     mlt_keyframe_type getKeyframeType(Mlt::Animation &animation,

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Meltytech, LLC
+ * Copyright (c) 2026-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -20,7 +20,10 @@
 #include <MltFactory.h>
 #include <QtTest>
 
+#include <atomic>
+#include <chrono>
 #include <limits>
+#include <thread>
 
 using namespace Shotcut::Api;
 
@@ -150,6 +153,57 @@ private slots:
         QVERIFY(!error.isEmpty());
         QCOMPARE(QString::fromUtf8(properties.get("level")), before);
     }
+
+#if LIBMLT_VERSION_INT >= ((7 << 16) + (43 << 8))
+    void readWhileAnimationIsReplaced()
+    {
+        Mlt::Properties properties;
+        properties.set("level", "0=0;10=10");
+        std::atomic<bool> failed{false};
+        std::atomic<bool> ready{false};
+        std::atomic<bool> start{false};
+        std::atomic<bool> stop{false};
+        std::atomic<bool> reading{false};
+        std::atomic<bool> wroteDuringReads{false};
+        std::thread writer([&] {
+            ready = true;
+            while (!start)
+                std::this_thread::yield();
+            bool alternate = false;
+            while (!stop) {
+                bool duringReads = reading;
+                if (properties.set("level", alternate ? "0=0;10=10" : "0=100;10=110"))
+                    failed = true;
+                else if (duringReads && reading)
+                    wroteDuringReads = true;
+                alternate = !alternate;
+            }
+        });
+        while (!ready)
+            std::this_thread::yield();
+        start = true;
+        for (int i = 0; i < 1000; ++i) {
+            const auto result = FilterAnimation::read(properties, "level", false, 20);
+            if (result.size() != 2
+                || result[1].toMap().value("value").toDouble()
+                           - result[0].toMap().value("value").toDouble()
+                       != 10.0)
+                failed = true;
+            if (i == 0)
+                reading = true;
+            if (i == 499) {
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+                while (!wroteDuringReads && !failed && std::chrono::steady_clock::now() < deadline)
+                    std::this_thread::yield();
+            }
+        }
+        reading = false;
+        stop = true;
+        writer.join();
+        QVERIFY(!failed);
+        QVERIFY2(wroteDuringReads, "The writer did not replace an animation during the reads");
+    }
+#endif
 
     void rejectsInvalidKeys_data()
     {

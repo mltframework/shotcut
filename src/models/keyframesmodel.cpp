@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018-2026 Meltytech, LLC
+ * Copyright (c) 2018-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -19,6 +19,7 @@
 
 #include "Logger.h"
 #include "mltcontroller.h"
+#include "mltpropertieslocker.h"
 #include "qmltypes/qmlapplication.h"
 #include "qmltypes/qmlfilter.h"
 #include "qmltypes/qmlmetadata.h"
@@ -124,6 +125,7 @@ QVariant KeyframesModel::data(const QModelIndex &index, int role) const
         //        LOG_DEBUG() << "keyframe" << index.internalId() << index.row() << role;
         // keyframes
         if (m_filter && index.internalId() < quintptr(m_propertyNames.count())) {
+            MltPropertiesLocker locker(m_filter->service());
             QString name = m_propertyNames[index.internalId()];
             Mlt::Animation animation = m_filter->getAnimation(name);
             if (animation.is_valid()) {
@@ -228,6 +230,7 @@ QVariant KeyframesModel::data(const QModelIndex &index, int role) const
             return 0.0;
         }
         case LowestValueRole: {
+            MltPropertiesLocker locker(m_filter->service());
             QmlKeyframesParameter *param = m_metadata->keyframes()->parameter(
                 m_metadataIndex[index.row()]);
             Mlt::Animation animation = m_filter->getAnimation(param->property());
@@ -247,6 +250,7 @@ QVariant KeyframesModel::data(const QModelIndex &index, int role) const
             return min;
         }
         case HighestValueRole: {
+            MltPropertiesLocker locker(m_filter->service());
             QmlKeyframesParameter *param = m_metadata->keyframes()->parameter(
                 m_metadataIndex[index.row()]);
             Mlt::Animation animation = m_filter->getAnimation(param->property());
@@ -267,6 +271,7 @@ QVariant KeyframesModel::data(const QModelIndex &index, int role) const
         }
         case LoopRole: {
 #if LIBMLT_VERSION_INT >= ((7 << 16) + (43 << 8))
+            MltPropertiesLocker locker(m_filter->service());
             Mlt::Animation animation = m_filter->getAnimation(m_propertyNames[index.row()]);
             return animation.is_valid() && animation.get_loop();
 #else
@@ -354,42 +359,52 @@ bool KeyframesModel::remove(int parameterIndex, int keyframeIndex)
     bool error = true;
     if (m_filter && parameterIndex < m_propertyNames.count()) {
         QString name = m_propertyNames[parameterIndex];
-        Mlt::Animation animation = m_filter->getAnimation(name);
-        // Do not allow the user to delete the last keyframe.
-        // Keyframes should be disabled in the filter panel instead
-        if (animation.is_valid() && animation.key_count() > 1) {
-            int frame_num = animation.key_get_frame(keyframeIndex);
-            error = animation.remove(frame_num);
-            if (!error) {
-                m_filter->startUndoRemoveKeyframeCommand();
-                animation.interpolate();
-                m_filter->updateUndoCommand(name);
-                beginRemoveRows(index(parameterIndex), keyframeIndex, keyframeIndex);
-                m_keyframeCounts[parameterIndex] -= 1;
-                endRemoveRows();
-                for (auto &key : gangedProperties(parameterIndex)) {
+        int frame_num = -1;
+        {
+            MltPropertiesLocker locker(m_filter->service());
+            Mlt::Animation animation = m_filter->getAnimation(name);
+            // Do not allow the user to delete the last keyframe.
+            if (animation.is_valid() && animation.key_count() > 1) {
+                frame_num = animation.key_get_frame(keyframeIndex);
+                error = animation.remove(frame_num);
+                if (!error)
+                    animation.interpolate();
+            }
+        }
+        if (!error) {
+            m_filter->startUndoRemoveKeyframeCommand();
+            m_filter->updateUndoCommand(name);
+            beginRemoveRows(index(parameterIndex), keyframeIndex, keyframeIndex);
+            m_keyframeCounts[parameterIndex] -= 1;
+            endRemoveRows();
+            for (auto &key : gangedProperties(parameterIndex)) {
+                bool changed = false;
+                {
+                    MltPropertiesLocker locker(m_filter->service());
                     Mlt::Animation animation = m_filter->getAnimation(key);
                     if (animation.is_valid() && !animation.remove(frame_num)) {
                         animation.interpolate();
-                        m_filter->updateUndoCommand(key);
+                        changed = true;
                     }
                 }
-                notifyPropertyChanged(m_filter->service(), name);
-                QModelIndex modelIndex;
-                if (keyframeIndex > 0) {
-                    modelIndex = index(keyframeIndex - 1, 0, index(parameterIndex));
-                    emit dataChanged(modelIndex, modelIndex, QVector<int>() << MaximumFrameRole);
-                }
-                if (keyframeIndex < keyframeCount(parameterIndex)) {
-                    modelIndex = index(keyframeIndex, 0, index(parameterIndex));
-                    emit dataChanged(modelIndex, modelIndex, QVector<int>() << MinimumFrameRole);
-                }
-                emit dataChanged(index(parameterIndex),
-                                 index(parameterIndex),
-                                 QVector<int>() << LowestValueRole << HighestValueRole);
-                emit m_filter->changed(name.toUtf8().constData());
-                m_filter->endUndoCommand();
+                if (changed)
+                    m_filter->updateUndoCommand(key);
             }
+            notifyPropertyChanged(m_filter->service(), name);
+            QModelIndex modelIndex;
+            if (keyframeIndex > 0) {
+                modelIndex = index(keyframeIndex - 1, 0, index(parameterIndex));
+                emit dataChanged(modelIndex, modelIndex, QVector<int>() << MaximumFrameRole);
+            }
+            if (keyframeIndex < keyframeCount(parameterIndex)) {
+                modelIndex = index(keyframeIndex, 0, index(parameterIndex));
+                emit dataChanged(modelIndex, modelIndex, QVector<int>() << MinimumFrameRole);
+            }
+            emit dataChanged(index(parameterIndex),
+                             index(parameterIndex),
+                             QVector<int>() << LowestValueRole << HighestValueRole);
+            emit m_filter->changed(name.toUtf8().constData());
+            m_filter->endUndoCommand();
         }
     }
     return error;
@@ -399,6 +414,7 @@ int KeyframesModel::previousKeyframePosition(int parameterIndex, int currentPosi
 {
     int result = -1;
     if (m_filter && parameterIndex < m_propertyNames.count()) {
+        MltPropertiesLocker locker(m_filter->service());
         QString name = m_propertyNames[parameterIndex];
         Mlt::Animation animation = m_filter->getAnimation(name);
         if (animation.is_valid()) {
@@ -418,6 +434,7 @@ int KeyframesModel::nextKeyframePosition(int parameterIndex, int currentPosition
 {
     int result = -1;
     if (m_filter && parameterIndex < m_propertyNames.count()) {
+        MltPropertiesLocker locker(m_filter->service());
         QString name = m_propertyNames[parameterIndex];
         Mlt::Animation animation = m_filter->getAnimation(name);
         if (animation.is_valid()) {
@@ -442,6 +459,7 @@ int KeyframesModel::keyframeIndex(int parameterIndex, int currentPosition)
 {
     int result = -1;
     if (m_filter && parameterIndex < m_propertyNames.count()) {
+        MltPropertiesLocker locker(m_filter->service());
         QString name = m_propertyNames[parameterIndex];
         Mlt::Animation animation = m_filter->getAnimation(name);
         if (animation.is_valid()) {
@@ -479,33 +497,36 @@ bool KeyframesModel::setInterpolation(int parameterIndex, int keyframeIndex, Int
     bool error = true;
     if (m_filter && parameterIndex < m_propertyNames.count()) {
         QString name = m_propertyNames[parameterIndex];
-        Mlt::Animation animation = m_filter->getAnimation(name);
-        if (animation.is_valid()) {
-            if (!animation.key_set_type(keyframeIndex, mlt_keyframe_type(type))) {
-                //                LOG_DEBUG() << "keyframe index" << keyframeIndex << "keyframe type" << type;
-                m_filter->startUndoModifyKeyframeCommand(parameterIndex, keyframeIndex);
-                m_filter->updateUndoCommand(name);
-                for (auto &key : gangedProperties(parameterIndex)) {
+        {
+            MltPropertiesLocker locker(m_filter->service());
+            Mlt::Animation animation = m_filter->getAnimation(name);
+            if (animation.is_valid())
+                error = animation.key_set_type(keyframeIndex, mlt_keyframe_type(type));
+        }
+        if (!error) {
+            m_filter->startUndoModifyKeyframeCommand(parameterIndex, keyframeIndex);
+            m_filter->updateUndoCommand(name);
+            for (auto &key : gangedProperties(parameterIndex)) {
+                bool changed = false;
+                {
+                    MltPropertiesLocker locker(m_filter->service());
                     Mlt::Animation animation = m_filter->getAnimation(key);
                     if (animation.is_valid()) {
                         animation.key_set_type(keyframeIndex, mlt_keyframe_type(type));
-                        m_filter->updateUndoCommand(key);
+                        changed = true;
                     }
                 }
-                notifyPropertyChanged(m_filter->service(), name);
-                QModelIndex modelIndex = index(keyframeIndex, 0, index(parameterIndex));
-                emit dataChanged(modelIndex,
-                                 modelIndex,
-                                 QVector<int>() << KeyframeTypeRole << NameRole);
-                QModelIndex nextModelIndex = index(keyframeIndex + 1, 0, index(parameterIndex));
-                emit dataChanged(nextModelIndex,
-                                 nextModelIndex,
-                                 QVector<int>() << PrevKeyframeTypeRole);
-                error = false;
-                emit m_filter->changed(name.toUtf8().constData());
-                emit m_filter->propertyChanged(name.toUtf8().constData());
-                m_filter->endUndoCommand();
+                if (changed)
+                    m_filter->updateUndoCommand(key);
             }
+            notifyPropertyChanged(m_filter->service(), name);
+            QModelIndex modelIndex = index(keyframeIndex, 0, index(parameterIndex));
+            emit dataChanged(modelIndex, modelIndex, QVector<int>() << KeyframeTypeRole << NameRole);
+            QModelIndex nextModelIndex = index(keyframeIndex + 1, 0, index(parameterIndex));
+            emit dataChanged(nextModelIndex, nextModelIndex, QVector<int>() << PrevKeyframeTypeRole);
+            emit m_filter->changed(name.toUtf8().constData());
+            emit m_filter->propertyChanged(name.toUtf8().constData());
+            m_filter->endUndoCommand();
         }
     }
     if (error)
@@ -533,41 +554,46 @@ void KeyframesModel::setKeyframePosition(int parameterIndex, int keyframeIndex, 
     }
 
     QString name = m_propertyNames[parameterIndex];
-    Mlt::Animation animation = m_filter->getAnimation(name);
-    if (!animation.is_valid()) {
-        LOG_ERROR() << "Invalid animation" << parameterIndex;
-        return;
-    }
-
-    if (keyframeIndex >= animation.key_count()) {
-        LOG_ERROR() << "Invalid key index" << parameterIndex << keyframeIndex;
-        return;
-    }
-
-    if (position < 0) {
-        LOG_ERROR() << "Invalid key position" << parameterIndex << keyframeIndex << position;
-        return;
-    }
-
-    int prevPosition = animation.key_get_frame(keyframeIndex);
-    if (position == prevPosition) {
-        LOG_ERROR() << "Position did not change" << parameterIndex << keyframeIndex << position;
-        return;
-    }
-
-    if (animation.key_set_frame(keyframeIndex, position)) {
-        LOG_ERROR() << "Failed to set position" << parameterIndex << keyframeIndex << position;
-        return;
+    {
+        MltPropertiesLocker locker(m_filter->service());
+        Mlt::Animation animation = m_filter->getAnimation(name);
+        if (!animation.is_valid()) {
+            LOG_ERROR() << "Invalid animation" << parameterIndex;
+            return;
+        }
+        if (keyframeIndex >= animation.key_count()) {
+            LOG_ERROR() << "Invalid key index" << parameterIndex << keyframeIndex;
+            return;
+        }
+        if (position < 0) {
+            LOG_ERROR() << "Invalid key position" << parameterIndex << keyframeIndex << position;
+            return;
+        }
+        int prevPosition = animation.key_get_frame(keyframeIndex);
+        if (position == prevPosition) {
+            LOG_ERROR() << "Position did not change" << parameterIndex << keyframeIndex << position;
+            return;
+        }
+        if (animation.key_set_frame(keyframeIndex, position)) {
+            LOG_ERROR() << "Failed to set position" << parameterIndex << keyframeIndex << position;
+            return;
+        }
     }
 
     m_filter->startUndoModifyKeyframeCommand(parameterIndex, keyframeIndex);
     m_filter->updateUndoCommand(name);
     for (auto &key : gangedProperties(parameterIndex)) {
-        Mlt::Animation animation = m_filter->getAnimation(key);
-        if (animation.is_valid()) {
-            animation.key_set_frame(keyframeIndex, position);
-            m_filter->updateUndoCommand(key);
+        bool changed = false;
+        {
+            MltPropertiesLocker locker(m_filter->service());
+            Mlt::Animation animation = m_filter->getAnimation(key);
+            if (animation.is_valid()) {
+                animation.key_set_frame(keyframeIndex, position);
+                changed = true;
+            }
         }
+        if (changed)
+            m_filter->updateUndoCommand(key);
     }
     notifyPropertyChanged(m_filter->service(), name);
     QModelIndex modelIndex = index(keyframeIndex, 0, index(parameterIndex));
@@ -615,11 +641,17 @@ void KeyframesModel::addKeyframe(int parameterIndex, int position)
         if (parameter->isRectangle()) {
             m_filter->startUndoAddKeyframeCommand();
             auto value = m_filter->getRect(name, position);
-            Mlt::Animation anim = m_filter->getAnimation(name);
-            if (anim.is_valid() && !anim.is_key(position)) {
-                mlt_keyframe_type keyframeType = m_filter->getKeyframeType(anim,
-                                                                           position,
-                                                                           mlt_keyframe_type(-1));
+            bool add = false;
+            mlt_keyframe_type keyframeType = mlt_keyframe_linear;
+            {
+                MltPropertiesLocker locker(m_filter->service());
+                Mlt::Animation anim = m_filter->getAnimation(name);
+                if (anim.is_valid() && !anim.is_key(position)) {
+                    keyframeType = m_filter->getKeyframeType(anim, position, mlt_keyframe_type(-1));
+                    add = true;
+                }
+            }
+            if (add) {
                 m_filter->blockSignals(true);
                 m_filter->set(name, value, position, keyframeType);
                 m_filter->blockSignals(false);
@@ -630,11 +662,17 @@ void KeyframesModel::addKeyframe(int parameterIndex, int position)
             m_filter->startUndoAddKeyframeCommand();
             // Color values
             auto value = m_filter->getColor(name, position);
-            Mlt::Animation anim = m_filter->getAnimation(name);
-            if (anim.is_valid() && !anim.is_key(position)) {
-                mlt_keyframe_type keyframeType = m_filter->getKeyframeType(anim,
-                                                                           position,
-                                                                           mlt_keyframe_type(-1));
+            bool add = false;
+            mlt_keyframe_type keyframeType = mlt_keyframe_linear;
+            {
+                MltPropertiesLocker locker(m_filter->service());
+                Mlt::Animation anim = m_filter->getAnimation(name);
+                if (anim.is_valid() && !anim.is_key(position)) {
+                    keyframeType = m_filter->getKeyframeType(anim, position, mlt_keyframe_type(-1));
+                    add = true;
+                }
+            }
+            if (add) {
                 m_filter->blockSignals(true);
                 m_filter->set(name, value, position, keyframeType);
                 for (auto &key : parameter->gangedProperties()) {
@@ -649,11 +687,17 @@ void KeyframesModel::addKeyframe(int parameterIndex, int position)
             m_filter->startUndoAddKeyframeCommand();
             // Get the value from the existing position.
             double value = m_filter->getDouble(name, position);
-            Mlt::Animation anim = m_filter->getAnimation(name);
-            if (anim.is_valid() && !anim.is_key(position)) {
-                mlt_keyframe_type keyframeType = m_filter->getKeyframeType(anim,
-                                                                           position,
-                                                                           mlt_keyframe_type(-1));
+            bool add = false;
+            mlt_keyframe_type keyframeType = mlt_keyframe_linear;
+            {
+                MltPropertiesLocker locker(m_filter->service());
+                Mlt::Animation anim = m_filter->getAnimation(name);
+                if (anim.is_valid() && !anim.is_key(position)) {
+                    keyframeType = m_filter->getKeyframeType(anim, position, mlt_keyframe_type(-1));
+                    add = true;
+                }
+            }
+            if (add) {
                 // Simply adding a keyframe does not change the current value of
                 // the filter parameter. So, no need to trigger a bunch of signals
                 // and refresh the consumer. Besides, refreshing the consumer is
@@ -701,24 +745,27 @@ void KeyframesModel::setKeyframeValue(int parameterIndex, int keyframeIndex, dou
     }
 
     QString name = m_propertyNames[parameterIndex];
-    Mlt::Animation animation = m_filter->getAnimation(name);
-    if (!animation.is_valid()) {
-        LOG_ERROR() << "Invalid animation" << parameterIndex;
-        return;
-    }
-
-    if (keyframeIndex >= animation.key_count()) {
-        LOG_ERROR() << "Invalid key index" << parameterIndex << keyframeIndex;
-        return;
-    }
-
-    int position = animation.key_get_frame(keyframeIndex);
-    if (position < 0) {
-        LOG_ERROR() << "Invalid position" << parameterIndex << keyframeIndex;
-        return;
+    int position;
+    mlt_keyframe_type type;
+    {
+        MltPropertiesLocker locker(m_filter->service());
+        Mlt::Animation animation = m_filter->getAnimation(name);
+        if (!animation.is_valid()) {
+            LOG_ERROR() << "Invalid animation" << parameterIndex;
+            return;
+        }
+        if (keyframeIndex >= animation.key_count()) {
+            LOG_ERROR() << "Invalid key index" << parameterIndex << keyframeIndex;
+            return;
+        }
+        position = animation.key_get_frame(keyframeIndex);
+        if (position < 0) {
+            LOG_ERROR() << "Invalid position" << parameterIndex << keyframeIndex;
+            return;
+        }
+        type = animation.key_get_type(keyframeIndex);
     }
     m_filter->startUndoModifyKeyframeCommand(parameterIndex, keyframeIndex);
-    mlt_keyframe_type type = animation.key_get_type(keyframeIndex);
     m_filter->service().anim_set(name.toUtf8().constData(),
                                  value,
                                  position,
@@ -765,30 +812,35 @@ void KeyframesModel::setKeyframeValuePosition(int parameterIndex,
     }
 
     QString name = m_propertyNames[parameterIndex];
-    Mlt::Animation animation = m_filter->getAnimation(name);
-    if (!animation.is_valid()) {
-        LOG_ERROR() << "Invalid animation" << parameterIndex;
-        return;
-    }
-
-    if (keyframeIndex >= animation.key_count()) {
-        LOG_ERROR() << "Invalid key index" << parameterIndex << keyframeIndex;
-        return;
-    }
-
-    if (position < 0) {
-        LOG_ERROR() << "Invalid key position" << parameterIndex << keyframeIndex << position;
-        return;
-    }
-    m_filter->startUndoModifyKeyframeCommand(parameterIndex, keyframeIndex);
-    QVector<int> roles;
-    int prevPosition = animation.key_get_frame(keyframeIndex);
-    if (position != prevPosition) {
-        if (animation.key_set_frame(keyframeIndex, position)) {
+    bool moved;
+    mlt_keyframe_type type;
+    {
+        MltPropertiesLocker locker(m_filter->service());
+        Mlt::Animation animation = m_filter->getAnimation(name);
+        if (!animation.is_valid()) {
+            LOG_ERROR() << "Invalid animation" << parameterIndex;
+            return;
+        }
+        if (keyframeIndex >= animation.key_count()) {
+            LOG_ERROR() << "Invalid key index" << parameterIndex << keyframeIndex;
+            return;
+        }
+        if (position < 0) {
+            LOG_ERROR() << "Invalid key position" << parameterIndex << keyframeIndex << position;
+            return;
+        }
+        moved = position != animation.key_get_frame(keyframeIndex);
+        if (moved && animation.key_set_frame(keyframeIndex, position)) {
             LOG_ERROR() << "Failed to set position" << parameterIndex << keyframeIndex << position;
             return;
         }
+        type = animation.key_get_type(keyframeIndex);
+    }
+    m_filter->startUndoModifyKeyframeCommand(parameterIndex, keyframeIndex);
+    QVector<int> roles;
+    if (moved) {
         for (auto &key : gangedProperties(parameterIndex)) {
+            MltPropertiesLocker locker(m_filter->service());
             Mlt::Animation animation = m_filter->getAnimation(key);
             if (animation.is_valid()) {
                 animation.key_set_frame(keyframeIndex, position);
@@ -798,7 +850,6 @@ void KeyframesModel::setKeyframeValuePosition(int parameterIndex,
         updateNeighborsMinMax(parameterIndex, keyframeIndex);
     }
 
-    mlt_keyframe_type type = animation.key_get_type(keyframeIndex);
     m_filter->service().anim_set(name.toUtf8().constData(),
                                  value,
                                  position,
@@ -843,13 +894,19 @@ void KeyframesModel::setLoop(int parameterIndex, bool loop)
     m_filter->startUndoParameterCommand(loop ? tr("Enable keyframe loop")
                                              : tr("Disable keyframe loop"));
     for (auto &key : names) {
-        Mlt::Animation animation = m_filter->getAnimation(key);
-        if (animation.is_valid() && animation.get_loop() != loop) {
-            animation.set_loop(loop);
-            // Regenerate the property string so that the undo state includes the loop.
-            m_filter->service().get(key.toUtf8().constData());
-            m_filter->updateUndoCommand(key);
+        bool changed = false;
+        {
+            MltPropertiesLocker locker(m_filter->service());
+            Mlt::Animation animation = m_filter->getAnimation(key);
+            if (animation.is_valid() && animation.get_loop() != loop) {
+                animation.set_loop(loop);
+                // Regenerate the property string so that the undo state includes the loop.
+                m_filter->service().get(key.toUtf8().constData());
+                changed = true;
+            }
         }
+        if (changed)
+            m_filter->updateUndoCommand(key);
     }
     m_filter->endUndoCommand();
     notifyPropertyChanged(m_filter->service(), name);
@@ -877,6 +934,7 @@ void KeyframesModel::setLoop(int parameterIndex, bool loop)
 bool KeyframesModel::isKeyframe(int parameterIndex, int position)
 {
     if (m_filter && parameterIndex < m_propertyNames.count()) {
+        MltPropertiesLocker locker(m_filter->service());
         QString name = m_propertyNames[parameterIndex];
         Mlt::Animation anim = m_filter->getAnimation(name);
         return anim.is_valid() && anim.is_key(position);
@@ -953,14 +1011,18 @@ void KeyframesModel::removeSimpleKeyframes()
             // Find out if all keyframe values are the same. If they are all the same,
             // then clear keyframes and set the parameter to a single value.
             if (parameter->isRectangle()) {
-                auto firstValue = m_filter->getRect(name, 0);
-                Mlt::Animation anim = m_filter->getAnimation(name);
-                if (anim.is_valid()) {
-                    for (int k = 1; k < anim.key_count(); k++) {
-                        auto value = m_filter->getRect(name, anim.key_get_frame(k));
-                        if (value != firstValue) {
-                            clearKeyframes = false;
-                            break;
+                QRectF firstValue;
+                {
+                    MltPropertiesLocker locker(m_filter->service());
+                    firstValue = m_filter->getRect(name, 0);
+                    Mlt::Animation anim = m_filter->getAnimation(name);
+                    if (anim.is_valid()) {
+                        for (int k = 1; k < anim.key_count(); k++) {
+                            auto value = m_filter->getRect(name, anim.key_get_frame(k));
+                            if (value != firstValue) {
+                                clearKeyframes = false;
+                                break;
+                            }
                         }
                     }
                 }
@@ -969,14 +1031,18 @@ void KeyframesModel::removeSimpleKeyframes()
                     m_filter->updateUndoCommand(name);
                 }
             } else if (parameter->isColor()) {
-                auto firstValue = m_filter->getColor(name, 0);
-                Mlt::Animation anim = m_filter->getAnimation(name);
-                if (anim.is_valid()) {
-                    for (int k = 1; k < anim.key_count(); k++) {
-                        auto value = m_filter->getColor(name, anim.key_get_frame(k));
-                        if (value != firstValue) {
-                            clearKeyframes = false;
-                            break;
+                QColor firstValue;
+                {
+                    MltPropertiesLocker locker(m_filter->service());
+                    firstValue = m_filter->getColor(name, 0);
+                    Mlt::Animation anim = m_filter->getAnimation(name);
+                    if (anim.is_valid()) {
+                        for (int k = 1; k < anim.key_count(); k++) {
+                            auto value = m_filter->getColor(name, anim.key_get_frame(k));
+                            if (value != firstValue) {
+                                clearKeyframes = false;
+                                break;
+                            }
                         }
                     }
                 }
@@ -991,14 +1057,18 @@ void KeyframesModel::removeSimpleKeyframes()
                     m_filter->blockSignals(false);
                 }
             } else {
-                double firstValue = m_filter->getDouble(name, 0);
-                Mlt::Animation anim = m_filter->getAnimation(name);
-                if (anim.is_valid()) {
-                    for (int k = 1; k < anim.key_count(); k++) {
-                        auto value = m_filter->getDouble(name, anim.key_get_frame(k));
-                        if (value != firstValue) {
-                            clearKeyframes = false;
-                            break;
+                double firstValue;
+                {
+                    MltPropertiesLocker locker(m_filter->service());
+                    firstValue = m_filter->getDouble(name, 0);
+                    Mlt::Animation anim = m_filter->getAnimation(name);
+                    if (anim.is_valid()) {
+                        for (int k = 1; k < anim.key_count(); k++) {
+                            auto value = m_filter->getDouble(name, anim.key_get_frame(k));
+                            if (value != firstValue) {
+                                clearKeyframes = false;
+                                break;
+                            }
                         }
                     }
                 }
@@ -1242,14 +1312,17 @@ void KeyframesModel::matchFirstValue(int parameterIndex)
     names.removeDuplicates();
     m_filter->startUndoParameterCommand(tr("Match First Keyframe Value"));
     for (const auto &key : names) {
-        const char *serializedAnimation = m_filter->service().get(qUtf8Printable(key));
-        if (!serializedAnimation)
-            continue;
-        // Keep the positional read and edit from overwriting the live animation's cached string.
         Mlt::Properties properties;
-        properties.set_lcnumeric(mlt_properties_get_lcnumeric(m_filter->service().get_properties()));
-        properties.set("_profile", m_filter->service().get_data("_profile"), 0);
-        properties.set_string(qUtf8Printable(key), serializedAnimation);
+        {
+            MltPropertiesLocker locker(m_filter->service());
+            const char *serializedAnimation = m_filter->service().get(qUtf8Printable(key));
+            if (!serializedAnimation)
+                continue;
+            properties.set_lcnumeric(
+                mlt_properties_get_lcnumeric(m_filter->service().get_properties()));
+            properties.set("_profile", m_filter->service().get_data("_profile"), 0);
+            properties.set_string(qUtf8Printable(key), serializedAnimation);
+        }
         const int length = m_filter->duration();
         properties.anim_get(qUtf8Printable(key), 0, length);
         Mlt::Animation animation = properties.get_animation(qUtf8Printable(key));

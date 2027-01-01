@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2013-2026 Meltytech, LLC
+ * Copyright (c) 2013-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -24,6 +24,7 @@
 #include "jobs/encodejob.h"
 #include "mainwindow.h"
 #include "mltcontroller.h"
+#include "mltpropertieslocker.h"
 #include "proxymanager.h"
 #include "settings.h"
 #include "shotcut_mlt_properties.h"
@@ -182,6 +183,7 @@ QString QmlFilter::get(QString name, int position)
 {
     if (m_service.is_valid()) {
         auto properties = propertiesForValueRead(name, position);
+        MltPropertiesLocker locker(properties);
         if (position < 0)
             return QString::fromUtf8(properties.get(qUtf8Printable(name)));
         else
@@ -242,25 +244,27 @@ QRectF QmlFilter::getRect(QString name, int position)
     if (!m_service.is_valid())
         return QRectF();
     auto properties = propertiesForValueRead(name, position);
-    const char *s = properties.get(qUtf8Printable(name));
-    if (s) {
-        const bool hasPercent = ::strchr(s, '%');
-        mlt_rect rect;
+    bool hasPercent;
+    mlt_rect rect;
+    {
+        MltPropertiesLocker locker(properties);
+        const char *s = properties.get(qUtf8Printable(name));
+        if (!s)
+            return QRectF(0.0, 0.0, 0.0, 0.0);
+        hasPercent = ::strchr(s, '%');
         if (position < 0) {
             rect = properties.get_rect(qUtf8Printable(name));
         } else {
             rect = properties.anim_get_rect(qUtf8Printable(name), position, duration());
         }
-        if (hasPercent) {
-            return QRectF(qRound(rect.x * MLT.profile().width()),
-                          qRound(rect.y * MLT.profile().height()),
-                          qRound(rect.w * MLT.profile().width()),
-                          qRound(rect.h * MLT.profile().height()));
-        } else {
-            return QRectF(rect.x, rect.y, rect.w, rect.h);
-        }
+    }
+    if (hasPercent) {
+        return QRectF(qRound(rect.x * MLT.profile().width()),
+                      qRound(rect.y * MLT.profile().height()),
+                      qRound(rect.w * MLT.profile().width()),
+                      qRound(rect.h * MLT.profile().height()));
     } else {
-        return QRectF(0.0, 0.0, 0.0, 0.0);
+        return QRectF(rect.x, rect.y, rect.w, rect.h);
     }
 }
 
@@ -275,27 +279,44 @@ void QmlFilter::removeRectPercents(QString name)
     // This method iterates over each keyframe and converts the percentage values to absolute.
     if (!m_service.is_valid())
         return;
-    const char *s = m_service.get(qUtf8Printable(name));
-    if (s && ::strchr(s, '%')) {
-        m_service.anim_get_rect(qUtf8Printable(name), 0, duration());
-        auto anim = m_service.get_anim(qUtf8Printable(name));
-        if (anim && anim->is_valid()) {
-            mlt_rect rect;
-            for (int i = 0; i < anim->key_count(); ++i) {
-                int position;
-                mlt_keyframe_type keyType;
-                anim->key_get(i, position, keyType);
-                auto properties = propertiesForValueRead(name, position);
-                rect = properties.anim_get_rect(qUtf8Printable(name), position, duration());
-                auto r = QRectF(qRound(rect.x * MLT.profile().width()),
-                                qRound(rect.y * MLT.profile().height()),
-                                qRound(rect.w * MLT.profile().width()),
-                                qRound(rect.h * MLT.profile().height()));
-                LOG_DEBUG() << r << position;
-                set(name, r.x(), r.y(), r.width(), r.height(), 1.0, position, keyType);
-                LOG_DEBUG() << m_service.get(qUtf8Printable(name));
+    struct Keyframe
+    {
+        int position;
+        mlt_keyframe_type type;
+        QRectF value;
+    };
+    QVector<Keyframe> keyframes;
+    const int length = duration();
+    const int width = MLT.profile().width();
+    const int height = MLT.profile().height();
+    {
+        MltPropertiesLocker locker(m_service);
+        const char *s = m_service.get(qUtf8Printable(name));
+        if (s && ::strchr(s, '%')) {
+            m_service.anim_get_rect(qUtf8Printable(name), 0, length);
+            Mlt::Animation anim(m_service.get_animation(qUtf8Printable(name)));
+            if (anim.is_valid()) {
+                for (int i = 0; i < anim.key_count(); ++i) {
+                    int position;
+                    mlt_keyframe_type keyType;
+                    anim.key_get(i, position, keyType);
+                    auto properties = propertiesForValueRead(name, position);
+                    mlt_rect rect = properties.anim_get_rect(qUtf8Printable(name), position, length);
+                    keyframes.append({position,
+                                      keyType,
+                                      QRectF(qRound(rect.x * width),
+                                             qRound(rect.y * height),
+                                             qRound(rect.w * width),
+                                             qRound(rect.h * height))});
+                }
             }
         }
+    }
+    for (const auto &keyframe : keyframes) {
+        const auto &r = keyframe.value;
+        LOG_DEBUG() << r << keyframe.position;
+        set(name, r.x(), r.y(), r.width(), r.height(), 1.0, keyframe.position, keyframe.type);
+        LOG_DEBUG() << get(name);
     }
 }
 
@@ -308,6 +329,7 @@ QStringList QmlFilter::getGradient(QString name)
 {
     QStringList list;
     for (int i = 1; i <= 10; i++) {
+        MltPropertiesLocker locker(m_service);
         QString colorName = name + "." + QString::number(i);
         const char *value = m_service.get(qUtf8Printable(colorName));
         if (value) {
@@ -368,10 +390,20 @@ void QmlFilter::set(QString name, QString value, int position)
             updateUndoCommand(name);
         }
     } else {
-        // Only set an animation keyframe if it does not already exist with the same value.
-        Mlt::Animation animation(m_service.get_animation(qUtf8Printable(name)));
-        if (!animation.is_valid() || !animation.is_key(position) || value != get(name, position)) {
-            m_service.anim_set(qUtf8Printable(name), qUtf8Printable(value), position, duration());
+        bool modified = false;
+        {
+            MltPropertiesLocker locker(m_service);
+            Mlt::Animation animation(m_service.get_animation(qUtf8Printable(name)));
+            if (!animation.is_valid() || !animation.is_key(position)
+                || value != get(name, position)) {
+                m_service.anim_set(qUtf8Printable(name),
+                                   qUtf8Printable(value),
+                                   position,
+                                   duration());
+                modified = true;
+            }
+        }
+        if (modified) {
             emit changed(name);
             updateUndoCommand(name);
         }
@@ -391,16 +423,22 @@ void QmlFilter::set(QString name, const QColor &value, int position, mlt_keyfram
             updateUndoCommand(name);
         }
     } else {
-        // Only set an animation keyframe if it does not already exist with the same value.
-        Mlt::Animation animation(m_service.get_animation(qUtf8Printable(name)));
-        if (!animation.is_valid() || !animation.is_key(position)
-            || value != getColor(name, position)) {
-            mlt_keyframe_type type = getKeyframeType(animation, position, keyframeType);
-            m_service.anim_set(qUtf8Printable(name),
-                               Util::mltColorFromQColor(value),
-                               position,
-                               duration(),
-                               type);
+        bool modified = false;
+        {
+            MltPropertiesLocker locker(m_service);
+            Mlt::Animation animation(m_service.get_animation(qUtf8Printable(name)));
+            if (!animation.is_valid() || !animation.is_key(position)
+                || value != getColor(name, position)) {
+                mlt_keyframe_type type = getKeyframeType(animation, position, keyframeType);
+                m_service.anim_set(qUtf8Printable(name),
+                                   Util::mltColorFromQColor(value),
+                                   position,
+                                   duration(),
+                                   type);
+                modified = true;
+            }
+        }
+        if (modified) {
             emit changed(name);
             updateUndoCommand(name);
         }
@@ -425,12 +463,18 @@ void QmlFilter::set(QString name, double value, int position, mlt_keyframe_type 
             updateUndoCommand(name);
         }
     } else {
-        // Only set an animation keyframe if it does not already exist with the same value.
-        Mlt::Animation animation(m_service.get_animation(qUtf8Printable(name)));
-        if (!animation.is_valid() || !animation.is_key(position)
-            || value != getDouble(name, position)) {
-            mlt_keyframe_type type = getKeyframeType(animation, position, keyframeType);
-            m_service.anim_set(qUtf8Printable(name), value, position, duration(), type);
+        bool modified = false;
+        {
+            MltPropertiesLocker locker(m_service);
+            Mlt::Animation animation(m_service.get_animation(qUtf8Printable(name)));
+            if (!animation.is_valid() || !animation.is_key(position)
+                || value != getDouble(name, position)) {
+                mlt_keyframe_type type = getKeyframeType(animation, position, keyframeType);
+                m_service.anim_set(qUtf8Printable(name), value, position, duration(), type);
+                modified = true;
+            }
+        }
+        if (modified) {
             emit changed(name);
             updateUndoCommand(name);
         }
@@ -455,13 +499,19 @@ void QmlFilter::set(QString name, int value, int position, mlt_keyframe_type key
             updateUndoCommand(name);
         }
     } else {
-        // Only set an animation keyframe if it does not already exist with the same value.
-        Mlt::Animation animation(m_service.get_animation(qUtf8Printable(name)));
-        auto properties = propertiesForValueRead(name, position);
-        if (!animation.is_valid() || !animation.is_key(position)
-            || value != properties.anim_get_int(qUtf8Printable(name), position, duration())) {
-            mlt_keyframe_type type = getKeyframeType(animation, position, keyframeType);
-            m_service.anim_set(qUtf8Printable(name), value, position, duration(), type);
+        bool modified = false;
+        {
+            MltPropertiesLocker locker(m_service);
+            Mlt::Animation animation(m_service.get_animation(qUtf8Printable(name)));
+            auto properties = propertiesForValueRead(name, position);
+            if (!animation.is_valid() || !animation.is_key(position)
+                || value != properties.anim_get_int(qUtf8Printable(name), position, duration())) {
+                mlt_keyframe_type type = getKeyframeType(animation, position, keyframeType);
+                m_service.anim_set(qUtf8Printable(name), value, position, duration(), type);
+                modified = true;
+            }
+        }
+        if (modified) {
             emit changed(name);
             updateUndoCommand(name);
         }
@@ -493,23 +543,29 @@ void QmlFilter::set(QString name,
             updateUndoCommand(name);
         }
     } else {
-        auto properties = propertiesForValueRead(name, position);
-        mlt_rect rect = properties.anim_get_rect(qUtf8Printable(name), position, duration());
-        // Only set an animation keyframe if it does not already exist with the same value.
-        Mlt::Animation animation(m_service.get_animation(qUtf8Printable(name)));
-        if (!animation.is_valid() || !animation.is_key(position) || x != rect.x || y != rect.y
-            || width != rect.w || height != rect.h || opacity != rect.o) {
-            if (animation.key_count() < 1) {
-                // Clear the string value when setting animation for the first time
-                m_service.clear(qUtf8Printable(name));
+        bool modified = false;
+        {
+            MltPropertiesLocker locker(m_service);
+            auto properties = propertiesForValueRead(name, position);
+            mlt_rect rect = properties.anim_get_rect(qUtf8Printable(name), position, duration());
+            Mlt::Animation animation(m_service.get_animation(qUtf8Printable(name)));
+            if (!animation.is_valid() || !animation.is_key(position) || x != rect.x || y != rect.y
+                || width != rect.w || height != rect.h || opacity != rect.o) {
+                mlt_keyframe_type type = getKeyframeType(animation, position, keyframeType);
+                if (animation.key_count() < 1) {
+                    // Clear the string value when setting animation for the first time
+                    m_service.clear(qUtf8Printable(name));
+                }
+                rect.x = x;
+                rect.y = y;
+                rect.w = width;
+                rect.h = height;
+                rect.o = opacity;
+                m_service.anim_set(qUtf8Printable(name), rect, position, duration(), type);
+                modified = true;
             }
-            rect.x = x;
-            rect.y = y;
-            rect.w = width;
-            rect.h = height;
-            rect.o = opacity;
-            mlt_keyframe_type type = getKeyframeType(animation, position, keyframeType);
-            m_service.anim_set(qUtf8Printable(name), rect, position, duration(), type);
+        }
+        if (modified) {
             emit changed(name);
             updateUndoCommand(name);
         }
@@ -869,33 +925,36 @@ int QmlFilter::out()
 
 int QmlFilter::animateIn()
 {
+    MltPropertiesLocker locker(m_service);
     return m_service.time_to_frames(m_service.get(kShotcutAnimInProperty));
 }
 
 void QmlFilter::setAnimateIn(int value)
 {
     value = qBound(0, value, duration());
-    if (value != m_service.time_to_frames(m_service.get(kShotcutAnimInProperty))) {
+    if (value != animateIn()) {
         if (value > 0)
             ensureSimpleKeyframeTypesPersisted();
         const int prevType = animateInType();
         m_service.set(kShotcutAnimInProperty, m_service.frames_to_time(value, mlt_time_clock));
-        if (value == 0 && m_service.time_to_frames(m_service.get(kShotcutAnimOutProperty)) == 0) {
+        if (value == 0 && animateOut() == 0) {
             // Clear simple keyframes
             for (int i = 0; i < m_metadata->keyframes()->parameterCount(); i++) {
                 QString name = m_metadata->keyframes()->parameter(i)->property();
-                Mlt::Animation anim = getAnimation(name);
-                if (anim.is_valid() && anim.key_count() > 0) {
-                    QString value;
-                    if (anim.key_count() > 1) {
-                        // The second keyframe should be the "middle" simple keyframe.
-                        value = m_service.anim_get(qUtf8Printable(name), 1);
-                    } else {
-                        // Failsafe. This should not happen
-                        value = m_service.anim_get(qUtf8Printable(name), 0);
+                QString currentValue;
+                bool clear = false;
+                {
+                    MltPropertiesLocker locker(m_service);
+                    Mlt::Animation anim = getAnimation(name);
+                    if (anim.is_valid() && anim.key_count() > 0) {
+                        currentValue = m_service.anim_get(qUtf8Printable(name),
+                                                          anim.key_count() > 1 ? 1 : 0);
+                        clear = true;
                     }
+                }
+                if (clear) {
                     m_service.clear(qUtf8Printable(name));
-                    m_service.set(qUtf8Printable(name), qUtf8Printable(value));
+                    m_service.set(qUtf8Printable(name), qUtf8Printable(currentValue));
                 }
             }
         }
@@ -915,28 +974,35 @@ void QmlFilter::setAnimateIn(int value)
 
 int QmlFilter::animateOut()
 {
+    MltPropertiesLocker locker(m_service);
     return m_service.time_to_frames(m_service.get(kShotcutAnimOutProperty));
 }
 
 void QmlFilter::setAnimateOut(int value)
 {
     value = qBound(0, value, duration());
-    if (value != m_service.time_to_frames(m_service.get(kShotcutAnimOutProperty))) {
+    if (value != animateOut()) {
         if (value > 0)
             ensureSimpleKeyframeTypesPersisted();
         const int prevType = animateOutType();
         m_service.set(kShotcutAnimOutProperty, m_service.frames_to_time(value, mlt_time_clock));
-        if (value == 0 && m_service.time_to_frames(m_service.get(kShotcutAnimInProperty)) == 0) {
+        if (value == 0 && animateIn() == 0) {
             // Clear simple keyframes
             for (int i = 0; i < m_metadata->keyframes()->parameterCount(); i++) {
                 QString name = m_metadata->keyframes()->parameter(i)->property();
-                Mlt::Animation anim = getAnimation(name);
-                if (anim.is_valid() && anim.key_count() > 0) {
-                    QString value;
-                    // The first keyframe value should be the "middle" simple keyframe
-                    value = m_service.anim_get(qUtf8Printable(name), 0);
+                QString currentValue;
+                bool clear = false;
+                {
+                    MltPropertiesLocker locker(m_service);
+                    Mlt::Animation anim = getAnimation(name);
+                    if (anim.is_valid() && anim.key_count() > 0) {
+                        currentValue = m_service.anim_get(qUtf8Printable(name), 0);
+                        clear = true;
+                    }
+                }
+                if (clear) {
                     m_service.clear(qUtf8Printable(name));
-                    m_service.set(qUtf8Printable(name), qUtf8Printable(value));
+                    m_service.set(qUtf8Printable(name), qUtf8Printable(currentValue));
                 }
             }
         }
@@ -972,6 +1038,7 @@ static QStringList simpleAnimatedPropertyNames(const QmlMetadata *metadata, Mlt:
     // Include any additional animated renderer properties on the service (e.g., gradient 5..8,
     // contrast gain_g/gain_b, or fade filters without simpleProperties metadata).
     for (int i = 0; i < service.count(); ++i) {
+        MltPropertiesLocker locker(service);
         const char *key = service.get_name(i);
         if (!key || key[0] == '_' || !::strncmp(key, "mlt_", 4) || !::strncmp(key, "shotcut:", 8)
             || !::strcmp(key, "argument") || !::strcmp(key, "html") || !::strcmp(key, "resource"))
@@ -1158,6 +1225,7 @@ Mlt::Animation QmlFilter::getAnimation(const QString &name)
 
 int QmlFilter::keyframeCount(const QString &name)
 {
+    MltPropertiesLocker locker(m_service);
     return getAnimation(name).key_count();
 }
 
@@ -1280,6 +1348,7 @@ Mlt::Properties QmlFilter::propertiesForValueRead(const QString &name, int posit
 {
 #if LIBMLT_VERSION_INT >= ((7 << 16) + (43 << 8))
     if (position >= 0) {
+        MltPropertiesLocker locker(m_service);
         auto animation = getAnimation(name);
         if (animation.is_valid() && animation.get_loop() && animation.key_count() >= 2
             && position == animation.key_get_frame(animation.key_count() - 1)) {
@@ -1493,6 +1562,7 @@ mlt_keyframe_type QmlFilter::getKeyframeType(Mlt::Animation &animation,
 
 int QmlFilter::getKeyFrameType(const QString &name, int keyIndex)
 {
+    MltPropertiesLocker locker(m_service);
     Mlt::Animation animation = getAnimation(name);
     return (int) animation.key_get_type(keyIndex);
 }
@@ -1506,11 +1576,14 @@ void QmlFilter::setKeyFrameType(const QString &name, int keyIndex, int type)
 {
     if (!SimpleKeyframeEasing::isValidType(type))
         return;
-    Mlt::Animation animation = getAnimation(name);
-    if (!animation.is_valid() || keyIndex < 0 || keyIndex >= animation.key_count())
-        return;
-    animation.key_set_type(keyIndex, (mlt_keyframe_type) type);
-    m_service.get(qUtf8Printable(name));
+    {
+        MltPropertiesLocker locker(m_service);
+        Mlt::Animation animation = getAnimation(name);
+        if (!animation.is_valid() || keyIndex < 0 || keyIndex >= animation.key_count())
+            return;
+        animation.key_set_type(keyIndex, (mlt_keyframe_type) type);
+        m_service.get(qUtf8Printable(name));
+    }
     updateUndoCommand(name);
     emit changed(name);
 }
@@ -1524,6 +1597,7 @@ void QmlFilter::setKeyFrameType(const QString &name, int keyIndex, int type)
 int QmlFilter::getNextKeyframePosition(const QString &name, int position)
 {
     int result = -1;
+    MltPropertiesLocker locker(m_service);
     Mlt::Animation animation = getAnimation(name);
     if (animation.is_valid()) {
         animation.next_key(animation.is_key(position) ? position + 1 : position, result);
@@ -1540,6 +1614,7 @@ int QmlFilter::getNextKeyframePosition(const QString &name, int position)
 int QmlFilter::getPrevKeyframePosition(const QString &name, int position)
 {
     int result = -1;
+    MltPropertiesLocker locker(m_service);
     Mlt::Animation animation = getAnimation(name);
     if (animation.is_valid()) {
         animation.previous_key(animation.is_key(position) ? position - 1 : position, result);

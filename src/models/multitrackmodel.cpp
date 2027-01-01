@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2013-2026 Meltytech, LLC
+ * Copyright (c) 2013-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -25,6 +25,7 @@
 #include "mainwindow.h"
 #include "mixtransitionorder.h"
 #include "mltcontroller.h"
+#include "mltpropertieslocker.h"
 #include "proxymanager.h"
 #include "qmltypes/qmlmetadata.h"
 #include "settings.h"
@@ -443,6 +444,7 @@ QVariant MultitrackModel::data(const QModelIndex &index, int role) const
                 case GainRole: {
                     QScopedPointer<Mlt::Filter> filter(getFilter("audioGain", info->producer));
                     if (filter && filter->is_valid()) {
+                        MltPropertiesLocker locker(*filter);
                         static const char *level = "level";
                         // Cause a string property to be interpreted as animated value.
                         if (!filter->get_animation(level))
@@ -503,6 +505,7 @@ QVariant MultitrackModel::data(const QModelIndex &index, int role) const
             case GainRole: {
                 QScopedPointer<Mlt::Filter> filter(trackVolumeFilter(track.data()));
                 if (filter && filter->is_valid()) {
+                    MltPropertiesLocker locker(*filter);
                     Mlt::Animation anim = filter->get_animation("level");
                     bool enabled = anim.key_count() < 2;
                     if (GainEnabledRole == role)
@@ -806,8 +809,11 @@ void MultitrackModel::setTrackGain(int row, double gain)
         }
     }
 
-    Mlt::Animation animation = filter->get_animation("level");
-    const bool hasExtraKeyframes = animation.is_valid() && animation.key_count() > 1;
+    const bool hasExtraKeyframes = [&] {
+        MltPropertiesLocker locker(*filter);
+        Mlt::Animation animation = filter->get_animation("level");
+        return animation.is_valid() && animation.key_count() > 1;
+    }();
     if (qFuzzyIsNull(gain) && !hasExtraKeyframes) {
         AttachedFiltersModel *attachedModel = MAIN.filterController()->attachedModel();
         bool removedByAttachedModel = false;
@@ -838,15 +844,19 @@ void MultitrackModel::setTrackGain(int row, double gain)
         return;
     }
 
-    if (animation.is_valid() && animation.key_count() > 0) {
-        const int position = qMax(m_trackGainPosition - filter->get_in(), 0);
-        if (!animation.is_key(position)
-            || gain != filter->anim_get_double("level", position, filter->get_length())) {
-            filter->anim_set("level", gain, position, filter->get_length());
+    {
+        MltPropertiesLocker locker(*filter);
+        Mlt::Animation animation = filter->get_animation("level");
+        if (animation.is_valid() && animation.key_count() > 0) {
+            const int position = qMax(m_trackGainPosition - filter->get_in(), 0);
+            if (!animation.is_key(position)
+                || gain != filter->anim_get_double("level", position, filter->get_length())) {
+                filter->anim_set("level", gain, position, filter->get_length());
+            }
+        } else {
+            filter->clear("level");
+            filter->set("level", gain);
         }
-    } else {
-        filter->clear("level");
-        filter->set("level", gain);
     }
 
     std::unique_ptr<Mlt::Filter> levelFilter(ensureTrackAudioLevelFilter(track.data(), i));
@@ -895,8 +905,14 @@ void MultitrackModel::updateTrackGains(int position)
     for (int row = 0; row < m_trackList.size(); ++row) {
         QScopedPointer<Mlt::Producer> track(m_tractor->track(m_trackList[row].mlt_index));
         QScopedPointer<Mlt::Filter> filter(trackVolumeFilter(track.data()));
-        Mlt::Animation animation(filter ? filter->get_animation("level") : nullptr);
-        if (animation.is_valid() && animation.key_count() > 1) {
+        const bool hasExtraKeyframes = [&] {
+            if (!filter)
+                return false;
+            MltPropertiesLocker locker(*filter);
+            Mlt::Animation animation(filter->get_animation("level"));
+            return animation.is_valid() && animation.key_count() > 1;
+        }();
+        if (hasExtraKeyframes) {
             QModelIndex modelIndex = index(row, 0);
             emit dataChanged(modelIndex, modelIndex, {GainRole});
         }
@@ -2339,8 +2355,11 @@ void MultitrackModel::fadeIn(int trackIndex, int clipIndex, int duration)
                     filter->clear("level");
                     filter->anim_set("level", -60, 0);
                     filter->anim_set("level", 0, duration - 1);
-                    Mlt::Animation animation(filter->get_animation("level"));
-                    animation.key_set_type(0, type);
+                    {
+                        MltPropertiesLocker locker(*filter);
+                        Mlt::Animation animation(filter->get_animation("level"));
+                        animation.key_set_type(0, type);
+                    }
                     filter->set(kShotcutAnimInProperty, duration);
                     filter->set(kShotcutAnimInTypeProperty, int(type));
                     isChanged = true;
@@ -2485,8 +2504,11 @@ void MultitrackModel::fadeOut(int trackIndex, int clipIndex, int duration)
                     filter->clear("level");
                     filter->anim_set("level", 0, info->frame_count - std::max(duration, 2));
                     filter->anim_set("level", -60, info->frame_count - 1);
-                    Mlt::Animation animation(filter->get_animation("level"));
-                    animation.key_set_type(0, type);
+                    {
+                        MltPropertiesLocker locker(*filter);
+                        Mlt::Animation animation(filter->get_animation("level"));
+                        animation.key_set_type(0, type);
+                    }
                     filter->set(kShotcutAnimOutProperty, duration);
                     filter->set(kShotcutAnimOutTypeProperty, int(type));
                     isChanged = true;

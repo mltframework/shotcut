@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Meltytech, LLC
+ * Copyright (c) 2026-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -21,6 +21,7 @@
 #include "docks/playlistdock.h"
 #include "mainwindow.h"
 #include "mltcontroller.h"
+#include "mltpropertieslocker.h"
 #include "proxymanager.h"
 #include "shotcut_mlt_properties.h"
 #include "util.h"
@@ -653,6 +654,7 @@ std::unique_ptr<Mlt::Producer> changeProducerSpeed(Mlt::Producer &producer,
                 filter->set(property, qRound(filter->get_int(property) * ratio));
         }
         for (int p = 0; p < filter->count(); ++p) {
+            MltPropertiesLocker locker(*filter);
             Mlt::Animation animation = filter->get_animation(filter->get_name(p));
             if (animation.is_valid())
                 animation.set_length(filter->get_length());

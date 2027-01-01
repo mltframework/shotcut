@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Meltytech, LLC
+ * Copyright (c) 2026-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -16,6 +16,8 @@
  */
 
 #include "filteranimation.h"
+
+#include "mltpropertieslocker.h"
 
 #include <MltAnimation.h>
 #include <QSet>
@@ -61,6 +63,7 @@ QVariant valueAt(
 
 QVariantList read(Mlt::Properties &properties, const QString &name, bool rectangle, int duration)
 {
+    MltPropertiesLocker locker(properties);
     const auto key = name.toUtf8();
     if (!properties.property_exists(key.constData()))
         return {};
