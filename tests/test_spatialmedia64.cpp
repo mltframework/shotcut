@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Meltytech, LLC
+ * Copyright (c) 2026-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -242,6 +242,62 @@ private slots:
         QVERIFY(!SpatialMedia::injectSpherical(inOverflow.toStdString(),
                                                outCanceled.toStdString(),
                                                &canceled));
+    }
+
+    void injectSphericalWithNonPcmAudioAndHevcStsd()
+    {
+        // Regression test: sound_samples_contains() must not read past
+        // constants::SOUND_SAMPLE_DESCRIPTIONS when stsd contains tags such as
+        // "hvc1" or "ac-3" that are not in the list.
+        const QByteArray ftyp = makeBox("ftyp", QByteArray("isom\0\0\0\0isom", 12));
+        const QByteArray mdatPayload("0123456789ABCDEF", 16);
+        const QByteArray mdat = makeBox("mdat", mdatPayload);
+
+        // Place minf before hdlr so "hvc1" also exercises sound_samples_contains().
+        QByteArray hdlrVideo(12, '\0');
+        std::memcpy(hdlrVideo.data() + 8, "vide", 4);
+        QByteArray stsdVideo;
+        appendBE32(stsdVideo, 0);
+        appendBE32(stsdVideo, 1);
+        stsdVideo.append(makeBox("hvc1", QByteArray(78, '\0')));
+        const QByteArray trakVideo
+            = makeBox("trak",
+                      makeBox("mdia",
+                              makeBox("minf", makeBox("stbl", makeBox("stsd", stsdVideo)))
+                                  + makeBox("hdlr", hdlrVideo)));
+
+        QByteArray hdlrAudio(12, '\0');
+        std::memcpy(hdlrAudio.data() + 8, "soun", 4);
+        QByteArray stsdAudio;
+        appendBE32(stsdAudio, 0);
+        appendBE32(stsdAudio, 1);
+        stsdAudio.append(makeBox("ac-3", QByteArray(28, '\0')));
+        const QByteArray trakAudio
+            = makeBox("trak",
+                      makeBox("mdia",
+                              makeBox("hdlr", hdlrAudio)
+                                  + makeBox("minf", makeBox("stbl", makeBox("stsd", stsdAudio)))));
+
+        const QByteArray moov = makeBox("moov", trakVideo + trakAudio);
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString inPath = dir.filePath(QStringLiteral("hevc_ac3.mp4"));
+        const QString outPath = dir.filePath(QStringLiteral("hevc_ac3_out.mp4"));
+        {
+            QFile inFile(inPath);
+            QVERIFY(inFile.open(QIODevice::WriteOnly));
+            inFile.write(ftyp + mdat + moov);
+        }
+
+        QVERIFY(SpatialMedia::injectSpherical(inPath.toStdString(), outPath.toStdString()));
+
+        QFile outFile(outPath);
+        QVERIFY(outFile.open(QIODevice::ReadOnly));
+        const QByteArray outBytes = outFile.readAll();
+        QVERIFY(outBytes.contains(
+            "<GSpherical:ProjectionType>equirectangular</GSpherical:ProjectionType>"));
+        QVERIFY(!outBytes.contains("SA3D"));
     }
 };
 

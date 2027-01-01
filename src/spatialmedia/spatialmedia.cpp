@@ -1,7 +1,7 @@
 /*****************************************************************************
  *
  * Copyright 2016 Varol Okan. All rights reserved.
- * Copyright (c) 2020-2026 Meltytech, LLC
+ * Copyright (c) 2020-2027 Meltytech, LLC
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -146,10 +146,8 @@ static int get_aac_num_channels(Box *mp4aBox, std::fstream &inFile)
 
 static bool sound_samples_contains(const char *name)
 {
-    auto nameSize = sizeof(Box::m_name);
-    auto size = sizeof(constants::SOUND_SAMPLE_DESCRIPTIONS) / nameSize;
-    for (int i = 0; i < size; i++) {
-        if (!memcmp(name, constants::SOUND_SAMPLE_DESCRIPTIONS[i], nameSize))
+    for (const char *tag : constants::SOUND_SAMPLE_DESCRIPTIONS) {
+        if (!memcmp(name, tag, sizeof(Box::m_name)))
             return true;
     }
     return false;
