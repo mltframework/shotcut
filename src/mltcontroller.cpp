@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2011-2026 Meltytech, LLC
+ * Copyright (c) 2011-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -21,6 +21,7 @@
 #include "controllers/addonqmlgenerator.h"
 #include "controllers/filtercontroller.h"
 #include "mainwindow.h"
+#include "mltpropertieslocker.h"
 #include "proxymanager.h"
 #include "qmltypes/qmlmetadata.h"
 #include "settings.h"
@@ -1570,6 +1571,7 @@ void Controller::adjustFilters(Producer &producer, int index)
                     QmlMetadata *meta = MAIN.filterController()->metadataForService(filter.data());
                     if (meta && meta->keyframes()) {
                         foreach (QString name, meta->keyframes()->simpleProperties()) {
+                            MltPropertiesLocker locker(*filter);
                             Mlt::Animation animation
                                 = SimpleKeyframeEasing::ensureAnimation(*filter,
                                                                         name,
@@ -1604,6 +1606,7 @@ static void shiftKeyframes(Mlt::Service *service, QmlMetadata *meta, int delta)
     for (int parameterIndex = 0; parameterIndex < keyMeta->parameterCount(); parameterIndex++) {
         QmlKeyframesParameter *paramMeta = keyMeta->parameter(parameterIndex);
         QString name = paramMeta->property();
+        MltPropertiesLocker locker(*service);
         Mlt::Animation animation = service->get_animation(qUtf8Printable(name));
         if (animation.is_valid()) {
             // Keyframes are not allowed to have negative positions because
@@ -1728,6 +1731,7 @@ void Controller::adjustFilter(
             if ((filter->get_int(kShotcutAnimInProperty) || filter->get_int(kShotcutAnimOutProperty))
                 && meta && meta->keyframes()) {
                 for (const QString &name : meta->keyframes()->simpleProperties()) {
+                    MltPropertiesLocker locker(*filter);
                     Mlt::Animation animation
                         = SimpleKeyframeEasing::ensureAnimation(*filter, name, filter->get_length());
                     if (animation.is_valid()) {

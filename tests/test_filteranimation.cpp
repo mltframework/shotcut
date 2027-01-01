@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Meltytech, LLC
+ * Copyright (c) 2026-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -20,7 +20,9 @@
 #include <MltFactory.h>
 #include <QtTest>
 
+#include <atomic>
 #include <limits>
+#include <thread>
 
 using namespace Shotcut::Api;
 
@@ -150,6 +152,29 @@ private slots:
         QVERIFY(!error.isEmpty());
         QCOMPARE(QString::fromUtf8(properties.get("level")), before);
     }
+
+#if LIBMLT_VERSION_INT >= ((7 << 16) + (43 << 8))
+    void readWhileAnimationIsReplaced()
+    {
+        Mlt::Properties properties;
+        properties.set("level", "0=0;10=10");
+        std::atomic<bool> failed{false};
+        std::thread writer([&] {
+            for (int i = 0; i < 1000; ++i)
+                properties.set("level", i % 2 ? "0=0;10=10" : "0=100;10=110");
+        });
+        for (int i = 0; i < 1000; ++i) {
+            const auto result = FilterAnimation::read(properties, "level", false, 20);
+            if (result.size() != 2
+                || result[1].toMap().value("value").toDouble()
+                           - result[0].toMap().value("value").toDouble()
+                       != 10.0)
+                failed = true;
+        }
+        writer.join();
+        QVERIFY(!failed);
+    }
+#endif
 
     void rejectsInvalidKeys_data()
     {

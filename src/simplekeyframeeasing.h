@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Meltytech, LLC
+ * Copyright (c) 2026-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -41,7 +41,7 @@ const QVector<EasingFamily> &easingFamilies();
 /// Returns true if raw looks like a multi-keyframe MLT animation string (e.g. "0=0; 24=1").
 bool looksLikeAnimationString(const char *raw);
 
-/// Ensures an unparsed animation string property on properties is promoted to an Mlt::Animation.
+/// Promotes an animation string; use MltPropertiesLocker while using the borrowed animation.
 Mlt::Animation ensureAnimation(Mlt::Properties &properties, const QString &name, int duration);
 
 bool isValidType(int type);

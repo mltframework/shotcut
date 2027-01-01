@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Meltytech, LLC
+ * Copyright (c) 2026-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -22,6 +22,7 @@
 #include "jobqueue.h"
 #include "jobs/encodejob.h"
 #include "mltcontroller.h"
+#include "mltpropertieslocker.h"
 #include "mltxmlchecker.h"
 #include "settings.h"
 #include "shotcut_mlt_properties.h"
@@ -152,7 +153,13 @@ static MeltJob *convertReframe(Mlt::Producer *service,
 {
     for (int i = 0; i < service->filter_count(); ++i) {
         Mlt::Filter filter(service->filter(i));
-        if (::qstrcmp("reframe", filter.get(kShotcutFilterProperty)) || filter.get_int("disable"))
+        bool isReframe;
+        {
+            MltPropertiesLocker locker(filter);
+            isReframe = !::qstrcmp("reframe", filter.get(kShotcutFilterProperty))
+                        && !filter.get_int("disable");
+        }
+        if (!isReframe)
             continue;
 
         auto rect = filter.anim_get_rect("rect", 0);
@@ -188,20 +195,40 @@ static MeltJob *convertReframe(Mlt::Producer *service,
         }
         producer.attach(affine);
 
-        auto anim = filter.get_anim("rect");
-        if (anim->key_count() > 0) {
-            for (int k = 0; k < anim->key_count(); ++k) {
-                const auto frameNum = anim->key_get_frame(k);
+        struct Keyframe
+        {
+            int frame;
+            mlt_rect rect;
+            mlt_keyframe_type type;
+            bool last;
+        };
+        QVector<Keyframe> keyframes;
+        bool hasKeyframes;
+        {
+            MltPropertiesLocker locker(filter);
+            Mlt::Animation anim(filter.get_animation("rect"));
+            int count = anim.key_count();
+            hasKeyframes = count > 0;
+            for (int k = 0; k < count; ++k) {
+                int frameNum = anim.key_get_frame(k);
                 if (frameNum >= 0) {
-                    rect = filter.anim_get_rect("rect", frameNum);
-                    rect.x = -rect.x;
-                    rect.y = -rect.y;
-                    rect.w = MLT.profile().width();
-                    rect.h = MLT.profile().height();
-                    affine.anim_set(rectPropertyName, rect, frameNum, 0, anim->key_get_type(k));
-                    if (k + 1 == anim->key_count())
-                        affine.anim_set(rectPropertyName, rect, service->get_out());
+                    keyframes.append({frameNum,
+                                      filter.anim_get_rect("rect", frameNum),
+                                      anim.key_get_type(k),
+                                      k + 1 == count});
                 }
+            }
+        }
+        if (hasKeyframes) {
+            for (const auto &keyframe : keyframes) {
+                rect = keyframe.rect;
+                rect.x = -rect.x;
+                rect.y = -rect.y;
+                rect.w = MLT.profile().width();
+                rect.h = MLT.profile().height();
+                affine.anim_set(rectPropertyName, rect, keyframe.frame, 0, keyframe.type);
+                if (keyframe.last)
+                    affine.anim_set(rectPropertyName, rect, service->get_out());
             }
         } else {
             rect.x = -rect.x;

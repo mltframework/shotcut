@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Meltytech, LLC
+ * Copyright (c) 2026-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -17,6 +17,7 @@
 
 #include "simplekeyframeeasing.h"
 
+#include "mltpropertieslocker.h"
 #include "shotcut_mlt_properties.h"
 
 #include <QtGlobal>
@@ -202,6 +203,7 @@ mlt_keyframe_type readType(Mlt::Properties &properties,
     }
     if ((isOut && animateOut > 0) || (!isOut && animateIn > 0)) {
         for (const QString &name : propertyNames) {
+            MltPropertiesLocker locker(properties);
             Mlt::Animation anim = ensureAnimation(properties, name, duration);
             int idx = targetKeyframeIndex(anim, isOut, duration, animateOut);
             if (idx < 0 && isOut && anim.is_valid() && anim.key_count() >= 2) {
@@ -225,6 +227,7 @@ QStringList applyType(Mlt::Properties &properties,
 {
     QStringList changed;
     for (const QString &name : propertyNames) {
+        MltPropertiesLocker locker(properties);
         Mlt::Animation anim = ensureAnimation(properties, name, duration);
         const int idx = targetKeyframeIndex(anim, isOut, duration, animateOut);
         if (idx >= 0 && anim.key_get_type(idx) != type) {
@@ -250,6 +253,7 @@ mlt_keyframe_type fadeKeyframeType(Mlt::Properties &properties,
             return mlt_keyframe_type(stored);
     }
     if (key) {
+        MltPropertiesLocker locker(properties);
         Mlt::Animation anim = ensureAnimation(properties, QString::fromUtf8(key), duration);
         if (anim.is_valid() && anim.key_count() >= 2)
             return anim.key_get_type(0);

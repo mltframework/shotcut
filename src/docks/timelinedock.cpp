@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2013-2026 Meltytech, LLC
+ * Copyright (c) 2013-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -30,6 +30,7 @@
 #include "dialogs/simpleshapedialog.h"
 #include "jobs/meltjob.h"
 #include "mainwindow.h"
+#include "mltpropertieslocker.h"
 #include "models/audiolevelstask.h"
 #include "models/multitrackmodel.h"
 #include "proxymanager.h"
@@ -4926,6 +4927,7 @@ bool TimelineDock::changeGain(int trackIndex, int clipIndex, double gain)
     auto producer = producerForClip(trackIndex, clipIndex);
     std::unique_ptr<Mlt::Filter> filter(MLT.getFilter("audioGain", &producer));
     if (filter && filter->is_valid()) {
+        MltPropertiesLocker locker(*filter);
         Mlt::Animation anim = filter->get_animation("level");
         if (anim.is_valid() && anim.key_count() > 1)
             return false;
