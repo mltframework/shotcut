@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Meltytech, LLC
+ * Copyright (c) 2026-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -23,6 +23,9 @@ extern "C" {
 #include <QVector>
 #include <QtEndian>
 #include <QtTest>
+
+#include <cstring>
+#include <limits>
 
 namespace {
 
@@ -477,6 +480,150 @@ private slots:
             QCOMPARE(GPMF_ScaledData(&stream, out, sizeof(out), 0, 2, GPMF_TYPE_DOUBLE),
                      GPMF_ERROR_BAD_STRUCTURE);
             GPMF_Free(&stream);
+        }
+    }
+
+    void zeroAndInvalidScaleValuesRejected()
+    {
+        auto runScaled = [](const QByteArray &scalKlv,
+                            GPMF_SampleType outType,
+                            void *outBuf,
+                            uint32_t outSize) -> GPMF_ERR {
+            QByteArray dataBytes;
+            appendBE16(dataBytes, 100);
+            appendBE16(dataBytes, 200);
+            appendBE16(dataBytes, 300);
+            appendBE16(dataBytes, 400);
+            QByteArray payload = makeStream(scalKlv + makeGpmfKlv("CORI", 's', 8, 1, dataBytes));
+            GPMF_stream stream = {};
+            if (GPMF_Init(&stream,
+                          reinterpret_cast<uint32_t *>(payload.data()),
+                          static_cast<uint32_t>(payload.size()))
+                != GPMF_OK)
+                return GPMF_ERROR_MEMORY;
+            if (GPMF_FindNext(&stream, STR2FOURCC("CORI"), GPMF_RECURSE_LEVELS) != GPMF_OK) {
+                GPMF_Free(&stream);
+                return GPMF_ERROR_FIND;
+            }
+            const GPMF_ERR err = GPMF_ScaledData(&stream, outBuf, outSize, 0, 1, outType);
+            GPMF_Free(&stream);
+            return err;
+        };
+
+        // 1. Single zero SCAL across all supported integer and float SCAL types.
+        const struct
+        {
+            char type;
+            uint8_t size;
+        } scalTypes[] = {
+            {'b', 1},
+            {'B', 1},
+            {'s', 2},
+            {'S', 2},
+            {'l', 4},
+            {'L', 4},
+            {'f', 4},
+        };
+        for (const auto &st : scalTypes) {
+            int32_t outInt[4] = {};
+            double outDbl[4] = {};
+            const QByteArray scal
+                = makeGpmfKlv("SCAL", st.type, st.size, 1, QByteArray(st.size, '\0'));
+            QCOMPARE(runScaled(scal, GPMF_TYPE_SIGNED_LONG, outInt, sizeof(outInt)),
+                     GPMF_ERROR_BAD_STRUCTURE);
+            QCOMPARE(runScaled(scal, GPMF_TYPE_DOUBLE, outDbl, sizeof(outDbl)),
+                     GPMF_ERROR_BAD_STRUCTURE);
+        }
+
+        // 2. Multi-element SCAL where a non-first element is zero.
+        {
+            QByteArray scalBytes;
+            appendBE16(scalBytes, 10);
+            appendBE16(scalBytes, 10);
+            appendBE16(scalBytes, 0);
+            appendBE16(scalBytes, 10);
+            int32_t outInt[4] = {};
+            QCOMPARE(runScaled(makeGpmfKlv("SCAL", 's', 2, 4, scalBytes),
+                               GPMF_TYPE_SIGNED_LONG,
+                               outInt,
+                               sizeof(outInt)),
+                     GPMF_ERROR_BAD_STRUCTURE);
+        }
+
+        auto makeFloatScal = [](float value) -> QByteArray {
+            uint32_t bits = 0;
+            std::memcpy(&bits, &value, sizeof(bits));
+            const uint32_t bitsBE = qToBigEndian(bits);
+            const QByteArray scalBytes(reinterpret_cast<const char *>(&bitsBE), 4);
+            return makeGpmfKlv("SCAL", 'f', 4, 1, scalBytes);
+        };
+
+        // 3. Non-finite float SCAL (NaN, +Inf, -Inf) and -0.0f rejected for all output types.
+        const float invalidFloats[] = {
+            std::numeric_limits<float>::quiet_NaN(),
+            std::numeric_limits<float>::infinity(),
+            -std::numeric_limits<float>::infinity(),
+            -0.0f,
+        };
+        for (float f : invalidFloats) {
+            const QByteArray scal = makeFloatScal(f);
+            int32_t outInt[4] = {};
+            double outDbl[4] = {};
+            QCOMPARE(runScaled(scal, GPMF_TYPE_SIGNED_LONG, outInt, sizeof(outInt)),
+                     GPMF_ERROR_BAD_STRUCTURE);
+            QCOMPARE(runScaled(scal, GPMF_TYPE_DOUBLE, outDbl, sizeof(outDbl)),
+                     GPMF_ERROR_BAD_STRUCTURE);
+        }
+
+        // 4. Fractional float SCAL (+/-0.5f) works for double output, rejected for integer output
+        //    where truncation to integer would produce 0 and divide by zero.
+        for (float frac : {0.5f, -0.5f}) {
+            const QByteArray scal = makeFloatScal(frac);
+            int32_t outInt[4] = {};
+            QCOMPARE(runScaled(scal, GPMF_TYPE_SIGNED_LONG, outInt, sizeof(outInt)),
+                     GPMF_ERROR_BAD_STRUCTURE);
+
+            double outDbl[4] = {};
+            QCOMPARE(runScaled(scal, GPMF_TYPE_DOUBLE, outDbl, sizeof(outDbl)), GPMF_OK);
+            QCOMPARE(outDbl[0], 100.0 / static_cast<double>(frac));
+        }
+
+        // 5. Out-of-range float SCAL rejected for integer outputs.
+        {
+            uint8_t outU8[4] = {};
+            QCOMPARE(runScaled(makeFloatScal(-1.0f), GPMF_TYPE_UNSIGNED_BYTE, outU8, sizeof(outU8)),
+                     GPMF_ERROR_BAD_STRUCTURE);
+
+            int32_t outInt[4] = {};
+            QCOMPARE(runScaled(makeFloatScal(2147483648.0f),
+                               GPMF_TYPE_SIGNED_LONG,
+                               outInt,
+                               sizeof(outInt)),
+                     GPMF_ERROR_BAD_STRUCTURE);
+        }
+
+        // 6. Integer SCAL that narrows to zero when cast to narrow integer outputType (256 -> uint8_t).
+        {
+            const int32_t scale256BE = qToBigEndian<int32_t>(256);
+            const QByteArray scalBytes(reinterpret_cast<const char *>(&scale256BE), 4);
+            const QByteArray scal = makeGpmfKlv("SCAL", 'l', 4, 1, scalBytes);
+            uint8_t outU8[4] = {};
+            QCOMPARE(runScaled(scal, GPMF_TYPE_UNSIGNED_BYTE, outU8, sizeof(outU8)),
+                     GPMF_ERROR_BAD_STRUCTURE);
+        }
+
+        // 7. Valid non-zero integer SCAL continues to succeed.
+        {
+            QByteArray scalBytes;
+            appendBE16(scalBytes, 100);
+            int32_t outInt[4] = {};
+            QCOMPARE(runScaled(makeGpmfKlv("SCAL", 's', 2, 1, scalBytes),
+                               GPMF_TYPE_SIGNED_LONG,
+                               outInt,
+                               sizeof(outInt)),
+                     GPMF_OK);
+            QCOMPARE(outInt[0], 1);
+            QCOMPARE(outInt[3], 4);
         }
     }
 };

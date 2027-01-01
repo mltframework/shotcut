@@ -23,6 +23,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
+#include <math.h>
 
 #include "GPMF_parser.h"
 #include "GPMF_bitstream.h"
@@ -1505,6 +1506,58 @@ GPMF_ERR GPMF_FormattedData(GPMF_stream *ms, void *buffer, uint32_t buffersize, 
 
 
 
+static int is_valid_scale_divisor(const void *scal_buffer, uint32_t scal_count, uint8_t scal_type, GPMF_SampleType outputType)
+{
+	double min_val = 0.0, max_val = 0.0;
+	uint64_t int_mask = 0;
+	uint32_t i;
+
+	switch (outputType)
+	{
+	case GPMF_TYPE_FLOAT:
+	case GPMF_TYPE_DOUBLE:
+		break;
+	case GPMF_TYPE_SIGNED_BYTE:		min_val = (double)INT8_MIN;  max_val = (double)INT8_MAX;   int_mask = UINT8_MAX;  break;
+	case GPMF_TYPE_UNSIGNED_BYTE:	min_val = 1.0;               max_val = (double)UINT8_MAX;  int_mask = UINT8_MAX;  break;
+	case GPMF_TYPE_SIGNED_SHORT:	min_val = (double)INT16_MIN; max_val = (double)INT16_MAX;  int_mask = UINT16_MAX; break;
+	case GPMF_TYPE_UNSIGNED_SHORT:	min_val = 1.0;               max_val = (double)UINT16_MAX; int_mask = UINT16_MAX; break;
+	case GPMF_TYPE_SIGNED_LONG:		min_val = (double)INT32_MIN; max_val = (double)INT32_MAX;  int_mask = UINT32_MAX; break;
+	case GPMF_TYPE_UNSIGNED_LONG:	min_val = 1.0;               max_val = (double)UINT32_MAX; int_mask = UINT32_MAX; break;
+	default:
+		return 0;
+	}
+
+	for (i = 0; i < scal_count; i++)
+	{
+		double v = 0.0;
+		switch (scal_type)
+		{
+		case GPMF_TYPE_SIGNED_BYTE:		v = (double)((const int8_t *)scal_buffer)[i]; break;
+		case GPMF_TYPE_UNSIGNED_BYTE:	v = (double)((const uint8_t *)scal_buffer)[i]; break;
+		case GPMF_TYPE_SIGNED_SHORT:	v = (double)((const int16_t *)scal_buffer)[i]; break;
+		case GPMF_TYPE_UNSIGNED_SHORT:	v = (double)((const uint16_t *)scal_buffer)[i]; break;
+		case GPMF_TYPE_SIGNED_LONG:		v = (double)((const int32_t *)scal_buffer)[i]; break;
+		case GPMF_TYPE_UNSIGNED_LONG:	v = (double)((const uint32_t *)scal_buffer)[i]; break;
+		case GPMF_TYPE_FLOAT:			v = (double)((const float *)scal_buffer)[i]; break;
+		default:						return 0;
+		}
+		if (!isfinite(v) || v == 0.0)
+			return 0;
+		if (int_mask == 0)
+			continue;
+		if (scal_type == GPMF_TYPE_FLOAT)
+		{
+			if (v < min_val || v > max_val || (v > -1.0 && v < 1.0))
+				return 0;
+		}
+		else if (((uint64_t)(int64_t)v & int_mask) == 0)
+		{
+			return 0;
+		}
+	}
+	return 1;
+}
+
 GPMF_ERR GPMF_ScaledData(GPMF_stream *ms, void *buffer, uint32_t buffersize, uint32_t sample_offset, uint32_t read_samples, GPMF_SampleType outputType)
 {
 	if (ms && ms->buffer && buffer)
@@ -1703,6 +1756,12 @@ GPMF_ERR GPMF_ScaledData(GPMF_stream *ms, void *buffer, uint32_t buffersize, uin
 					ret = GPMF_FormattedData(&fs, scal_buffer, scal_buffersize, 0, scal_count);
 					if (ret != GPMF_OK)
 						goto cleanup;
+
+					if (!is_valid_scale_divisor(scal_buffer, scal_count, scal_type, outputType))
+					{
+						ret = GPMF_ERROR_BAD_STRUCTURE;
+						goto cleanup;
+					}
 
 					scal_data = (uint32_t *)scal_buffer;
 					break;
