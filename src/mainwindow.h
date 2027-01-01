@@ -122,6 +122,7 @@ public:
     Mlt::Playlist *binPlaylist();
     void showInFiles(const QString &filePath);
     void turnOffHardwareDecoder();
+    void markNonUndoableModified();
 
 signals:
     void audioChannelsChanged();
@@ -203,6 +204,7 @@ private:
     TimelineDock *m_timelineDock;
     QString m_currentFile;
     bool m_isKKeyPressed;
+    bool m_hasNonUndoableChanges{false};
     QUndoStack *m_undoStack;
     QDockWidget *m_historyDock;
     QActionGroup *m_profileGroup;
