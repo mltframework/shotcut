@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2013-2026 Meltytech, LLC
+ * Copyright (c) 2013-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -151,6 +151,7 @@ public:
     // Functions for undo/redo
     void startUndoTracking();
     void stopUndoTracking();
+    bool isUndoTracking() { return m_previousState.count() > 0; }
     Q_INVOKABLE void startUndoParameterCommand(const QString &desc = QString());
     void startUndoAddKeyframeCommand();
     void startUndoRemoveKeyframeCommand();

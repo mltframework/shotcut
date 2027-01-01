@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2013-2026 Meltytech, LLC
+ * Copyright (c) 2013-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -2612,7 +2612,8 @@ void TimelineDock::onProducerChanged(Mlt::Producer *after)
                                       info->frame_out,
                                       in - info->frame_in,
                                       info->frame_out - out,
-                                      0);
+                                      0,
+                                      true);
                 resetRippleAll = false;
             } else if (newServiceName == "qimage" || newServiceName == "pixbuf") {
                 int oldLength = info->frame_out - info->frame_in;
@@ -2630,7 +2631,8 @@ void TimelineDock::onProducerChanged(Mlt::Producer *after)
                                           info->frame_out,
                                           0,
                                           -lengthDelta,
-                                          0);
+                                          0,
+                                          true);
                 }
             } else if (after->property_exists(kNewFrameOutProperty)) {
                 int requestedNewOut = qMin(after->get_int(kNewFrameOutProperty),
@@ -2649,7 +2651,8 @@ void TimelineDock::onProducerChanged(Mlt::Producer *after)
                                       info->frame_out,
                                       0,
                                       info->frame_out - newOut,
-                                      0);
+                                      0,
+                                      true);
                 after->set_in_and_out(in, newOut);
                 resetRippleAll = false;
             } else {
