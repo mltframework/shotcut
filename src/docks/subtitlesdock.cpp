@@ -172,6 +172,7 @@ SubtitlesDock::SubtitlesDock(QWidget *parent)
         if (m_selectionModel) {
             m_selectionModel->setSelectedTrack(trackIndex);
             selectItemForTime();
+            refreshWidgets();
         }
     });
     tracksLayout->addWidget(m_trackCombo);
@@ -1026,23 +1027,23 @@ void SubtitlesDock::updateTextWidgets()
             itemIndex = m_model->itemIndexBeforeTime(trackIndex, msTime);
             if (itemIndex >= 0) {
                 item = m_model->getItem(trackIndex, itemIndex);
-                m_prev->setPlaceholderText(QString::fromStdString(item.text));
+                m_prev->setText(QString::fromStdString(item.text));
             } else {
-                m_prev->setPlaceholderText(QString());
+                m_prev->setText(QString());
             }
             itemIndex = m_model->itemIndexAfterTime(trackIndex, msTime);
             if (itemIndex >= 0) {
                 item = m_model->getItem(trackIndex, itemIndex);
-                m_next->setPlaceholderText(QString::fromStdString(item.text));
+                m_next->setText(QString::fromStdString(item.text));
             } else {
-                m_next->setPlaceholderText(QString());
+                m_next->setText(QString());
             }
         }
     } else {
         m_text->setReadOnly(true);
         m_text->clear();
-        m_prev->setPlaceholderText(QString());
-        m_next->setPlaceholderText(QString());
+        m_prev->setText(QString());
+        m_next->setText(QString());
     }
 }
 
