@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2026 Meltytech, LLC
+ * Copyright (c) 2014-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -824,6 +824,31 @@ bool Util::trcIsSdrCompatible(int trc)
     return trc <= 7 || trc == 11 || trc == 13 || trc == 14 || trc == 15 || trc == 18;
 }
 
+Mlt::Producer Util::originalMediaProducer(Mlt::Producer *producer)
+{
+    if (!producer || !producer->is_valid())
+        return Mlt::Producer();
+
+    Mlt::Producer sourceProducer;
+    if (producer->get_int(kIsProxyProperty) || producer->get(kOriginalResourceProperty)
+        || ProducerIsTimewarp(producer)) {
+        const QString resource = GetFilenameFromProducer(producer);
+        if (resource.isEmpty())
+            return Mlt::Producer();
+        sourceProducer = Mlt::Producer(MLT.profile(),
+                                       "avformat",
+                                       softwareDecodeResource(resource).toUtf8().constData());
+        if (!sourceProducer.is_valid())
+            return Mlt::Producer();
+    } else {
+        sourceProducer = Mlt::Producer(*producer);
+    }
+
+    if (sourceProducer.get_int("meta.media.nb_streams") <= 0)
+        sourceProducer.probe();
+    return sourceProducer;
+}
+
 bool Util::isGoPro360(Mlt::Producer *producer)
 {
     if (!producer || !producer->is_valid())
@@ -831,19 +856,21 @@ bool Util::isGoPro360(Mlt::Producer *producer)
     const QString resource = Util::GetFilenameFromProducer(producer);
     if (!QFile::exists(resource) || !resource.endsWith(QLatin1String(".360"), Qt::CaseInsensitive))
         return false;
-    if (producer->get_int("meta.media.nb_streams") <= 0)
-        producer->probe();
-    const int nbStreams = producer->get_int("meta.media.nb_streams");
+    Mlt::Producer sourceProducer = originalMediaProducer(producer);
+    if (!sourceProducer.is_valid())
+        return false;
+    const int nbStreams = sourceProducer.get_int("meta.media.nb_streams");
     int firstWidth = 0;
     int firstHeight = 0;
     int matchingVideoStreams = 0;
     for (int i = 0; i < nbStreams; ++i) {
         const QString typeKey = QStringLiteral("meta.media.%1.stream.type").arg(i);
-        if (QLatin1String(producer->get(typeKey.toLatin1().constData())) != QLatin1String("video"))
+        if (QLatin1String(sourceProducer.get(typeKey.toLatin1().constData()))
+            != QLatin1String("video"))
             continue;
-        const int w = producer->get_int(
+        const int w = sourceProducer.get_int(
             QStringLiteral("meta.media.%1.codec.width").arg(i).toLatin1().constData());
-        const int h = producer->get_int(
+        const int h = sourceProducer.get_int(
             QStringLiteral("meta.media.%1.codec.height").arg(i).toLatin1().constData());
         if (w <= 0 || h <= 0)
             continue;

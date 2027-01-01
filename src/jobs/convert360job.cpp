@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Meltytech, LLC
+ * Copyright (c) 2026-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -173,45 +173,56 @@ void Convert360Job::start()
     const GpmfEuler::State state = m_state;
     const auto cancelFlag = m_cancelFlag;
 
+    // Reserve the sendcmd path on the main thread before spawning the worker so
+    // ~Convert360Job() -> cleanupTempFiles() always removes it even if the
+    // queued completion callback is dropped during destruction.
+    QString reservedCmdPath;
+    {
+        QTemporaryFile tmp(QDir::tempPath() + QStringLiteral("/shotcut-360-XXXXXX.cmd"));
+        tmp.setAutoRemove(false);
+        if (tmp.open()) {
+            reservedCmdPath = tmp.fileName();
+            tmp.close();
+        }
+    }
+    if (reservedCmdPath.isEmpty()) {
+        const QString msg = tr("Unable to extract GoPro stabilization telemetry (%1); continuing "
+                               "without stabilization.")
+                                .arg(tr("Unable to create temporary sendcmd file."));
+        appendToLog(msg + QLatin1Char('\n'));
+        LOG_WARNING() << msg;
+        m_plan = buildGoPro360EncodePlan(m_request);
+        startFfmpegAttempt(0);
+        return;
+    }
+    m_sendcmdFile = reservedCmdPath;
+
     // ~Convert360Job() joins m_workerThread before destruction, so `this` remains valid
     // for the full lifetime of the worker thread.
-    m_workerThread = QThread::create([this, inputFile, state, cancelFlag]() {
+    m_workerThread = QThread::create([this, inputFile, state, cancelFlag, reservedCmdPath]() {
         const GpmfEuler::Result result = GpmfEuler::computeFromFile(inputFile,
                                                                     state,
                                                                     cancelFlag.get());
-        QString cmdPath;
+        bool wroteCmd = false;
         QString writeError;
         if (!cancelFlag->load() && result.ok && !result.euler.isEmpty()) {
-            QTemporaryFile tmp(QDir::tempPath() + QStringLiteral("/shotcut-360-XXXXXX.cmd"));
-            tmp.setAutoRemove(false);
-            if (tmp.open()) {
-                cmdPath = tmp.fileName();
-                tmp.close();
-                if (!GpmfEuler::writeSendcmdFile(cmdPath, result.euler, result.fps, &writeError)) {
-                    QFile::remove(cmdPath);
-                    cmdPath.clear();
-                }
-            } else {
-                writeError = QStringLiteral("Unable to create temporary sendcmd file.");
-            }
+            wroteCmd = GpmfEuler::writeSendcmdFile(reservedCmdPath,
+                                                   result.euler,
+                                                   result.fps,
+                                                   &writeError);
         }
-        if (cancelFlag->load() && !cmdPath.isEmpty()) {
-            QFile::remove(cmdPath);
-            cmdPath.clear();
+        if (!wroteCmd || cancelFlag->load()) {
+            QFile::remove(reservedCmdPath);
+            wroteCmd = false;
         }
 
         QMetaObject::invokeMethod(
             this,
-            [this, cancelFlag, result, cmdPath, writeError]() {
-                if (cancelFlag != m_cancelFlag) {
-                    if (!cmdPath.isEmpty())
-                        QFile::remove(cmdPath);
+            [this, cancelFlag, result, reservedCmdPath, wroteCmd, writeError]() {
+                if (cancelFlag != m_cancelFlag)
                     return;
-                }
                 reapWorkerThread();
                 if (cancelFlag->load() || stopped()) {
-                    if (!cmdPath.isEmpty())
-                        QFile::remove(cmdPath);
                     m_phase = Phase::Done;
                     cleanupTempFiles();
                     AbstractJob::onFinished(1, QProcess::NormalExit);
@@ -223,14 +234,17 @@ void Convert360Job::start()
                     LOG_WARNING() << result.warning;
                 }
 
-                if (!cmdPath.isEmpty()) {
-                    m_sendcmdFile = cmdPath;
-                    m_request.sendcmdFile = cmdPath;
+                if (wroteCmd) {
+                    m_request.sendcmdFile = reservedCmdPath;
                     appendToLog(tr("Generated %1 orientation commands at %2 fps.\n")
                                     .arg(result.euler.size())
                                     .arg(GpmfEuler::exactFps(result.fps), 0, 'f', 3));
                 } else {
-                    const QString reason = !writeError.isEmpty() ? writeError : result.error;
+                    QFile::remove(m_sendcmdFile);
+                    m_sendcmdFile.clear();
+                    QString reason = !writeError.isEmpty() ? writeError : result.error;
+                    if (reason.isEmpty())
+                        reason = tr("no orientation telemetry found");
                     const QString msg
                         = tr("Unable to extract GoPro stabilization telemetry (%1); continuing "
                              "without stabilization.")

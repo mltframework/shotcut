@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Meltytech, LLC
+ * Copyright (c) 2026-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -23,6 +23,12 @@
 #include <QString>
 #include <QStringList>
 
+// Hardware policy controlling decode/encode attempt selection. Defaults to
+// nativeGoPro360HwPolicy(); explicit values allow testing all targets on any host.
+enum class GoPro360HwPolicy { Vulkan, MacArm, MacIntel };
+
+GoPro360HwPolicy nativeGoPro360HwPolicy();
+
 struct GoPro360EncodeRequest
 {
     enum Format {
@@ -39,6 +45,7 @@ struct GoPro360EncodeRequest
     bool is10Bit = false;
     bool fullRange = true;
     int colorspace = 709;
+    GoPro360HwPolicy hwPolicy = nativeGoPro360HwPolicy();
 };
 
 struct GoPro360EncodePlan
@@ -60,7 +67,7 @@ QSize computeGoPro360ErpSize(int sourceHeight);
 // Escape a file path for FFmpeg's single-quoted filter option syntax (e.g. sendcmd=f='...').
 QString escapeFfmpegFilterPath(const QString &path);
 
-// Build an ordered list of FFmpeg argument vectors (primary Vulkan pipeline + fallbacks).
+// Build an ordered list of FFmpeg argument vectors (primary hardware pipeline + fallbacks).
 GoPro360EncodePlan buildGoPro360EncodePlan(const GoPro360EncodeRequest &request);
 
 #endif // GOPRO360ENCODE_H

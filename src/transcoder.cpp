@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2023-2026 Meltytech, LLC
+ * Copyright (c) 2023-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -17,6 +17,7 @@
 
 #include "transcoder.h"
 
+#include "Logger.h"
 #include "dialogs/transcode360dialog.h"
 #include "gopro360encode.h"
 #include "jobqueue.h"
@@ -264,31 +265,39 @@ void Transcoder::convert360Producer(Mlt::Producer *producer,
                                     Transcode360Dialog &dialog,
                                     const QString &filename)
 {
-    if (producer->get_int("meta.media.nb_streams") <= 0)
-        producer->probe();
+    if (!producer || !producer->is_valid())
+        return;
 
     const QString resource = Util::GetFilenameFromProducer(producer);
+    Mlt::Producer sourceProducer = Util::originalMediaProducer(producer);
+    if (!sourceProducer.is_valid()) {
+        LOG_WARNING() << "Failed to open original 360 media:" << resource;
+        MAIN.showStatusMessage(tr("Failed to open %1").arg(resource));
+        return;
+    }
+
     GoPro360EncodeRequest request;
     request.inputFile = resource;
     request.format = dialog.format();
-    const int normalizedCs = producer->get_int("meta.media.colorspace");
+    const int normalizedCs = sourceProducer.get_int("meta.media.colorspace");
     if (normalizedCs > 0)
         request.colorspace = normalizedCs;
 
     QString firstVideoPixFmt;
-    const int nbStreams = producer->get_int("meta.media.nb_streams");
+    const int nbStreams = sourceProducer.get_int("meta.media.nb_streams");
     for (int i = 0; i < nbStreams; ++i) {
         const QString typeKey = QStringLiteral("meta.media.%1.stream.type").arg(i);
-        if (QLatin1String(producer->get(typeKey.toLatin1().constData())) == QLatin1String("video")) {
-            const int h = producer->get_int(
+        if (QLatin1String(sourceProducer.get(typeKey.toLatin1().constData()))
+            == QLatin1String("video")) {
+            const int h = sourceProducer.get_int(
                 QStringLiteral("meta.media.%1.codec.height").arg(i).toLatin1().constData());
             if (h > 0)
                 request.sourceHeight = h;
-            firstVideoPixFmt = QString::fromLatin1(producer->get(
+            firstVideoPixFmt = QString::fromLatin1(sourceProducer.get(
                 QStringLiteral("meta.media.%1.codec.pix_fmt").arg(i).toLatin1().constData()));
             request.is10Bit = firstVideoPixFmt.contains(QLatin1String("10"));
             if (normalizedCs <= 0) {
-                const int cs = producer->get_int(
+                const int cs = sourceProducer.get_int(
                     QStringLiteral("meta.media.%1.codec.colorspace").arg(i).toLatin1().constData());
                 if (cs > 0)
                     request.colorspace = cs;
@@ -302,16 +311,18 @@ void Transcoder::convert360Producer(Mlt::Producer *producer,
     } else if (producer->get("force_full_range")) {
         request.fullRange = producer->get_int("force_full_range") != 0;
     } else {
-        const QString colorRange = QString::fromLatin1(producer->get("meta.media.color_range"));
+        const QString colorRange = QString::fromLatin1(
+            sourceProducer.get("meta.media.color_range"));
         request.fullRange = (colorRange == QLatin1String("full")
                              || colorRange == QLatin1String("pc")
                              || firstVideoPixFmt.startsWith(QLatin1String("yuvj")));
     }
 
+    const QString hash = Util::getHash(*producer);
     producer->Mlt::Properties::clear(kOriginalResourceProperty);
 
     auto *job = new Convert360Job(filename, request, dialog.stabilizationState());
-    job->setPostJobAction(new ReplaceAllPostJobAction(resource, filename, Util::getHash(*producer)));
+    job->setPostJobAction(new ReplaceAllPostJobAction(resource, filename, hash));
     JOBS.add(job);
 }
 
