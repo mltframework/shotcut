@@ -21,6 +21,7 @@
 #include <QtTest>
 
 #include <atomic>
+#include <chrono>
 #include <limits>
 #include <thread>
 
@@ -159,10 +160,28 @@ private slots:
         Mlt::Properties properties;
         properties.set("level", "0=0;10=10");
         std::atomic<bool> failed{false};
+        std::atomic<bool> ready{false};
+        std::atomic<bool> start{false};
+        std::atomic<bool> stop{false};
+        std::atomic<bool> reading{false};
+        std::atomic<bool> wroteDuringReads{false};
         std::thread writer([&] {
-            for (int i = 0; i < 1000; ++i)
-                properties.set("level", i % 2 ? "0=0;10=10" : "0=100;10=110");
+            ready = true;
+            while (!start)
+                std::this_thread::yield();
+            bool alternate = false;
+            while (!stop) {
+                bool duringReads = reading;
+                if (properties.set("level", alternate ? "0=0;10=10" : "0=100;10=110"))
+                    failed = true;
+                else if (duringReads && reading)
+                    wroteDuringReads = true;
+                alternate = !alternate;
+            }
         });
+        while (!ready)
+            std::this_thread::yield();
+        start = true;
         for (int i = 0; i < 1000; ++i) {
             const auto result = FilterAnimation::read(properties, "level", false, 20);
             if (result.size() != 2
@@ -170,9 +189,19 @@ private slots:
                            - result[0].toMap().value("value").toDouble()
                        != 10.0)
                 failed = true;
+            if (i == 0)
+                reading = true;
+            if (i == 499) {
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+                while (!wroteDuringReads && !failed && std::chrono::steady_clock::now() < deadline)
+                    std::this_thread::yield();
+            }
         }
+        reading = false;
+        stop = true;
         writer.join();
         QVERIFY(!failed);
+        QVERIFY2(wroteDuringReads, "The writer did not replace an animation during the reads");
     }
 #endif
 
