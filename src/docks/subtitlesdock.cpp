@@ -907,7 +907,9 @@ void SubtitlesDock::onTextEdited()
 
 void SubtitlesDock::onModelReset()
 {
+    int trackIndex = m_trackCombo->currentIndex();
     refreshTracksCombo();
+    m_trackCombo->setCurrentIndex(trackIndex);
     refreshWidgets();
 }
 
