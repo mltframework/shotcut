@@ -200,6 +200,7 @@ MltXmlChecker::MltXmlChecker()
     , m_isConverted(false)
     , m_isCorrected(false)
     , m_isUpdated(false)
+    , m_failedToCreateTemporaryFile(false)
     , m_decimalPoint('.')
     , m_numericValueChanged(false)
     , m_isTractorTransition(false)
@@ -210,6 +211,7 @@ MltXmlChecker::MltXmlChecker()
 QXmlStreamReader::Error MltXmlChecker::check(const QString &fileName)
 {
     LOG_DEBUG() << "begin";
+    m_failedToCreateTemporaryFile = false;
 
     QFile file(fileName);
     m_tempFile.reset(new NamedTemporaryFile(
@@ -221,6 +223,7 @@ QXmlStreamReader::Error MltXmlChecker::check(const QString &fileName)
     // incompatible Shotcut version.
     if (sourceOpened && !m_tempFile->open()) {
         LOG_ERROR() << "Failed to create" << m_tempFile->fileName();
+        m_failedToCreateTemporaryFile = true;
         return QXmlStreamReader::NotWellFormedError;
     }
     if (sourceOpened) {
