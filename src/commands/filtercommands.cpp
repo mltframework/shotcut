@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021-2026 Meltytech, LLC
+ * Copyright (c) 2021-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -126,7 +126,8 @@ AddCommand::AddCommand(AttachedFiltersModel &model,
     m_rows.push_back(row);
     m_serviceNames.push_back(QString::fromUtf8(service.get("mlt_service")));
     Mlt::Properties properties;
-    properties.inherit(service);
+    Util::copyPublicProperties(properties, service);
+    properties.copy(service, "_shotcut:");
     m_serviceProperties.push_back(properties);
     m_serviceTypes.push_back(service.type());
 }
@@ -464,9 +465,11 @@ UndoParameterCommand::UndoParameterCommand(const QString &name,
     } else {
         setText(QObject::tr("Change %1 filter: %2").arg(name, desc));
     }
-    m_before.inherit(before);
+    Util::copyPublicProperties(m_before, before);
+    m_before.copy(before, "_shotcut:");
     Mlt::Service *service = controller->attachedModel()->getService(m_row);
-    m_after.inherit(*service);
+    Util::copyPublicProperties(m_after, *service);
+    m_after.copy(*service, "_shotcut:");
 }
 
 void UndoParameterCommand::update(const QString &propertyName)

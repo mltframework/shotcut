@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2011-2026 Meltytech, LLC
+ * Copyright (c) 2011-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -1408,7 +1408,8 @@ void Controller::copyFilters(Producer &fromProducer,
             // Add the filter to the target producer
             Mlt::Filter toFilter(MLT.profile(), fromFilter->get("mlt_service"));
             if (toFilter.is_valid()) {
-                toFilter.inherit(*fromFilter);
+                Util::copyPublicProperties(toFilter, *fromFilter);
+                toFilter.copy(*fromFilter, "_shotcut:");
                 toFilter.clear(kShotcutTrackVolumeProperty);
                 if (filterIndex != FILTER_INDEX_ALL)
                     toFilter.clear("disable");
@@ -1463,7 +1464,8 @@ void Controller::copyFilters(Producer &fromProducer,
                 }
                 Mlt::Link toLink(fromLink->get("mlt_service"));
                 if (toLink.is_valid()) {
-                    toLink.inherit(*fromLink);
+                    Util::copyPublicProperties(toLink, *fromLink);
+                    toLink.copy(*fromLink, "_shotcut:");
                     toChain.attach(toLink);
                     if (firstNonGpuService >= 0
                         && QString::fromLatin1(fromLink->get("mlt_service")).startsWith("movit."))
