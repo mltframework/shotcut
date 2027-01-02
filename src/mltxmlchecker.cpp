@@ -214,7 +214,16 @@ QXmlStreamReader::Error MltXmlChecker::check(const QString &fileName)
     QFile file(fileName);
     m_tempFile.reset(new NamedTemporaryFile(
         QFileInfo(fileName).dir().filePath(QStringLiteral("shotcut-XXXXXX.mlt"))));
-    if (file.open(QIODevice::ReadOnly | QIODevice::Text) && m_tempFile->open()) {
+    const bool sourceOpened = file.open(QIODevice::ReadOnly | QIODevice::Text);
+    // The sanitized rewrite is a sibling of the project. A read-only directory
+    // cannot create it. Success here would load the original XML, including
+    // HTML-generator source. This is not CustomError: that means an
+    // incompatible Shotcut version.
+    if (sourceOpened && !m_tempFile->open()) {
+        LOG_ERROR() << "Failed to create" << m_tempFile->fileName();
+        return QXmlStreamReader::NotWellFormedError;
+    }
+    if (sourceOpened) {
         m_tempFile->resize(0);
         m_fileInfo = QFileInfo(fileName);
         m_xml.setDevice(&file);
