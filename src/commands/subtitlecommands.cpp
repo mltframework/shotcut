@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024 Meltytech, LLC
+ * Copyright (c) 2024-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -68,7 +68,9 @@ void RemoveTrackCommand::redo()
 void RemoveTrackCommand::undo()
 {
     m_model.doInsertTrack(m_saveTrack, m_trackIndex);
-    m_model.doInsertSubtitleItems(m_trackIndex, m_saveSubtitles);
+    if (m_saveSubtitles.size() > 0) {
+        m_model.doInsertSubtitleItems(m_trackIndex, m_saveSubtitles);
+    }
 }
 
 EditTrackCommand::EditTrackCommand(SubtitlesModel &model,

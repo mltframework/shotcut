@@ -172,6 +172,7 @@ SubtitlesDock::SubtitlesDock(QWidget *parent)
         if (m_selectionModel) {
             m_selectionModel->setSelectedTrack(trackIndex);
             selectItemForTime();
+            refreshWidgets();
         }
     });
     tracksLayout->addWidget(m_trackCombo);
@@ -517,6 +518,15 @@ void SubtitlesDock::setModel(SubtitlesModel *model, SubtitlesSelectionModel *sel
     connect(m_treeView, &QTreeView::doubleClicked, this, &SubtitlesDock::onItemDoubleClicked);
     connect(m_model, &QAbstractItemModel::modelReset, this, &SubtitlesDock::onModelReset);
     connect(m_model, &SubtitlesModel::tracksChanged, this, &SubtitlesDock::refreshTracksCombo);
+    connect(m_model, &SubtitlesModel::loaded, this, [&]() {
+        // Start with the first track that has subtitles
+        for (int i = 0; i < m_model->trackCount(); i++) {
+            if (m_model->itemCount(i) > 0) {
+                m_trackCombo->setCurrentIndex(i);
+                break;
+            }
+        }
+    });
     connect(m_model, &QAbstractItemModel::dataChanged, this, &SubtitlesDock::refreshWidgets);
     connect(m_model, &QAbstractItemModel::rowsInserted, this, &SubtitlesDock::refreshWidgets);
     connect(m_model, &QAbstractItemModel::rowsMoved, this, &SubtitlesDock::refreshWidgets);
@@ -597,7 +607,7 @@ void SubtitlesDock::removeSubtitleTrack()
                 }
             }
         }
-        m_model->removeTrack(name);
+        m_model->removeTrack(m_trackCombo->currentIndex());
     }
 }
 
@@ -611,19 +621,13 @@ void SubtitlesDock::editSubtitleTrack()
     SubtitlesModel::SubtitleTrack track = m_model->getTrack(currentIndex);
     SubtitleTrackDialog dialog(track.name, track.lang, this);
     if (dialog.exec() == QDialog::Accepted) {
-        QList<SubtitlesModel::SubtitleTrack> tracks = m_model->getTracks();
-        for (int t = 0; t < tracks.count(); t++) {
-            if (t == currentIndex) {
-                if (dialog.getName() == track.name && dialog.getLanguage() == track.lang) {
-                    // Nothing changed
-                    return;
-                }
-            } else {
-                if (dialog.getName() == track.name) {
-                    MAIN.showStatusMessage(tr("Subtitle track already exists: %1").arg(track.name));
-                    return;
-                }
-            }
+        if (dialog.getName() == track.name && dialog.getLanguage() == track.lang) {
+            // Nothing changed
+            return;
+        }
+        if (dialog.getName() != track.name && trackNameExists(dialog.getName())) {
+            MAIN.showStatusMessage(tr("Subtitle track already exists: %1").arg(dialog.getName()));
+            return;
         }
         track.name = dialog.getName();
         track.lang = dialog.getLanguage();
@@ -904,7 +908,9 @@ void SubtitlesDock::onTextEdited()
 
 void SubtitlesDock::onModelReset()
 {
+    int trackIndex = m_trackCombo->currentIndex();
     refreshTracksCombo();
+    m_trackCombo->setCurrentIndex(trackIndex);
     refreshWidgets();
 }
 
@@ -1021,23 +1027,23 @@ void SubtitlesDock::updateTextWidgets()
             itemIndex = m_model->itemIndexBeforeTime(trackIndex, msTime);
             if (itemIndex >= 0) {
                 item = m_model->getItem(trackIndex, itemIndex);
-                m_prev->setPlaceholderText(QString::fromStdString(item.text));
+                m_prev->setText(QString::fromStdString(item.text));
             } else {
-                m_prev->setPlaceholderText(QString());
+                m_prev->setText(QString());
             }
             itemIndex = m_model->itemIndexAfterTime(trackIndex, msTime);
             if (itemIndex >= 0) {
                 item = m_model->getItem(trackIndex, itemIndex);
-                m_next->setPlaceholderText(QString::fromStdString(item.text));
+                m_next->setText(QString::fromStdString(item.text));
             } else {
-                m_next->setPlaceholderText(QString());
+                m_next->setText(QString());
             }
         }
     } else {
         m_text->setReadOnly(true);
         m_text->clear();
-        m_prev->setPlaceholderText(QString());
-        m_next->setPlaceholderText(QString());
+        m_prev->setText(QString());
+        m_next->setText(QString());
     }
 }
 
@@ -1466,7 +1472,8 @@ void SubtitlesDock::seekToText(QString searchText, int step)
     QModelIndex start = m_treeView->currentIndex();
     if (!start.isValid()) {
         // Start from the beginning
-        start = m_model->itemModelIndex(0, trackIndex);
+        start = m_model->itemModelIndex(trackIndex, 0);
+        step = 0;
     }
     int startItemIndex = start.row();
     if (startItemIndex < 0) {

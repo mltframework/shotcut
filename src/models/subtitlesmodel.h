@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024-2026 Meltytech, LLC
+ * Copyright (c) 2024-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -66,7 +66,7 @@ public:
     SubtitlesModel::SubtitleTrack getTrack(const QString &name);
     SubtitlesModel::SubtitleTrack getTrack(int index);
     void addTrack(SubtitlesModel::SubtitleTrack &track);
-    void removeTrack(QString &name);
+    void removeTrack(int trackIndex);
     void editTrack(int trackIndex, SubtitlesModel::SubtitleTrack &track);
 
     // Item Functions
@@ -104,6 +104,7 @@ public:
 
 signals:
     void tracksChanged(int count);
+    void loaded();
     void modified();
 
 protected:
