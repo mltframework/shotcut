@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2026 Meltytech, LLC
+ * Copyright (c) 2014-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -88,6 +88,15 @@ public:
     static double GetSpeedFromProducer(Mlt::Producer *producer);
     static QString updateCaption(Mlt::Producer *producer);
     static void passProducerProperties(Mlt::Producer *src, Mlt::Producer *dst);
+    static void copyPublicProperties(Mlt::Properties &destination, Mlt::Properties &source)
+    {
+        const int count = source.count();
+        for (int i = 0; i < count; ++i) {
+            const char *name = source.get_name(i);
+            if (name && name[0] != '_' && source.get(i))
+                destination.pass_property(source, name);
+        }
+    }
     static bool warnIfLowDiskSpace(const QString &path);
     static bool isFpsDifferent(double a, double b);
     static QString getNextFile(const QString &filePath);

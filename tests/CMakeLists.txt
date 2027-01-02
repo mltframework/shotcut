@@ -16,7 +16,7 @@ add_executable(test_mix_transition_order
   ${CMAKE_SOURCE_DIR}/src/models/mixtransitionorder.cpp
 )
 target_include_directories(test_mix_transition_order PRIVATE ${CMAKE_SOURCE_DIR}/src)
-target_link_libraries(test_mix_transition_order PRIVATE Qt6::Core Qt6::Test PkgConfig::mlt++)
+target_link_libraries(test_mix_transition_order PRIVATE Qt6::Core Qt6::Test Qt6::Widgets PkgConfig::mlt++)
 add_test(NAME mix_transition_order COMMAND test_mix_transition_order)
 
 add_executable(test_dataqueue

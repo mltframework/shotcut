@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2013-2026 Meltytech, LLC
+ * Copyright (c) 2013-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -2108,7 +2108,7 @@ void RemoveTransitionByTrimInCommand::undo()
                     if (newService.type() == mlt_service_transition_type
                         && QString(oldService.get("mlt_service"))
                                == QString(newService.get("mlt_service"))) {
-                        newService.inherit(oldService);
+                        Util::copyPublicProperties(newService, oldService);
                         break;
                     }
                     Mlt::Service *tmpNewService = newService.producer();
@@ -2175,7 +2175,7 @@ void RemoveTransitionByTrimOutCommand::undo()
                     if (newService.type() == mlt_service_transition_type
                         && QString(oldService.get("mlt_service"))
                                == QString(newService.get("mlt_service"))) {
-                        newService.inherit(oldService);
+                        Util::copyPublicProperties(newService, oldService);
                         break;
                     }
                     Mlt::Service *tmpNewService = newService.producer();

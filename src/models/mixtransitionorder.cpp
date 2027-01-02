@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Meltytech, LLC
+ * Copyright (c) 2026-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -16,6 +16,8 @@
  */
 
 #include "mixtransitionorder.h"
+
+#include "util.h"
 
 #include <MltField.h>
 #include <MltService.h>
@@ -83,7 +85,7 @@ void reorderMixTransitions(Mlt::Tractor &tractor,
     for (const StoredMix &stored : std::as_const(storedTransitions)) {
         Mlt::Transition previous(stored.transition);
         Mlt::Transition transition(profile, previous.get("mlt_service"));
-        transition.inherit(previous);
+        Util::copyPublicProperties(transition, previous);
         tractor.plant_transition(transition, 0, stored.bTrack);
     }
 }

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2013-2026 Meltytech, LLC
+ * Copyright (c) 2013-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -4485,7 +4485,7 @@ void MultitrackModel::moveTrack(int fromTrackIndex, int toTrackIndex)
         int aTrack = 0;
         if (audioTransitions[bTrack].is_valid()) {
             Mlt::Transition aTransition(MLT.profile(), audioTransitions[bTrack].get("mlt_service"));
-            aTransition.inherit(audioTransitions[bTrack]);
+            Util::copyPublicProperties(aTransition, audioTransitions[bTrack]);
             m_tractor->plant_transition(aTransition, aTrack, bTrack);
         }
         if (videoTransitions[bTrack].is_valid()) {

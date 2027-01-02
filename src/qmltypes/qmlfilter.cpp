@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2013-2026 Meltytech, LLC
+ * Copyright (c) 2013-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -1303,7 +1303,8 @@ Mlt::Properties QmlFilter::propertiesForValueRead(const QString &name, int posit
 void QmlFilter::startUndoTracking()
 {
     m_previousState = Mlt::Properties();
-    m_previousState.inherit(m_service);
+    Util::copyPublicProperties(m_previousState, m_service);
+    m_previousState.copy(m_service, "_shotcut:");
     if (!m_previousState.property_exists(kShotcutAnimInProperty)) {
         m_previousState.set(kShotcutAnimInProperty, 0);
     }
