@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025 Meltytech, LLC
+ * Copyright (c) 2025-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -18,6 +18,7 @@
 #ifndef HTMLGENERATOR_H
 #define HTMLGENERATOR_H
 
+#include <QByteArray>
 #include <QElapsedTimer>
 #include <QJsonObject>
 #include <QNetworkAccessManager>
@@ -73,6 +74,9 @@ private:
     int m_screenshotMessageId = 0;
     bool m_screenshotCompleted = false;
     QTemporaryDir m_tempDir;
+    quint16 m_debugPort = 0;
+    int m_debugConnectAttempts = 0;
+    QByteArray m_chromeStderr;
 
     // Animation recording members
     bool m_animationMode = false;

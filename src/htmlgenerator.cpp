@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025 Meltytech, LLC
+ * Copyright (c) 2025-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -19,12 +19,38 @@
 #include "Logger.h"
 #include "settings.h"
 
+#include <QByteArray>
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QNetworkReply>
 #include <QUrl>
+
+namespace {
+
+// Chrome prints this on stderr. The snap build never writes DevToolsActivePort
+// into the host user-data-dir, so this line is the reliable port source.
+quint16 debugPortFromChromeOutput(const QByteArray &output)
+{
+    const auto marker = QByteArrayLiteral("DevTools listening on ws://");
+    const int start = output.indexOf(marker);
+    if (start < 0)
+        return 0;
+    const int hostStart = start + marker.size();
+    const int slash = output.indexOf('/', hostStart);
+    if (slash < 0)
+        return 0;
+    const auto hostPort = output.mid(hostStart, slash - hostStart);
+    const int colon = hostPort.lastIndexOf(':');
+    if (colon < 0)
+        return 0;
+    bool ok = false;
+    const quint16 port = hostPort.mid(colon + 1).toUShort(&ok);
+    return ok ? port : 0;
+}
+
+} // namespace
 
 HtmlGenerator::HtmlGenerator(QObject *parent)
     : QObject(parent)
@@ -63,17 +89,20 @@ void HtmlGenerator::launchBrowser(const QString &executablePath,
     m_viewport = viewport;
     m_outputPath = outputPath;
 
-    // Start browser with appropriate arguments
+    // Port 0 asks Chrome for an ephemeral DevTools port on 127.0.0.1.
+    // --no-sandbox and --allow-file-access-from-files are intentionally omitted.
+    // --no-zygote is omitted: Chromium exits if the zygote is disabled while the
+    // sandbox stays enabled.
+    m_debugPort = 0;
+    m_debugConnectAttempts = 0;
+    m_chromeStderr.clear();
     QStringList arguments;
-    arguments << "--remote-debugging-port=9222"
+    arguments << "--remote-debugging-port=0"
+              << "--remote-debugging-address=127.0.0.1"
               << "--headless=new"
               << "--disable-gpu"
-              << "--no-sandbox"
-              << "--no-zygote"
-              // << "--single-process"
               << "--no-first-run"
               << "--no-default-browser-check"
-              << "--allow-file-access-from-files"
               << "--user-data-dir=" + m_tempDir.path();
 
     connect(m_chromeProcess, &QProcess::finished, this, &HtmlGenerator::onChromeProcessFinished);
@@ -95,18 +124,50 @@ void HtmlGenerator::launchBrowser(const QString &executablePath,
         return;
     }
 
-    // Wait a bit for browser to start up
-    QTimer::singleShot(2000, this, &HtmlGenerator::connectToBrowser);
+    QTimer::singleShot(100, this, &HtmlGenerator::connectToBrowser);
 }
 
 void HtmlGenerator::connectToBrowser()
 {
+    m_chromeStderr += m_chromeProcess->readAllStandardError();
+    m_chromeStderr += m_chromeProcess->readAllStandardOutput();
+
+    if (m_debugPort == 0) {
+        m_debugPort = debugPortFromChromeOutput(m_chromeStderr);
+        if (m_debugPort == 0) {
+            QFile portFile(m_tempDir.filePath(QStringLiteral("DevToolsActivePort")));
+            if (portFile.open(QIODevice::ReadOnly))
+                m_debugPort = portFile.readLine().trimmed().toUShort();
+        }
+        if (m_debugPort == 0) {
+            if (m_chromeProcess->state() == QProcess::NotRunning) {
+                LOG_ERROR() << "Chrome exited before the debug port was ready"
+                            << m_chromeProcess->exitCode() << QString::fromUtf8(m_chromeStderr);
+                return;
+            }
+            if (++m_debugConnectAttempts < 100) {
+                QTimer::singleShot(100, this, &HtmlGenerator::connectToBrowser);
+            } else {
+                LOG_ERROR() << "Failed to read Chrome debug port"
+                            << QString::fromUtf8(m_chromeStderr);
+            }
+            return;
+        }
+        m_debugConnectAttempts = 0;
+    }
+
     // Get the list of pages from Chrome
-    QNetworkRequest request(QUrl("http://localhost:9222/json/list"));
+    const QUrl listUrl(QStringLiteral("http://127.0.0.1:%1/json/list").arg(m_debugPort));
+    QNetworkRequest request(listUrl);
     QNetworkReply *reply = m_networkManager->get(request);
 
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
         if (reply->error() != QNetworkReply::NoError) {
+            reply->deleteLater();
+            if (++m_debugConnectAttempts < 10) {
+                QTimer::singleShot(200, this, &HtmlGenerator::connectToBrowser);
+                return;
+            }
             LOG_ERROR() << "Failed to get Chrome debug info:" << reply->errorString();
             Settings.setChromiumPath(QString());
             return;
@@ -139,8 +200,10 @@ void HtmlGenerator::connectToBrowser()
 
 void HtmlGenerator::createNewPage()
 {
-    QNetworkRequest request(QUrl("http://localhost:9222/json/new"));
-    auto *reply = m_networkManager->get(request);
+    const QUrl newUrl(QStringLiteral("http://127.0.0.1:%1/json/new").arg(m_debugPort));
+    QNetworkRequest request(newUrl);
+    // Chrome 158 rejects GET /json/new (HTTP 405) and accepts only PUT.
+    auto *reply = m_networkManager->put(request, QByteArray());
 
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
         if (reply->error() != QNetworkReply::NoError) {

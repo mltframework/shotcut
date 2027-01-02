@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2026 Meltytech, LLC
+ * Copyright (c) 2014-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -48,6 +48,7 @@ public:
     bool isConverted() const { return m_isConverted; }
     bool isCorrected() const { return m_isCorrected; }
     bool isUpdated() const { return m_isUpdated; }
+    bool failedToCreateTemporaryFile() const { return m_failedToCreateTemporaryFile; }
     QTemporaryFile &tempFile() const { return *m_tempFile; }
     QStandardItemModel &unlinkedFilesModel() { return m_unlinkedFilesModel; }
     QString shotcutVersion() const { return m_shotcutVersion; }
@@ -89,6 +90,7 @@ private:
     bool m_isConverted;
     bool m_isCorrected;
     bool m_isUpdated;
+    bool m_failedToCreateTemporaryFile;
     QChar m_decimalPoint;
     QScopedPointer<QTemporaryFile> m_tempFile;
     bool m_numericValueChanged;

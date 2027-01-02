@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2011-2026 Meltytech, LLC
+ * Copyright (c) 2011-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -466,6 +466,10 @@ void MainWindow::setupAndConnectDocks()
             this,
             SLOT(onPropertiesDockTriggered(bool)));
     connect(ui->actionProperties, SIGNAL(triggered()), this, SLOT(onPropertiesDockTriggered()));
+    connect(m_propertiesDock,
+            SIGNAL(visibilityChanged(bool)),
+            this,
+            SLOT(onPropertiesDockVisibilityChanged(bool)));
 
     m_recentDock = new RecentDock(this);
     m_recentDock->hide();
@@ -4084,6 +4088,19 @@ void MainWindow::onPropertiesDockTriggered(bool checked)
     }
 }
 
+void MainWindow::onPropertiesDockVisibilityChanged(bool visible)
+{
+    // Closing or hiding the dock does not destroy the scroll-area widget.
+    if (visible)
+        return;
+    auto *scrollArea = qobject_cast<QScrollArea *>(m_propertiesDock->widget());
+    if (!scrollArea)
+        return;
+    auto *generator = qobject_cast<HtmlGeneratorWidget *>(scrollArea->widget());
+    if (generator)
+        generator->discardGeneratorState();
+}
+
 void MainWindow::onPlaylistDockTriggered(bool checked)
 {
     if (checked) {
@@ -5693,7 +5710,8 @@ void MainWindow::on_actionOpenXML_triggered()
     if (filenames.length() > 0) {
         QString url = filenames.first();
         MltXmlChecker checker;
-        if (checker.check(url) == QXmlStreamReader::NoError) {
+        const QXmlStreamReader::Error xmlError = checker.check(url);
+        if (xmlError == QXmlStreamReader::NoError) {
             bool converted = false;
             if (!isCompatibleWithProcessingMode(checker, url, converted)) {
                 showStatusMessage(tr("Incompatible processing mode: ") + url);
@@ -5702,15 +5720,28 @@ void MainWindow::on_actionOpenXML_triggered()
                 saveXML(url);
             isXmlRepaired(checker, url);
         } else {
-            showStatusMessage(tr("Failed to open ").append(url));
-            showIncompatibleProjectMessage(checker.shotcutVersion());
+            // CustomError means an incompatible Shotcut version. A sibling
+            // temporary file that cannot be created shares NotWellFormedError
+            // with malformed XML, so the version dialog is only for CustomError.
+            if (checker.failedToCreateTemporaryFile())
+                showStatusMessage(tr("A temporary file could not be created for ").append(url));
+            else
+                showStatusMessage(tr("Failed to open ").append(url));
+            if (xmlError == QXmlStreamReader::CustomError)
+                showIncompatibleProjectMessage(checker.shotcutVersion());
             return;
         }
         Settings.setOpenPath(QFileInfo(url).path());
         activateWindow();
         if (filenames.length() > 1)
             m_multipleFiles = filenames;
-        if (!MLT.openXML(url)) {
+        // The checker drops HTML-generator source into its temp file and sets
+        // isUpdated(). Open that file, then keep the selected path as the
+        // virtual clip resource so it does not point at the temp file.
+        const QString urlToOpen = checker.isUpdated() ? checker.tempFile().fileName() : url;
+        if (!MLT.openXML(urlToOpen)) {
+            if (urlToOpen != url && MLT.producer() && MLT.producer()->is_valid())
+                MLT.producer()->set("resource", url.toUtf8().constData());
             open(MLT.producer());
             m_recentDock->add(url);
             LOG_INFO() << url;

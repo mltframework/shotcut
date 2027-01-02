@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025 Meltytech, LLC
+ * Copyright (c) 2025-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -42,13 +42,13 @@
 
 static const QString kTransparent = QObject::tr("transparent", "New > Image/Video From HTML");
 static QString kPresetsFolder("HTML");
-const char *HtmlGeneratorWidget::kColorProperty = "shotcut:color";
-const char *HtmlGeneratorWidget::kCssProperty = "shotcut:css";
-const char *HtmlGeneratorWidget::kBodyProperty = "shotcut:body";
-const char *HtmlGeneratorWidget::kJavaScriptProperty = "shotcut:javascript";
-const char *HtmlGeneratorWidget::kLine1Property = "shotcut:line1";
-const char *HtmlGeneratorWidget::kLine2Property = "shotcut:line2";
-const char *HtmlGeneratorWidget::kLine3Property = "shotcut:line3";
+const char *HtmlGeneratorWidget::kColorProperty = kHtmlGeneratorColorProperty;
+const char *HtmlGeneratorWidget::kCssProperty = kHtmlGeneratorCssProperty;
+const char *HtmlGeneratorWidget::kBodyProperty = kHtmlGeneratorBodyProperty;
+const char *HtmlGeneratorWidget::kJavaScriptProperty = kHtmlGeneratorJavaScriptProperty;
+const char *HtmlGeneratorWidget::kLine1Property = kHtmlGeneratorLine1Property;
+const char *HtmlGeneratorWidget::kLine2Property = kHtmlGeneratorLine2Property;
+const char *HtmlGeneratorWidget::kLine3Property = kHtmlGeneratorLine3Property;
 
 static QString colorToString(const QColor &color)
 {
@@ -211,8 +211,15 @@ HtmlGeneratorWidget::HtmlGeneratorWidget(QWidget *parent)
     populatePresetIconView();
 }
 
+void HtmlGeneratorWidget::discardGeneratorState()
+{
+    if (m_producer && m_producer->is_valid())
+        MLT.discardHtmlGeneratorState(*m_producer);
+}
+
 HtmlGeneratorWidget::~HtmlGeneratorWidget()
 {
+    discardGeneratorState();
     // Clean up movie objects
     qDeleteAll(m_iconMovies);
     m_iconMovies.clear();

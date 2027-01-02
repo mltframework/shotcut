@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2026 Meltytech, LLC
+ * Copyright (c) 2014-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -200,6 +200,7 @@ MltXmlChecker::MltXmlChecker()
     , m_isConverted(false)
     , m_isCorrected(false)
     , m_isUpdated(false)
+    , m_failedToCreateTemporaryFile(false)
     , m_decimalPoint('.')
     , m_numericValueChanged(false)
     , m_isTractorTransition(false)
@@ -210,11 +211,22 @@ MltXmlChecker::MltXmlChecker()
 QXmlStreamReader::Error MltXmlChecker::check(const QString &fileName)
 {
     LOG_DEBUG() << "begin";
+    m_failedToCreateTemporaryFile = false;
 
     QFile file(fileName);
     m_tempFile.reset(new NamedTemporaryFile(
         QFileInfo(fileName).dir().filePath(QStringLiteral("shotcut-XXXXXX.mlt"))));
-    if (file.open(QIODevice::ReadOnly | QIODevice::Text) && m_tempFile->open()) {
+    const bool sourceOpened = file.open(QIODevice::ReadOnly | QIODevice::Text);
+    // The sanitized rewrite is a sibling of the project. A read-only directory
+    // cannot create it. Success here would load the original XML, including
+    // HTML-generator source. This is not CustomError: that means an
+    // incompatible Shotcut version.
+    if (sourceOpened && !m_tempFile->open()) {
+        LOG_ERROR() << "Failed to create" << m_tempFile->fileName();
+        m_failedToCreateTemporaryFile = true;
+        return QXmlStreamReader::NotWellFormedError;
+    }
+    if (sourceOpened) {
         m_tempFile->resize(0);
         m_fileInfo = QFileInfo(fileName);
         m_xml.setDevice(&file);
@@ -313,8 +325,12 @@ void MltXmlChecker::readMlt()
             isPropertyElement = false;
             if (element == "property") {
                 isPropertyElement = true;
-                if (isMltClass(mlt_class)) {
-                    const QString name = m_xml.attributes().value("name").toString();
+                const QString name = m_xml.attributes().value("name").toString();
+                if (Mlt::Controller::isHtmlGeneratorStateProperty(name)) {
+                    // Drop HTML generator source.
+                    m_xml.readElementText();
+                    m_isUpdated = true;
+                } else if (isMltClass(mlt_class)) {
                     m_properties << MltProperty(name, m_xml.readElementText());
                 }
             } else {

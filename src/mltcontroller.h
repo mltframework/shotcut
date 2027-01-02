@@ -126,6 +126,8 @@ public:
     void setIn(int);
     void setOut(int);
     void fixLengthProperties(Service &service);
+    static bool isHtmlGeneratorStateProperty(const QString &name);
+    void discardHtmlGeneratorState(Service &service);
     void reload(const QString &xml);
     void resetURL();
     QImage image(Frame *frame, int width, int height);
