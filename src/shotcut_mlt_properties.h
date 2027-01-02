@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2013-2026 Meltytech, LLC
+ * Copyright (c) 2013-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -83,6 +83,16 @@
 #define kShotcutProjectTonemapping "shotcut:tonemapping"
 #define kShotcutDuckEnabledProperty "shotcut:duck_enabled"
 #define kShotcutDuckThresholdProperty "shotcut:duck_threshold"
+
+/* HTML generator source. Not saved in or loaded from project XML.
+ * Presets still store these names. */
+#define kHtmlGeneratorColorProperty "shotcut:color"
+#define kHtmlGeneratorCssProperty "shotcut:css"
+#define kHtmlGeneratorBodyProperty "shotcut:body"
+#define kHtmlGeneratorJavaScriptProperty "shotcut:javascript"
+#define kHtmlGeneratorLine1Property "shotcut:line1"
+#define kHtmlGeneratorLine2Property "shotcut:line2"
+#define kHtmlGeneratorLine3Property "shotcut:line3"
 
 /* Ideally all shotcut properties should begin with "shotcut:", but these
  * do not and kept for legacy reasons? */

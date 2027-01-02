@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2026 Meltytech, LLC
+ * Copyright (c) 2014-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -313,8 +313,12 @@ void MltXmlChecker::readMlt()
             isPropertyElement = false;
             if (element == "property") {
                 isPropertyElement = true;
-                if (isMltClass(mlt_class)) {
-                    const QString name = m_xml.attributes().value("name").toString();
+                const QString name = m_xml.attributes().value("name").toString();
+                if (Mlt::Controller::isHtmlGeneratorStateProperty(name)) {
+                    // Drop HTML generator source.
+                    m_xml.readElementText();
+                    m_isUpdated = true;
+                } else if (isMltClass(mlt_class)) {
                     m_properties << MltProperty(name, m_xml.readElementText());
                 }
             } else {

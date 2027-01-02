@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2013-2026 Meltytech, LLC
+ * Copyright (c) 2013-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -2306,14 +2306,17 @@ void ShotcutSettings::setDockerPath(const QString &path)
 
 QString ShotcutSettings::chromiumPath() const
 {
+    // An empty stored value is treated as unset. A failed launch used to write
+    // chromiumPath= and QSettings::value() then ignores the default.
 #if defined(Q_OS_MAC)
-    return settings.value("chromiumPath", "/Applications/Google Chrome.app").toString();
+    const QString fallback("/Applications/Google Chrome.app");
 #elif defined(Q_OS_WIN)
-    return settings.value("chromiumPath", "C:/Program Files/Google/Chrome/Application/chrome.exe")
-        .toString();
+    const QString fallback("C:/Program Files/Google/Chrome/Application/chrome.exe");
 #else
-    return settings.value("chromiumPath", "/usr/bin/chromium-browser").toString();
+    const QString fallback("/usr/bin/chromium-browser");
 #endif
+    const auto path = settings.value("chromiumPath", fallback).toString();
+    return path.isEmpty() ? fallback : path;
 }
 
 void ShotcutSettings::setChromiumPath(const QString &path)

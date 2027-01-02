@@ -42,10 +42,12 @@
 #include <QApplication>
 #include <QDir>
 #include <QFileInfo>
+#include <QList>
 #include <QMetaType>
 #include <QPalette>
 #include <QProcess>
 #include <QSaveFile>
+#include <QSet>
 #include <QTextStream>
 #include <QThreadPool>
 #include <QUuid>
@@ -54,6 +56,7 @@
 
 #include <clocale>
 #include <cmath>
+#include <cstring>
 #include <unistd.h>
 
 namespace Mlt {
@@ -594,6 +597,98 @@ void Controller::refreshConsumer(bool scrubAudio)
     }
 }
 
+namespace {
+
+const char *const kHtmlGeneratorStateProperties[] = {
+    kHtmlGeneratorColorProperty,
+    kHtmlGeneratorCssProperty,
+    kHtmlGeneratorBodyProperty,
+    kHtmlGeneratorJavaScriptProperty,
+    kHtmlGeneratorLine1Property,
+    kHtmlGeneratorLine2Property,
+    kHtmlGeneratorLine3Property,
+};
+
+void clearHtmlGeneratorStateProperties(Mlt::Properties &properties)
+{
+    for (const char *name : kHtmlGeneratorStateProperties)
+        properties.Mlt::Properties::clear(name);
+}
+
+void discardHtmlGeneratorStateSeen(Mlt::Service &service, QSet<quintptr> &seen)
+{
+    if (!service.is_valid())
+        return;
+    const auto id = reinterpret_cast<quintptr>(service.get_service());
+    if (seen.contains(id))
+        return;
+    seen.insert(id);
+
+    clearHtmlGeneratorStateProperties(service);
+
+    const auto type = service.type();
+    if (type == mlt_service_tractor_type) {
+        Mlt::Tractor tractor(service);
+        const int n = tractor.count();
+        for (int i = 0; i < n; ++i) {
+            QScopedPointer<Mlt::Producer> track(tractor.track(i));
+            if (track && track->is_valid())
+                discardHtmlGeneratorStateSeen(*track, seen);
+        }
+    } else if (type == mlt_service_playlist_type) {
+        Mlt::Playlist playlist(service);
+        const int n = playlist.count();
+        for (int i = 0; i < n; ++i) {
+            QScopedPointer<Mlt::Producer> clip(playlist.get_clip(i));
+            if (clip && clip->is_valid())
+                discardHtmlGeneratorStateSeen(*clip, seen);
+        }
+    } else if (type == mlt_service_producer_type || type == mlt_service_chain_type) {
+        Mlt::Producer producer(service);
+        if (producer.is_valid() && producer.is_cut()) {
+            Mlt::Producer &parent = producer.parent();
+            if (parent.is_valid() && parent.get_producer() != producer.get_producer())
+                clearHtmlGeneratorStateProperties(parent);
+        }
+    }
+
+    // The XML consumer also writes services kept under "xml_retain ...".
+    // A timeline stores the Playlist bin that way, not as a track.
+    // Copy the pointers first: walking a retained service can clear properties
+    // on this service and shift the index list.
+    QList<mlt_service> retainedServices;
+    const int count = service.count();
+    for (int i = 0; i < count; ++i) {
+        const char *name = service.get_name(i);
+        if (!name || strncmp(name, "xml_retain", 10) != 0 || strlen(name) <= 10)
+            continue;
+        mlt_service data = static_cast<mlt_service>(service.get_data(name));
+        if (data)
+            retainedServices.append(data);
+    }
+    for (mlt_service data : retainedServices) {
+        Mlt::Service retained(data);
+        discardHtmlGeneratorStateSeen(retained, seen);
+    }
+}
+
+} // namespace
+
+bool Controller::isHtmlGeneratorStateProperty(const QString &name)
+{
+    for (const char *key : kHtmlGeneratorStateProperties) {
+        if (name == QLatin1String(key))
+            return true;
+    }
+    return false;
+}
+
+void Controller::discardHtmlGeneratorState(Mlt::Service &service)
+{
+    QSet<quintptr> seen;
+    discardHtmlGeneratorStateSeen(service, seen);
+}
+
 bool Controller::saveXML(const QString &filename,
                          Service *service,
                          bool withRelativePaths,
@@ -606,6 +701,7 @@ bool Controller::saveXML(const QString &filename,
     Consumer c(profile(), "xml", proxy ? filename.toUtf8().constData() : kMltXmlPropertyName);
     Service s(service ? service->get_service() : m_producer->get_service());
     if (s.is_valid()) {
+        discardHtmlGeneratorState(s);
         // The Shotcut rule for paths in MLT XML is forward slashes as created by QFileDialog and QmlFile.
         QString root = withRelativePaths ? QDir::fromNativeSeparators(fi.absolutePath()) : "";
         s.set(kShotcutProjectAudioChannels, m_audioChannels);
