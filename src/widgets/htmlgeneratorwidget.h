@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025 Meltytech, LLC
+ * Copyright (c) 2025-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -41,6 +41,7 @@ public:
 
     explicit HtmlGeneratorWidget(QWidget *parent = 0);
     ~HtmlGeneratorWidget();
+    void discardGeneratorState();
 
     // AbstractProducerWidget overrides
     Mlt::Producer *newProducer(Mlt::Profile &) override;

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2011-2026 Meltytech, LLC
+ * Copyright (c) 2011-2027 Meltytech, LLC
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -270,6 +270,7 @@ public slots:
     void onGpuNotSupported();
     void onShuttle(float x);
     void onPropertiesDockTriggered(bool checked = true);
+    void onPropertiesDockVisibilityChanged(bool visible);
     void onFiltersDockTriggered(bool checked = true);
     void onElementsDockTriggered(bool checked = true);
     bool on_actionSave_triggered();

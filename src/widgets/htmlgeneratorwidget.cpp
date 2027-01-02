@@ -211,10 +211,15 @@ HtmlGeneratorWidget::HtmlGeneratorWidget(QWidget *parent)
     populatePresetIconView();
 }
 
-HtmlGeneratorWidget::~HtmlGeneratorWidget()
+void HtmlGeneratorWidget::discardGeneratorState()
 {
     if (m_producer && m_producer->is_valid())
         MLT.discardHtmlGeneratorState(*m_producer);
+}
+
+HtmlGeneratorWidget::~HtmlGeneratorWidget()
+{
+    discardGeneratorState();
     // Clean up movie objects
     qDeleteAll(m_iconMovies);
     m_iconMovies.clear();

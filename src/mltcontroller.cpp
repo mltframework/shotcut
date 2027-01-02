@@ -646,9 +646,11 @@ void discardHtmlGeneratorStateSeen(Mlt::Service &service, QSet<quintptr> &seen)
     } else if (type == mlt_service_producer_type || type == mlt_service_chain_type) {
         Mlt::Producer producer(service);
         if (producer.is_valid() && producer.is_cut()) {
+            // A transition is a cut whose parent is a tractor. Clearing only the
+            // tractor's own properties leaves HTML-generator clips on its tracks.
             Mlt::Producer &parent = producer.parent();
             if (parent.is_valid() && parent.get_producer() != producer.get_producer())
-                clearHtmlGeneratorStateProperties(parent);
+                discardHtmlGeneratorStateSeen(parent, seen);
         }
     }
 
